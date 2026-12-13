@@ -1,0 +1,6 @@
+{
+  "name": "Fiche de Suivi — Étiquette Pro",
+  "description": "Create, manage, and print client service follow-up sheets and device adhesive stickers with company details, QR codes, and cloud sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

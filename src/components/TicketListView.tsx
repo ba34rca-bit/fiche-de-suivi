@@ -1,0 +1,547 @@
+import { useMemo, useState } from 'react';
+import {
+  Building2,
+  Download,
+  Eye,
+  LayoutGrid,
+  Plus,
+  Printer,
+  RotateCcw,
+  Search,
+  Sparkles,
+  SquarePen,
+  Trash2,
+} from 'lucide-react';
+import { exportTicketsToCsv } from '../lib/csv';
+import { STATUS_META, UI_COPY, getStatusLabel } from '../lib/i18n';
+import { CATEGORY_OPTIONS, REFRIGERANT_OPTIONS } from '../lib/presets';
+import { formatMoney } from '../lib/validation';
+import type {
+  CurrencyCode,
+  EquipmentCategory,
+  ServiceTicketRecord,
+  TicketStatus,
+  UiLang,
+} from '../types';
+
+interface TicketListViewProps {
+  tickets: ServiceTicketRecord[];
+  loading: boolean;
+  uiLang: UiLang;
+  defaultCurrency: CurrencyCode;
+  hasBusinessProfile: boolean;
+  selectedIds: string[];
+  onToggleSelect: (id: string) => void;
+  onSelectAll: (ids: string[]) => void;
+  onClearSelection: () => void;
+  onNewTicket: () => void;
+  onViewTicket: (ticket: ServiceTicketRecord) => void;
+  onEditTicket: (ticket: ServiceTicketRecord) => void;
+  onPrintTicket: (ticket: ServiceTicketRecord) => void;
+  onOpenBatchPrint: () => void;
+  onOpenBusinessProfile: () => void;
+  onStatusChange: (ticket: ServiceTicketRecord, status: TicketStatus) => Promise<void>;
+  onDeleteTicket: (ticket: ServiceTicketRecord) => Promise<void>;
+  onCreateWarrantyTicket: (ticket: ServiceTicketRecord) => void;
+  onLoadSamples: () => Promise<void>;
+  loadingSamples: boolean;
+}
+
+export function TicketListView({
+  tickets,
+  loading,
+  uiLang,
+  defaultCurrency,
+  hasBusinessProfile,
+  selectedIds,
+  onToggleSelect,
+  onSelectAll,
+  onClearSelection,
+  onNewTicket,
+  onViewTicket,
+  onEditTicket,
+  onPrintTicket,
+  onOpenBatchPrint,
+  onOpenBusinessProfile,
+  onStatusChange,
+  onDeleteTicket,
+  onCreateWarrantyTicket,
+  onLoadSamples,
+  loadingSamples,
+}: TicketListViewProps) {
+  const t = UI_COPY[uiLang];
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | TicketStatus>('all');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | EquipmentCategory>('all');
+  const [gasFilter, setGasFilter] = useState<string>('all');
+  const [pendingDelete, setPendingDelete] = useState<ServiceTicketRecord | null>(null);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return tickets.filter((item) => {
+      if (statusFilter !== 'all' && item.status !== statusFilter) return false;
+      if (categoryFilter !== 'all' && item.equipmentCategory !== categoryFilter) return false;
+      if (gasFilter !== 'all' && item.refrigerantGas.toUpperCase() !== gasFilter.toUpperCase())
+        return false;
+      if (!q) return true;
+      return [
+        item.ticketNumber,
+        item.clientName,
+        item.clientPhone,
+        item.deviceType,
+        item.deviceBrand,
+        item.deviceModel,
+        item.capacity,
+        item.refrigerantGas,
+        item.serialNumber,
+        item.reportedIssue,
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [tickets, search, statusFilter, categoryFilter, gasFilter]);
+
+  const kpis = useMemo(() => {
+    const open = tickets.filter((i) => i.status !== 'delivered' && i.status !== 'ready').length;
+    const ready = tickets.filter((i) => i.status === 'ready').length;
+    const delivered = tickets.filter((i) => i.status === 'delivered').length;
+    const balance = tickets
+      .filter((i) => i.status !== 'delivered')
+      .reduce((acc, i) => acc + Math.max(0, i.estimatedCost - i.depositPaid), 0);
+    return { open, ready, delivered, balance };
+  }, [tickets]);
+
+  const allFilteredSelected =
+    filtered.length > 0 && filtered.every((item) => selectedIds.includes(item.id));
+
+  const filterOptions: Array<'all' | TicketStatus> = [
+    'all',
+    'received',
+    'diagnosing',
+    'waiting_parts',
+    'in_progress',
+    'ready',
+    'delivered',
+  ];
+
+  return (
+    <div className="space-y-5">
+      {!hasBusinessProfile && !loading && (
+        <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-sm text-blue-900">
+            <Building2 className="w-4 h-4 text-blue-700 shrink-0" />
+            <span>{t.businessMissingBanner}</span>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenBusinessProfile}
+            className="px-3 py-1.5 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors whitespace-nowrap"
+          >
+            {t.businessMissingAction}
+          </button>
+        </div>
+      )}
+
+      {/* KPI Row */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 bg-white border border-slate-200 rounded-xl divide-y lg:divide-y-0 divide-x divide-slate-200 rtl:divide-x-reverse overflow-hidden">
+        <div className="p-4">
+          <div className="text-xs text-slate-500">{t.kpiOpen}</div>
+          <div className="text-2xl font-bold text-slate-900 font-mono tabular-nums mt-1">
+            {kpis.open}
+          </div>
+        </div>
+        <div className="p-4">
+          <div className="text-xs text-slate-500">{t.kpiReady}</div>
+          <div className="text-2xl font-bold text-emerald-700 font-mono tabular-nums mt-1">
+            {kpis.ready}
+          </div>
+        </div>
+        <div className="p-4">
+          <div className="text-xs text-slate-500">{t.kpiDelivered}</div>
+          <div className="text-2xl font-bold text-slate-700 font-mono tabular-nums mt-1">
+            {kpis.delivered}
+          </div>
+        </div>
+        <div className="p-4">
+          <div className="text-xs text-slate-500">{t.kpiBalance}</div>
+          <div
+            dir="ltr"
+            className="text-2xl font-bold text-blue-700 font-mono tabular-nums mt-1 rtl:text-right"
+          >
+            {formatMoney(kpis.balance, defaultCurrency)}
+          </div>
+        </div>
+      </div>
+
+      {/* Toolbar: Search + Category/Gas Filters + Actions */}
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 flex-1">
+          <div className="relative flex-1 min-w-[220px] max-w-md">
+            <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t.searchPlaceholder}
+              className="w-full ps-9 pe-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600 min-h-[40px]"
+            />
+          </div>
+
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value as 'all' | EquipmentCategory)}
+            className="px-2.5 py-2 text-xs bg-white border border-slate-200 rounded-lg min-h-[40px]"
+          >
+            <option value="all">{t.allCategories}</option>
+            {CATEGORY_OPTIONS.map((cat) => (
+              <option key={cat.key} value={cat.key}>
+                {uiLang === 'fr' ? cat.fr : cat.ar}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={gasFilter}
+            onChange={(e) => setGasFilter(e.target.value)}
+            className="px-2.5 py-2 text-xs font-mono bg-white border border-slate-200 rounded-lg min-h-[40px]"
+          >
+            <option value="all">{t.allGases}</option>
+            {REFRIGERANT_OPTIONS.map((gas) => (
+              <option key={gas} value={gas}>
+                {gas}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {selectedIds.length > 0 && (
+            <button
+              type="button"
+              onClick={onOpenBatchPrint}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-blue-800 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors whitespace-nowrap min-h-[40px]"
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              {t.batchPrintSelected} ({selectedIds.length})
+            </button>
+          )}
+          {tickets.length > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                exportTicketsToCsv(
+                  filtered,
+                  `archive-froid-clim-${new Date().toISOString().slice(0, 10)}.csv`,
+                )
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap min-h-[40px]"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {t.exportCsvBtn}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onNewTicket}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors whitespace-nowrap min-h-[40px]"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            {t.newTicketBtn}
+          </button>
+        </div>
+      </div>
+
+      {/* Segmented Status Filter Bar */}
+      <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg overflow-x-auto">
+        {filterOptions.map((opt) => {
+          const active = statusFilter === opt;
+          const label = opt === 'all' ? t.filterAll : getStatusLabel(opt, uiLang);
+          const count =
+            opt === 'all' ? tickets.length : tickets.filter((i) => i.status === opt).length;
+          return (
+            <button
+              key={opt}
+              type="button"
+              onClick={() => setStatusFilter(opt)}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                active
+                  ? 'bg-white text-slate-900 font-semibold shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <span>{label}</span>
+              <span className="font-mono text-[11px] text-slate-400 tabular-nums">{count}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Loading / Empty / Table */}
+      {loading ? (
+        <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-200">
+          {[1, 2, 3, 4].map((n) => (
+            <div key={n} className="h-14 px-4 flex items-center gap-4 animate-pulse">
+              <div className="w-4 h-4 rounded bg-slate-200" />
+              <div className="w-24 h-3.5 rounded bg-slate-200" />
+              <div className="w-36 h-3.5 rounded bg-slate-200" />
+              <div className="flex-1 h-3.5 rounded bg-slate-100" />
+              <div className="w-20 h-3.5 rounded bg-slate-200" />
+            </div>
+          ))}
+        </div>
+      ) : tickets.length === 0 ? (
+        <div className="bg-white border border-slate-200 rounded-xl px-6 py-16 text-center">
+          <h3 className="text-base font-bold text-slate-900 mb-2">{t.emptyTitle}</h3>
+          <p className="text-sm text-slate-600 max-w-md mx-auto mb-6">{t.emptySubtitle}</p>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={onNewTicket}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              {t.newTicketBtn}
+            </button>
+            <button
+              type="button"
+              disabled={loadingSamples}
+              onClick={onLoadSamples}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-60 transition-colors"
+            >
+              <Sparkles className="w-4 h-4" />
+              {loadingSamples ? t.loadingSamples : t.loadSamplesBtn}
+            </button>
+          </div>
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="bg-white border border-slate-200 rounded-xl px-6 py-12 text-center">
+          <h3 className="text-base font-semibold text-slate-900 mb-1">{t.noResultsTitle}</h3>
+          <p className="text-sm text-slate-500 mb-4">{t.noResultsSubtitle}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setSearch('');
+              setStatusFilter('all');
+              setCategoryFilter('all');
+              setGasFilter('all');
+            }}
+            className="px-4 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50"
+          >
+            {t.resetFilters}
+          </button>
+        </div>
+      ) : (
+        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
+                  <th className="py-2.5 ps-4 pe-2 w-10 text-start">
+                    <input
+                      type="checkbox"
+                      aria-label={t.selectAll}
+                      checked={allFilteredSelected}
+                      onChange={() =>
+                        allFilteredSelected
+                          ? onClearSelection()
+                          : onSelectAll(filtered.map((item) => item.id))
+                      }
+                      className="rounded border-slate-300 accent-blue-700"
+                    />
+                  </th>
+                  <th className="py-2.5 px-3 text-start whitespace-nowrap">{t.colRef}</th>
+                  <th className="py-2.5 px-3 text-start whitespace-nowrap">{t.colClient}</th>
+                  <th className="py-2.5 px-3 text-start whitespace-nowrap">{t.colDevice}</th>
+                  <th className="py-2.5 px-3 text-start">{t.colIssue}</th>
+                  <th className="py-2.5 px-3 text-start whitespace-nowrap">{t.colStatus}</th>
+                  <th className="py-2.5 px-3 text-end whitespace-nowrap">{t.colBalance}</th>
+                  <th className="py-2.5 px-3 text-start whitespace-nowrap">{t.colDate}</th>
+                  <th className="py-2.5 ps-3 pe-4 text-end whitespace-nowrap">{t.colActions}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {filtered.map((ticket) => {
+                  const balance = Math.max(0, ticket.estimatedCost - ticket.depositPaid);
+                  const isLocked = ticket.status === 'delivered';
+                  const checked = selectedIds.includes(ticket.id);
+                  return (
+                    <tr
+                      key={ticket.id}
+                      className={`hover:bg-slate-50 transition-colors ${checked ? 'bg-blue-50/40' : ''}`}
+                    >
+                      <td className="py-2.5 ps-4 pe-2 align-middle">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => onToggleSelect(ticket.id)}
+                          aria-label={ticket.ticketNumber}
+                          className="rounded border-slate-300 accent-blue-700"
+                        />
+                      </td>
+                      <td className="py-2.5 px-3 align-middle whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => onViewTicket(ticket)}
+                          dir="ltr"
+                          className="font-mono text-xs font-bold text-blue-700 hover:underline tabular-nums"
+                        >
+                          {ticket.ticketNumber}
+                        </button>
+                        {ticket.priority === 'urgent' && (
+                          <div className="text-[11px] font-medium text-red-700">
+                            {uiLang === 'fr' ? 'Urgent' : 'مستعجل'}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 align-middle whitespace-nowrap">
+                        <div className="font-medium text-slate-900">{ticket.clientName}</div>
+                        <div
+                          dir="ltr"
+                          className="text-xs font-mono text-slate-500 tabular-nums rtl:text-right"
+                        >
+                          {ticket.clientPhone}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 align-middle">
+                        <div className="font-medium text-slate-800 whitespace-nowrap">
+                          {ticket.deviceType}
+                        </div>
+                        <div className="text-xs text-slate-500 font-mono whitespace-nowrap">
+                          {[ticket.deviceBrand, ticket.capacity, ticket.refrigerantGas]
+                            .filter(Boolean)
+                            .join(' · ') || '—'}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 align-middle max-w-[200px]">
+                        <div className="text-xs text-slate-700 line-clamp-2">
+                          {ticket.reportedIssue}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 align-middle whitespace-nowrap">
+                        {isLocked ? (
+                          <span className="text-xs font-medium text-zinc-600">
+                            {getStatusLabel('delivered', uiLang)}
+                          </span>
+                        ) : (
+                          <select
+                            value={ticket.status}
+                            onChange={(e) => onStatusChange(ticket, e.target.value as TicketStatus)}
+                            className={`text-xs font-semibold bg-transparent border border-slate-200 rounded-md px-2 py-1 focus:outline-none focus:border-blue-600 ${
+                              STATUS_META[ticket.status].colorClass
+                            }`}
+                          >
+                            {(Object.keys(STATUS_META) as TicketStatus[]).map((st) => (
+                              <option key={st} value={st} className="text-slate-900">
+                                {getStatusLabel(st, uiLang)}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 align-middle text-end whitespace-nowrap">
+                        <div dir="ltr" className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
+                          {formatMoney(ticket.estimatedCost, ticket.currency)}
+                        </div>
+                        <div dir="ltr" className="font-mono text-[11px] text-slate-500 tabular-nums">
+                          {uiLang === 'fr' ? 'Reste' : 'باقي'}: {formatMoney(balance, ticket.currency)}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 align-middle whitespace-nowrap font-mono text-xs text-slate-600 tabular-nums">
+                        {ticket.receivedDate}
+                      </td>
+                      <td className="py-2.5 ps-3 pe-4 align-middle whitespace-nowrap">
+                        <div className="flex items-center justify-end gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => onViewTicket(ticket)}
+                            title={t.actionView}
+                            aria-label={t.actionView}
+                            className="p-2 text-slate-600 hover:text-blue-700 hover:bg-blue-50 rounded-md transition-colors"
+                          >
+                            <Eye className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onPrintTicket(ticket)}
+                            title={t.actionPrint}
+                            aria-label={t.actionPrint}
+                            className="p-2 text-slate-600 hover:text-blue-700 hover:bg-blue-50 rounded-md transition-colors"
+                          >
+                            <Printer className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onEditTicket(ticket)}
+                            title={t.actionEdit}
+                            aria-label={t.actionEdit}
+                            className="p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors"
+                          >
+                            <SquarePen className="w-4 h-4" />
+                          </button>
+                          {isLocked && (
+                            <button
+                              type="button"
+                              onClick={() => onCreateWarrantyTicket(ticket)}
+                              title={t.actionReopenWarranty}
+                              aria-label={t.actionReopenWarranty}
+                              className="p-2 text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-md transition-colors"
+                            >
+                              <RotateCcw className="w-4 h-4" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setPendingDelete(ticket)}
+                            title={t.actionDelete}
+                            aria-label={t.actionDelete}
+                            className="p-2 text-slate-500 hover:text-red-700 hover:bg-red-50 rounded-md transition-colors"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {pendingDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-sm w-full p-5">
+            <h3 className="text-base font-bold text-slate-900 mb-1">{t.confirmDeleteTitle}</h3>
+            <p className="text-sm text-slate-600 mb-1">
+              <span className="font-mono font-semibold">{pendingDelete.ticketNumber}</span> ·{' '}
+              {pendingDelete.clientName}
+            </p>
+            <p className="text-xs text-slate-500 mb-5">{t.confirmDeleteBody}</p>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingDelete(null)}
+                className="px-3.5 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50"
+              >
+                {t.cancel}
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const target = pendingDelete;
+                  setPendingDelete(null);
+                  await onDeleteTicket(target);
+                }}
+                className="px-3.5 py-2 text-xs font-semibold text-white bg-red-600 rounded-lg hover:bg-red-700"
+              >
+                {t.actionDelete}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

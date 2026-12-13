@@ -1,0 +1,228 @@
+{
+  "entities": {
+    "BusinessProfile": {
+      "title": "BusinessProfile",
+      "description": "Company profile and fiche numbering preferences displayed on every device sticker and service sheet.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "companyName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "activitySubtitle": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "secondaryPhone": { "type": "string", "maxLength": 30 },
+        "email": { "type": "string", "maxLength": 120 },
+        "website": { "type": "string", "maxLength": 120 },
+        "address": { "type": "string", "maxLength": 180 },
+        "taxId": { "type": "string", "maxLength": 60 },
+        "warrantyNote": { "type": "string", "maxLength": 240 },
+        "defaultCurrency": {
+          "type": "string",
+          "enum": ["MAD", "DZD", "TND", "EUR", "USD", "SAR", "AED"]
+        },
+        "defaultStickerSize": {
+          "type": "string",
+          "enum": ["60x40", "70x40", "80x50", "100x70", "100x150", "a5"]
+        },
+        "defaultStickerLang": {
+          "type": "string",
+          "enum": ["bilingual", "ar", "fr"]
+        },
+        "brandMark": {
+          "type": "string",
+          "enum": ["snowflake", "wind", "thermometer", "wrench", "cpu", "shield", "zap", "smartphone", "settings"]
+        },
+        "accentColor": {
+          "type": "string",
+          "enum": ["#1D4ED8", "#0F766E", "#111827", "#B45309", "#BE123C"]
+        },
+        "logoUrl": { "type": "string", "maxLength": 300, "pattern": "^(|https://.+)$" },
+        "numberingMode": {
+          "type": "string",
+          "enum": ["sequential", "category", "manual"]
+        },
+        "ticketPrefix": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 8,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "companyName",
+        "activitySubtitle",
+        "phone",
+        "secondaryPhone",
+        "email",
+        "website",
+        "address",
+        "taxId",
+        "warrantyNote",
+        "defaultCurrency",
+        "defaultStickerSize",
+        "defaultStickerLang",
+        "brandMark",
+        "accentColor",
+        "logoUrl",
+        "numberingMode",
+        "ticketPrefix",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TicketCounter": {
+      "title": "TicketCounter",
+      "description": "Atomic per-user sequential counters guaranteeing unique N° Fiche references across phone and desktop.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "seq": { "type": "number" },
+        "climSeq": { "type": "number" },
+        "frigoSeq": { "type": "number" },
+        "cfSeq": { "type": "number" },
+        "vitSeq": { "type": "number" },
+        "pacSeq": { "type": "number" },
+        "autreSeq": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "seq",
+        "climSeq",
+        "frigoSeq",
+        "cfSeq",
+        "vitSeq",
+        "pacSeq",
+        "autreSeq",
+        "updatedAt"
+      ]
+    },
+    "ServiceTicket": {
+      "title": "ServiceTicket",
+      "description": "HVAC & refrigeration client service follow-up sheet (fiche de suivi) linked by N° Fiche and QR deep link.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "ticketNumber": { "type": "string", "minLength": 3, "maxLength": 32, "pattern": "^[A-Z0-9-]+$" },
+        "status": {
+          "type": "string",
+          "enum": ["received", "diagnosing", "waiting_parts", "in_progress", "ready", "delivered"]
+        },
+        "priority": { "type": "string", "enum": ["normal", "urgent"] },
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "clientPhone": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "clientEmail": { "type": "string", "maxLength": 120 },
+        "clientAddress": { "type": "string", "maxLength": 160 },
+        "equipmentCategory": {
+          "type": "string",
+          "enum": ["clim", "frigo", "chambre_froide", "vitrine", "pac", "autre"]
+        },
+        "deviceType": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "deviceBrand": { "type": "string", "maxLength": 50 },
+        "deviceModel": { "type": "string", "maxLength": 60 },
+        "capacity": { "type": "string", "maxLength": 40 },
+        "refrigerantGas": { "type": "string", "maxLength": 24 },
+        "serialNumber": { "type": "string", "maxLength": 64 },
+        "conditionNotes": { "type": "string", "maxLength": 160 },
+        "accessories": { "type": "array" },
+        "reportedIssue": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "servicePerformed": { "type": "string", "maxLength": 300 },
+        "technicianName": { "type": "string", "maxLength": 60 },
+        "receivedDate": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "dueDate": { "type": "string", "maxLength": 20, "pattern": "^(|[0-9]{4}-[0-9]{2}-[0-9]{2})$" },
+        "nextMaintenanceDate": { "type": "string", "maxLength": 20, "pattern": "^(|[0-9]{4}-[0-9]{2}-[0-9]{2})$" },
+        "warrantyDays": { "type": "number" },
+        "estimatedCost": { "type": "number" },
+        "depositPaid": { "type": "number" },
+        "currency": { "type": "string", "enum": ["MAD", "DZD", "TND", "EUR", "USD", "SAR", "AED"] },
+        "notes": { "type": "string", "maxLength": 240 },
+        "stickerSize": { "type": "string", "enum": ["60x40", "70x40", "80x50", "100x70", "100x150", "a5"] },
+        "stickerTheme": { "type": "string", "enum": ["classic", "thermal", "industrial"] },
+        "stickerLang": { "type": "string", "enum": ["bilingual", "ar", "fr"] },
+        "parentTicketNumber": { "type": "string", "maxLength": 32, "pattern": "^(|[A-Z0-9-]+)$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "ticketNumber",
+        "status",
+        "priority",
+        "clientName",
+        "clientPhone",
+        "clientEmail",
+        "clientAddress",
+        "equipmentCategory",
+        "deviceType",
+        "deviceBrand",
+        "deviceModel",
+        "capacity",
+        "refrigerantGas",
+        "serialNumber",
+        "conditionNotes",
+        "accessories",
+        "reportedIssue",
+        "servicePerformed",
+        "technicianName",
+        "receivedDate",
+        "dueDate",
+        "nextMaintenanceDate",
+        "warrantyDays",
+        "estimatedCost",
+        "depositPaid",
+        "currency",
+        "notes",
+        "stickerSize",
+        "stickerTheme",
+        "stickerLang",
+        "parentTicketNumber",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "InterventionEntry": {
+      "title": "InterventionEntry",
+      "description": "Chronological maintenance and follow-up intervention log entry belonging to a service ticket.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "ticketId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "date": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "type": {
+          "type": "string",
+          "enum": ["installation", "maintenance", "depannage", "recharge_gaz", "garantie", "controle"]
+        },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "technician": { "type": "string", "maxLength": 60 },
+        "cost": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ticketId", "date", "type", "summary", "technician", "cost", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/businessProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/BusinessProfile" },
+      "description": "Per-user business profile and numbering settings."
+    },
+    "/counters/{userId}": {
+      "schema": { "$ref": "#/entities/TicketCounter" },
+      "description": "Per-user atomic fiche numbering counters."
+    },
+    "/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/ServiceTicket" },
+      "description": "Per-user HVAC & refrigeration service tickets archive."
+    },
+    "/tickets/{ticketId}/interventions/{entryId}": {
+      "schema": { "$ref": "#/entities/InterventionEntry" },
+      "description": "Chronological intervention history log per ticket."
+    }
+  }
+}

@@ -1,0 +1,391 @@
+import { type FormEvent, useEffect, useState } from 'react';
+import { Check, Save } from 'lucide-react';
+import { UI_COPY } from '../lib/i18n';
+import {
+  ACCENT_COLORS,
+  BRAND_MARK_OPTIONS,
+  STICKER_SIZE_META,
+  createSampleDemoTicket,
+} from '../lib/presets';
+import {
+  ALLOWED_CURRENCIES,
+  ALLOWED_STICKER_LANGS,
+  ALLOWED_STICKER_SIZES,
+  FIELD_LIMITS,
+  REGEX_PATTERNS,
+} from '../lib/validation';
+import type {
+  AccentColorHex,
+  BrandMarkKey,
+  BusinessProfileData,
+  CurrencyCode,
+  StickerLang,
+  StickerSize,
+  UiLang,
+} from '../types';
+import { DeviceSticker } from './DeviceSticker';
+
+interface BusinessProfileViewProps {
+  profile: BusinessProfileData;
+  uiLang: UiLang;
+  saving: boolean;
+  onSave: (data: BusinessProfileData) => Promise<void>;
+}
+
+export function BusinessProfileView({
+  profile,
+  uiLang,
+  saving,
+  onSave,
+}: BusinessProfileViewProps) {
+  const t = UI_COPY[uiLang];
+  const [form, setForm] = useState<BusinessProfileData>(profile);
+  const [error, setError] = useState('');
+  const [savedFlag, setSavedFlag] = useState(false);
+
+  useEffect(() => {
+    setForm(profile);
+  }, [profile]);
+
+  const sampleTicket = createSampleDemoTicket();
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setSavedFlag(false);
+    if (!form.companyName.trim()) {
+      setError(t.validationCompanyError);
+      return;
+    }
+    const cleanLogo = form.logoUrl.trim();
+    if (cleanLogo !== '' && !REGEX_PATTERNS.httpsUrl.test(cleanLogo)) {
+      setError(t.validationLogoError);
+      return;
+    }
+    await onSave(form);
+    setSavedFlag(true);
+    setTimeout(() => setSavedFlag(false), 3000);
+  };
+
+  return (
+    <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+      <form
+        onSubmit={handleSubmit}
+        className="xl:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">{t.businessTitle}</h2>
+            <p className="text-xs text-slate-500 mt-0.5">{t.businessSubtitle}</p>
+          </div>
+          <button
+            type="submit"
+            disabled={saving}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-60 transition-colors whitespace-nowrap"
+          >
+            {savedFlag ? <Check className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />}
+            {saving ? t.saving : savedFlag ? t.savedSuccess : t.saveBusiness}
+          </button>
+        </div>
+
+        {error && (
+          <div className="px-3.5 py-2.5 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg">
+            {error}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <label className="block">
+            <span className="block text-xs font-medium text-slate-700 mb-1">{t.companyName}</span>
+            <input
+              type="text"
+              required
+              maxLength={FIELD_LIMITS.companyNameMax}
+              value={form.companyName}
+              onChange={(e) => setForm({ ...form, companyName: e.target.value })}
+              placeholder="Atlas Froid & Clim"
+              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+            />
+          </label>
+          <label className="block">
+            <span className="block text-xs font-medium text-slate-700 mb-1">
+              {t.activitySubtitle}
+            </span>
+            <input
+              type="text"
+              maxLength={FIELD_LIMITS.activitySubtitleMax}
+              value={form.activitySubtitle}
+              onChange={(e) => setForm({ ...form, activitySubtitle: e.target.value })}
+              placeholder="تركيب وصيانة التبريد والتكييف · Froid & Clim"
+              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+            />
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <label className="block">
+            <span className="block text-xs font-medium text-slate-700 mb-1">{t.phonePrimary}</span>
+            <input
+              type="text"
+              dir="ltr"
+              maxLength={FIELD_LIMITS.phoneMax}
+              value={form.phone}
+              onChange={(e) => setForm({ ...form, phone: e.target.value })}
+              placeholder="+212 6 00 00 00 00"
+              className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+            />
+          </label>
+          <label className="block">
+            <span className="block text-xs font-medium text-slate-700 mb-1">{t.phoneSecondary}</span>
+            <input
+              type="text"
+              dir="ltr"
+              maxLength={FIELD_LIMITS.phoneMax}
+              value={form.secondaryPhone}
+              onChange={(e) => setForm({ ...form, secondaryPhone: e.target.value })}
+              placeholder="+212 5 22 00 00 00"
+              className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+            />
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <label className="block">
+            <span className="block text-xs font-medium text-slate-700 mb-1">{t.emailLabel}</span>
+            <input
+              type="email"
+              dir="ltr"
+              maxLength={FIELD_LIMITS.emailMax}
+              value={form.email}
+              onChange={(e) => setForm({ ...form, email: e.target.value })}
+              placeholder="contact@entreprise.ma"
+              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+            />
+          </label>
+          <label className="block">
+            <span className="block text-xs font-medium text-slate-700 mb-1">{t.websiteLabel}</span>
+            <input
+              type="text"
+              dir="ltr"
+              maxLength={FIELD_LIMITS.websiteMax}
+              value={form.website}
+              onChange={(e) => setForm({ ...form, website: e.target.value })}
+              placeholder="www.entreprise.ma"
+              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+            />
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <label className="block sm:col-span-2">
+            <span className="block text-xs font-medium text-slate-700 mb-1">{t.addressLabel}</span>
+            <input
+              type="text"
+              maxLength={FIELD_LIMITS.addressMax}
+              value={form.address}
+              onChange={(e) => setForm({ ...form, address: e.target.value })}
+              placeholder="شارع الحسن الثاني، رقم 42..."
+              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+            />
+          </label>
+          <label className="block">
+            <span className="block text-xs font-medium text-slate-700 mb-1">{t.taxIdLabel}</span>
+            <input
+              type="text"
+              dir="ltr"
+              maxLength={FIELD_LIMITS.taxIdMax}
+              value={form.taxId}
+              onChange={(e) => setForm({ ...form, taxId: e.target.value })}
+              placeholder="ICE 0024819..."
+              className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+            />
+          </label>
+        </div>
+
+        <label className="block">
+          <span className="block text-xs font-medium text-slate-700 mb-1">{t.warrantyNoteLabel}</span>
+          <textarea
+            rows={2}
+            maxLength={FIELD_LIMITS.warrantyNoteMax}
+            value={form.warrantyNote}
+            onChange={(e) => setForm({ ...form, warrantyNote: e.target.value })}
+            className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+          />
+        </label>
+
+        {/* Identity & Defaults */}
+        <div className="pt-4 border-t border-slate-200 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <label className="block">
+              <span className="block text-xs font-medium text-slate-700 mb-1">
+                {t.numberingLabel}
+              </span>
+              <select
+                value={form.numberingMode}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    numberingMode: e.target.value as BusinessProfileData['numberingMode'],
+                  })
+                }
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg"
+              >
+                <option value="category">{t.numCat}</option>
+                <option value="sequential">{t.numSeq}</option>
+                <option value="manual">{t.numManual}</option>
+              </select>
+            </label>
+            <label className="block">
+              <span className="block text-xs font-medium text-slate-700 mb-1">{t.prefixLabel}</span>
+              <input
+                type="text"
+                dir="ltr"
+                maxLength={FIELD_LIMITS.ticketPrefixMax}
+                value={form.ticketPrefix}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    ticketPrefix: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''),
+                  })
+                }
+                placeholder="FC"
+                className="w-full px-3 py-2 text-sm font-mono uppercase border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <label className="block">
+              <span className="block text-xs font-medium text-slate-700 mb-1">{t.currencyLabel}</span>
+              <select
+                value={form.defaultCurrency}
+                onChange={(e) =>
+                  setForm({ ...form, defaultCurrency: e.target.value as CurrencyCode })
+                }
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg"
+              >
+                {ALLOWED_CURRENCIES.map((cur) => (
+                  <option key={cur} value={cur}>
+                    {cur}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="block text-xs font-medium text-slate-700 mb-1">
+                {t.stickerSizeLabel}
+              </span>
+              <select
+                value={form.defaultStickerSize}
+                onChange={(e) =>
+                  setForm({ ...form, defaultStickerSize: e.target.value as StickerSize })
+                }
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg"
+              >
+                {ALLOWED_STICKER_SIZES.map((s) => (
+                  <option key={s} value={s}>
+                    {STICKER_SIZE_META[s].dims}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="block text-xs font-medium text-slate-700 mb-1">
+                {t.stickerLangLabel}
+              </span>
+              <select
+                value={form.defaultStickerLang}
+                onChange={(e) =>
+                  setForm({ ...form, defaultStickerLang: e.target.value as StickerLang })
+                }
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg"
+              >
+                {ALLOWED_STICKER_LANGS.map((l) => (
+                  <option key={l} value={l}>
+                    {l === 'bilingual' ? t.langBilingual : l === 'ar' ? t.langAr : t.langFr}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <span className="block text-xs font-medium text-slate-700 mb-1.5">
+                {t.brandMarkLabel}
+              </span>
+              <div className="grid grid-cols-3 gap-1.5">
+                {BRAND_MARK_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setForm({ ...form, brandMark: opt.key as BrandMarkKey })}
+                    className={`px-2 py-1.5 text-xs rounded-lg border transition-colors whitespace-nowrap ${
+                      form.brandMark === opt.key
+                        ? 'border-blue-600 bg-blue-50 text-blue-800 font-semibold'
+                        : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    {uiLang === 'ar' ? opt.ar : opt.fr}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <span className="block text-xs font-medium text-slate-700 mb-1.5">
+                {t.accentColorLabel}
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                {ACCENT_COLORS.map((color) => (
+                  <button
+                    key={color.hex}
+                    type="button"
+                    aria-label={uiLang === 'ar' ? color.ar : color.fr}
+                    onClick={() => setForm({ ...form, accentColor: color.hex as AccentColorHex })}
+                    className={`w-8 h-8 rounded-lg border-2 transition-transform ${
+                      form.accentColor === color.hex
+                        ? 'border-slate-900 scale-105'
+                        : 'border-transparent hover:scale-105'
+                    }`}
+                    style={{ backgroundColor: color.hex }}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <label className="block">
+            <span className="block text-xs font-medium text-slate-700 mb-1">{t.logoUrlLabel}</span>
+            <input
+              type="url"
+              dir="ltr"
+              maxLength={FIELD_LIMITS.logoUrlMax}
+              value={form.logoUrl}
+              onChange={(e) => setForm({ ...form, logoUrl: e.target.value })}
+              placeholder="https://..."
+              className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+            />
+            <span className="block text-[11px] text-slate-500 mt-1">{t.logoUrlHint}</span>
+          </label>
+        </div>
+      </form>
+
+      {/* Live Preview */}
+      <div className="xl:col-span-5 xl:sticky xl:top-20">
+        <div className="mb-2 text-xs font-semibold text-slate-600">{t.livePreviewLabel}</div>
+        <div className="sticker-mat border border-slate-200 rounded-xl p-6 flex items-center justify-center">
+          <DeviceSticker
+            ticket={{
+              ...sampleTicket,
+              currency: form.defaultCurrency,
+            }}
+            business={form}
+            sizeOverride={form.defaultStickerSize}
+            langOverride={form.defaultStickerLang}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
