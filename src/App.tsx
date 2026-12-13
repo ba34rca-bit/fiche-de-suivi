@@ -16,6 +16,7 @@ import {
 } from 'firebase/firestore';
 import {
   Building2,
+  CalendarClock,
   ClipboardList,
   Globe,
   LayoutGrid,
@@ -23,15 +24,18 @@ import {
   Plus,
   QrCode,
   Search,
+  Users,
 } from 'lucide-react';
 import { BatchPrintView } from './components/BatchPrintView';
 import { BusinessProfileView } from './components/BusinessProfileView';
+import { type ClientPrefill, ClientsView } from './components/ClientsView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LandingStudio } from './components/LandingStudio';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { PrintPreviewModal } from './components/PrintPreviewModal';
 import { QrScannerView } from './components/QrScannerView';
+import { RemindersStatsView } from './components/RemindersStatsView';
 import { TicketDetailModal } from './components/TicketDetailModal';
 import { TicketEditorView } from './components/TicketEditorView';
 import { TicketListView } from './components/TicketListView';
@@ -61,6 +65,7 @@ import {
 import type {
   BusinessProfileData,
   BusinessProfileRecord,
+  PrintStickerMode,
   ServiceTicketData,
   ServiceTicketRecord,
   TicketStatus,
@@ -87,6 +92,7 @@ function WorkspaceApp() {
   const [editorDraft, setEditorDraft] = useState<ServiceTicketData | null>(null);
   const [detailTicket, setDetailTicket] = useState<ServiceTicketRecord | null>(null);
   const [printModalTicket, setPrintModalTicket] = useState<ServiceTicketRecord | null>(null);
+  const [printModalMode, setPrintModalMode] = useState<PrintStickerMode | undefined>(undefined);
   const [quickLookup, setQuickLookup] = useState('');
   const [toast, setToast] = useState<string | null>(null);
 
@@ -233,7 +239,16 @@ function WorkspaceApp() {
       await signInWithGoogle();
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
-      setAuthError(msg);
+      if (msg.includes('auth/unauthorized-domain')) {
+        const host = typeof window !== 'undefined' ? window.location.hostname : '';
+        setAuthError(
+          uiLang === 'ar'
+            ? `النطاق (${host}) غير مصرح به في Firebase. أضفه في Firebase Console ← Authentication ← Settings ← Authorized domains.`
+            : `Domaine non autorisé (${host}). Ajoutez-le dans Firebase Console → Authentication → Settings → Authorized domains.`,
+        );
+      } else {
+        setAuthError(msg);
+      }
     } finally {
       setSigningIn(false);
     }
@@ -281,7 +296,7 @@ function WorkspaceApp() {
     }
   };
 
-  const openNewTicketEditor = () => {
+  const openNewTicketEditor = (prefill?: ClientPrefill) => {
     if (!uid) return;
     setDetailTicket(null);
     setEditingRecord(null);
@@ -289,7 +304,18 @@ function WorkspaceApp() {
       effectiveBusiness.numberingMode === 'manual'
         ? ''
         : generateFallbackTicketNumber(effectiveBusiness.ticketPrefix || 'FC');
-    setEditorDraft(createEmptyTicketDraft(uid, effectiveBusiness, placeholderRef));
+    const base = createEmptyTicketDraft(uid, effectiveBusiness, placeholderRef);
+    setEditorDraft(
+      prefill
+        ? {
+            ...base,
+            clientName: prefill.clientName,
+            clientPhone: prefill.clientPhone,
+            clientEmail: prefill.clientEmail,
+            clientAddress: prefill.clientAddress,
+          }
+        : base,
+    );
     setView('editor');
   };
 
@@ -453,6 +479,38 @@ function WorkspaceApp() {
     }
   };
 
+  const handleRestoreBackup = async (items: ServiceTicketData[]): Promise<number> => {
+    if (!uid) return 0;
+    const existingRefs = new Set(tickets.map((item) => item.ticketNumber.toUpperCase()));
+    const toImport: ServiceTicketData[] = [];
+    for (const raw of items) {
+      if (!raw || typeof raw !== 'object') continue;
+      const cleaned = sanitizeTicketPayload({ ...raw, ownerId: uid });
+      if (!cleaned.clientName || !cleaned.clientPhone || !cleaned.deviceType || !cleaned.reportedIssue) {
+        continue;
+      }
+      if (existingRefs.has(cleaned.ticketNumber.toUpperCase())) continue;
+      existingRefs.add(cleaned.ticketNumber.toUpperCase());
+      toImport.push(cleaned);
+    }
+    if (toImport.length === 0) return 0;
+    const chunkSize = 400;
+    for (let i = 0; i < toImport.length; i += chunkSize) {
+      const batch = writeBatch(db);
+      for (const item of toImport.slice(i, i + chunkSize)) {
+        const ref = doc(collection(db, 'tickets'));
+        batch.set(ref, {
+          ...item,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+    showToast(t.savedSuccess);
+    return toImport.length;
+  };
+
   const handleQuickLookupSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!quickLookup.trim()) return;
@@ -489,6 +547,8 @@ function WorkspaceApp() {
 
   const navItems: { key: WorkspaceView; label: string; icon: typeof ClipboardList }[] = [
     { key: 'tickets', label: t.menuTickets, icon: ClipboardList },
+    { key: 'clients', label: uiLang === 'fr' ? 'Clients' : 'الزبائن', icon: Users },
+    { key: 'reminders', label: uiLang === 'fr' ? 'Rappels & Stats' : 'التذكيرات والإحصاء', icon: CalendarClock },
     { key: 'scanner', label: t.menuScanner, icon: QrCode },
     { key: 'editor', label: t.menuNewSticker, icon: Plus },
     { key: 'batch', label: t.menuBatchPrint, icon: LayoutGrid },
@@ -497,9 +557,10 @@ function WorkspaceApp() {
 
   const mobileTabs: { key: WorkspaceView; label: string; icon: typeof ClipboardList }[] = [
     { key: 'tickets', label: t.menuTickets, icon: ClipboardList },
-    { key: 'scanner', label: t.menuScanner, icon: QrCode },
+    { key: 'clients', label: uiLang === 'fr' ? 'Clients' : 'الزبائن', icon: Users },
+    { key: 'scanner', label: uiLang === 'fr' ? 'Scanner' : 'مسح', icon: QrCode },
+    { key: 'reminders', label: uiLang === 'fr' ? 'Rappels' : 'تذكيرات', icon: CalendarClock },
     { key: 'editor', label: uiLang === 'fr' ? 'Créer' : 'جديد', icon: Plus },
-    { key: 'business', label: t.menuBusiness, icon: Building2 },
   ];
 
   const handleNavClick = (key: WorkspaceView) => {
@@ -611,6 +672,16 @@ function WorkspaceApp() {
             </button>
             <button
               type="button"
+              onClick={() => setView('business')}
+              className={`md:hidden p-2 rounded-lg min-h-[40px] min-w-[40px] flex items-center justify-center ${
+                view === 'business' ? 'text-blue-700 bg-blue-50' : 'text-slate-600 hover:bg-slate-100'
+              }`}
+              aria-label={t.menuBusiness}
+            >
+              <Building2 className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
               onClick={() => setUiLang(uiLang === 'fr' ? 'ar' : 'fr')}
               className="md:hidden p-2 text-slate-600 hover:bg-slate-100 rounded-lg min-h-[40px] min-w-[40px] flex items-center justify-center"
               aria-label="Language"
@@ -627,7 +698,7 @@ function WorkspaceApp() {
             </button>
             <button
               type="button"
-              onClick={openNewTicketEditor}
+              onClick={() => openNewTicketEditor()}
               className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -652,10 +723,13 @@ function WorkspaceApp() {
               }
               onSelectAll={(ids) => setSelectedIds(ids)}
               onClearSelection={() => setSelectedIds([])}
-              onNewTicket={openNewTicketEditor}
+              onNewTicket={() => openNewTicketEditor()}
               onViewTicket={(ticket) => setDetailTicket(ticket)}
               onEditTicket={openEditTicketEditor}
-              onPrintTicket={(ticket) => setPrintModalTicket(ticket)}
+              onPrintTicket={(ticket) => {
+                setPrintModalMode(undefined);
+                setPrintModalTicket(ticket);
+              }}
               onOpenBatchPrint={() => setView('batch')}
               onOpenBusinessProfile={() => setView('business')}
               onStatusChange={handleStatusChange}
@@ -663,6 +737,31 @@ function WorkspaceApp() {
               onCreateWarrantyTicket={openWarrantyTicket}
               onLoadSamples={handleLoadSamples}
               loadingSamples={loadingSamples}
+            />
+          )}
+
+          {view === 'clients' && (
+            <ClientsView
+              tickets={tickets}
+              uiLang={uiLang}
+              defaultCurrency={effectiveBusiness.defaultCurrency}
+              onViewTicket={(ticket) => setDetailTicket(ticket)}
+              onPrintTicket={(ticket) => {
+                setPrintModalMode(undefined);
+                setPrintModalTicket(ticket);
+              }}
+              onAddDeviceForClient={(prefill) => openNewTicketEditor(prefill)}
+            />
+          )}
+
+          {view === 'reminders' && (
+            <RemindersStatsView
+              tickets={tickets}
+              business={effectiveBusiness}
+              uiLang={uiLang}
+              defaultCurrency={effectiveBusiness.defaultCurrency}
+              onViewTicket={(ticket) => setDetailTicket(ticket)}
+              onRestoreBackup={handleRestoreBackup}
             />
           )}
 
@@ -708,7 +807,7 @@ function WorkspaceApp() {
       </div>
 
       {/* Mobile Thumb-Zone Bottom Tab Bar (Compact <= 15% cap, 44px+ hitboxes) */}
-      <nav className="no-print md:hidden fixed bottom-0 left-0 right-0 z-30 h-16 bg-white/95 backdrop-blur border-t border-slate-200 grid grid-cols-4 items-center">
+      <nav className="no-print md:hidden fixed bottom-0 left-0 right-0 z-30 h-16 bg-white/95 backdrop-blur border-t border-slate-200 grid grid-cols-5 items-center">
         {mobileTabs.map((item) => {
           const Icon = item.icon;
           const active = view === item.key;
@@ -735,8 +834,9 @@ function WorkspaceApp() {
           ownerId={uid}
           uiLang={uiLang}
           onClose={() => setDetailTicket(null)}
-          onPrint={(ticket) => {
+          onPrint={(ticket, mode) => {
             setDetailTicket(null);
+            setPrintModalMode(mode);
             setPrintModalTicket(ticket);
           }}
           onEdit={openEditTicketEditor}
@@ -749,7 +849,11 @@ function WorkspaceApp() {
           ticket={printModalTicket}
           business={effectiveBusiness}
           uiLang={uiLang}
-          onClose={() => setPrintModalTicket(null)}
+          initialMode={printModalMode}
+          onClose={() => {
+            setPrintModalTicket(null);
+            setPrintModalMode(undefined);
+          }}
           onEdit={(ticket) => openEditTicketEditor(ticket)}
         />
       )}

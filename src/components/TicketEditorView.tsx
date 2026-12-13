@@ -38,7 +38,9 @@ import type {
   TicketStatus,
   UiLang,
 } from '../types';
+import { loadPrinterPrefs } from '../lib/printerPrefs';
 import { DeviceSticker } from './DeviceSticker';
+import { SecondaryRefSticker } from './SecondaryRefSticker';
 
 interface TicketEditorViewProps {
   initialDraft: ServiceTicketData;
@@ -761,15 +763,39 @@ export function TicketEditorView({
         </form>
 
         {/* Live Sticky Sticker Preview (Printable Zone) */}
-        <div className="xl:col-span-5 xl:sticky xl:top-20 print-surface">
-          <div className="no-print mb-2 flex items-center justify-between text-xs text-slate-600">
-            <span className="font-semibold">{t.livePreviewLabel}</span>
-            <span dir="ltr" className="font-mono">
-              {STICKER_SIZE_META[form.stickerSize].dims}
-            </span>
+        <div className="xl:col-span-5 xl:sticky xl:top-20 print-surface space-y-4">
+          <div>
+            <div className="no-print mb-2 flex items-center justify-between text-xs text-slate-600">
+              <span className="font-semibold">{t.livePreviewLabel}</span>
+              <span dir="ltr" className="font-mono">
+                {STICKER_SIZE_META[form.stickerSize].dims}
+              </span>
+            </div>
+            <div className="sticker-mat print-surface border border-slate-200 rounded-xl p-6 flex items-center justify-center">
+              <DeviceSticker ticket={form} business={business} />
+            </div>
           </div>
-          <div className="sticker-mat print-surface border border-slate-200 rounded-xl p-6 flex items-center justify-center">
-            <DeviceSticker ticket={form} business={business} />
+
+          <div>
+            <div className="no-print mb-2 flex items-center justify-between text-xs text-blue-700">
+              <span className="font-semibold">
+                {uiLang === 'fr'
+                  ? 'Étiquette de référence secondaire (sur l’appareil)'
+                  : 'الملصق الثانوي المرجعي (على الجهاز)'}
+              </span>
+              <span dir="ltr" className="font-mono">
+                {loadPrinterPrefs().defaultRefSize.replace('x', ' × ')} mm
+              </span>
+            </div>
+            <div className="sticker-mat print-surface border border-slate-200 rounded-xl p-5 flex items-center justify-center">
+              <SecondaryRefSticker
+                ticket={form}
+                business={business}
+                refSize={loadPrinterPrefs().defaultRefSize}
+                unitTag={loadPrinterPrefs().defaultUnitTag}
+                showCutLine={loadPrinterPrefs().showCutLine}
+              />
+            </div>
           </div>
         </div>
       </div>

@@ -11,20 +11,24 @@ import {
   where,
 } from 'firebase/firestore';
 import {
+  Calculator,
   Check,
   Copy,
+  FileText,
   MessageCircle,
   Phone,
   Plus,
   Printer,
   RotateCcw,
   SquarePen,
+  Tag,
   Trash2,
   X,
 } from 'lucide-react';
 import { OperationType, db, handleFirestoreError } from '../lib/firebase';
 import { UI_COPY, getStatusLabel } from '../lib/i18n';
-import { INTERVENTION_TYPE_LABELS } from '../lib/presets';
+import { INTERVENTION_TYPE_LABELS, REFRIGERANT_OPTIONS } from '../lib/presets';
+import { loadPrinterPrefs } from '../lib/printerPrefs';
 import {
   ALLOWED_INTERVENTION_TYPES,
   buildFicheDeepLink,
@@ -36,9 +40,11 @@ import type {
   BusinessProfileData,
   InterventionEntryRecord,
   InterventionType,
+  PrintStickerMode,
   ServiceTicketRecord,
   UiLang,
 } from '../types';
+import { InterventionReportModal } from './InterventionReportModal';
 
 interface TicketDetailModalProps {
   ticket: ServiceTicketRecord;
@@ -46,7 +52,7 @@ interface TicketDetailModalProps {
   ownerId: string;
   uiLang: UiLang;
   onClose: () => void;
-  onPrint: (ticket: ServiceTicketRecord) => void;
+  onPrint: (ticket: ServiceTicketRecord, mode?: PrintStickerMode) => void;
   onEdit: (ticket: ServiceTicketRecord) => void;
   onCreateWarrantyTicket: (ticket: ServiceTicketRecord) => void;
 }
@@ -62,13 +68,26 @@ export function TicketDetailModal({
   onCreateWarrantyTicket,
 }: TicketDetailModalProps) {
   const t = UI_COPY[uiLang];
+  const isFr = uiLang === 'fr';
+  const [savedPrefs] = useState(() => loadPrinterPrefs());
+
   const [entries, setEntries] = useState<InterventionEntryRecord[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [entryType, setEntryType] = useState<InterventionType>('maintenance');
   const [entrySummary, setEntrySummary] = useState('');
+  const [entryTechnician, setEntryTechnician] = useState(ticket.technicianName || '');
   const [entryCost, setEntryCost] = useState(0);
   const [savingEntry, setSavingEntry] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [showReport, setShowReport] = useState(false);
+
+  // Gas & Parts quick calculator
+  const [showCalc, setShowCalc] = useState(false);
+  const [calcGas, setCalcGas] = useState(ticket.refrigerantGas || 'R32');
+  const [calcGasKg, setCalcGasKg] = useState(0);
+  const [calcGasPrice, setCalcGasPrice] = useState(0);
+  const [calcPartName, setCalcPartName] = useState('');
+  const [calcPartPrice, setCalcPartPrice] = useState(0);
 
   const subPath = `tickets/${ticket.id}/interventions`;
 
@@ -130,6 +149,32 @@ export function TicketDetailModal({
     }
   };
 
+  const applyCalculator = () => {
+    const parts: string[] = [];
+    let total = 0;
+    if (calcGasKg > 0) {
+      const gasCost = Number((calcGasKg * calcGasPrice).toFixed(2));
+      total += gasCost;
+      parts.push(
+        isFr
+          ? `Recharge ${calcGas} : ${calcGasKg} kg${gasCost > 0 ? ` (${formatMoney(gasCost, ticket.currency)})` : ''}`
+          : `شحن غاز ${calcGas}: ${calcGasKg} كغ${gasCost > 0 ? ` (${formatMoney(gasCost, ticket.currency)})` : ''}`,
+      );
+    }
+    if (calcPartName.trim()) {
+      total += calcPartPrice;
+      parts.push(
+        `${calcPartName.trim()}${calcPartPrice > 0 ? ` (${formatMoney(calcPartPrice, ticket.currency)})` : ''}`,
+      );
+    }
+    if (parts.length > 0) {
+      setEntrySummary((prev) => [prev.trim(), parts.join(' + ')].filter(Boolean).join(' — ').slice(0, 300));
+      setEntryCost(Number(total.toFixed(2)));
+      if (calcGasKg > 0) setEntryType('recharge_gaz');
+      setShowCalc(false);
+    }
+  };
+
   const handleAddEntry = async (e: FormEvent) => {
     e.preventDefault();
     if (!entrySummary.trim()) return;
@@ -141,7 +186,7 @@ export function TicketDetailModal({
         date: new Date().toISOString().slice(0, 10),
         type: entryType,
         summary: entrySummary,
-        technician: ticket.technicianName || '',
+        technician: entryTechnician || ticket.technicianName || '',
         cost: entryCost,
       });
       await addDoc(collection(db, 'tickets', ticket.id, 'interventions'), {
@@ -164,6 +209,18 @@ export function TicketDetailModal({
       handleFirestoreError(err, OperationType.DELETE, `${subPath}/${entryId}`);
     }
   };
+
+  if (showReport) {
+    return (
+      <InterventionReportModal
+        ticket={ticket}
+        business={business}
+        interventions={entries}
+        uiLang={uiLang}
+        onClose={() => setShowReport(false)}
+      />
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 sm:p-4 overflow-y-auto">
@@ -200,10 +257,10 @@ export function TicketDetailModal({
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
           {/* Quick Actions (Thumb-friendly) */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
             <a
               href={`tel:${ticket.clientPhone}`}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-semibold text-slate-800 bg-slate-100 rounded-lg hover:bg-slate-200 transition-colors min-h-[44px]"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-semibold text-slate-800 bg-slate-100 rounded-lg hover:bg-slate-200 transition-colors min-h-[42px]"
             >
               <Phone className="w-3.5 h-3.5" />
               {t.actionCall}
@@ -212,23 +269,39 @@ export function TicketDetailModal({
               href={buildWhatsAppUrl(ticket.clientPhone, whatsAppMessage)}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 transition-colors min-h-[44px]"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 transition-colors min-h-[42px]"
             >
               <MessageCircle className="w-3.5 h-3.5" />
               {t.actionWhatsApp}
             </a>
             <button
               type="button"
-              onClick={() => onPrint(ticket)}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors min-h-[44px]"
+              onClick={() => setShowReport(true)}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-semibold text-slate-900 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors min-h-[42px]"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              {isFr ? 'Bon PDF / Sign.' : 'وصل PDF / توقيع'}
+            </button>
+            <button
+              type="button"
+              onClick={() => onPrint(ticket, 'duo')}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors min-h-[42px]"
             >
               <Printer className="w-3.5 h-3.5" />
-              {t.actionPrint}
+              {isFr ? 'Imprimer Duo' : 'طباعة الاثنان'}
+            </button>
+            <button
+              type="button"
+              onClick={() => onPrint(ticket, 'reference')}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-semibold text-blue-800 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors min-h-[42px]"
+            >
+              <Tag className="w-3.5 h-3.5" />
+              {isFr ? 'Étiquette réf.' : 'ملصق ثانوي'}
             </button>
             <button
               type="button"
               onClick={handleCopyLink}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors min-h-[44px]"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors min-h-[42px]"
             >
               {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-700" /> : <Copy className="w-3.5 h-3.5" />}
               {copiedLink ? t.detailLinkCopied : t.detailCopyLink}
@@ -270,7 +343,7 @@ export function TicketDetailModal({
             <div>
               <div className="text-slate-500">{t.warrantyDays}</div>
               <div className="font-mono font-medium text-slate-900 mt-0.5 tabular-nums">
-                {ticket.warrantyDays} j
+                {ticket.warrantyDays} {isFr ? 'j' : 'ي'}
               </div>
             </div>
           </div>
@@ -290,10 +363,90 @@ export function TicketDetailModal({
 
           {/* Chronological Interventions History Subcollection */}
           <div className="pt-4 border-t border-slate-200 space-y-3">
-            <h3 className="text-sm font-bold text-slate-900">{t.detailHistoryTitle}</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-slate-900">{t.detailHistoryTitle}</h3>
+              <button
+                type="button"
+                onClick={() => setShowCalc((prev) => !prev)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100"
+              >
+                <Calculator className="w-3.5 h-3.5" />
+                {isFr ? 'Calcul gaz / pièces' : 'حاسبة الغاز والقطع'}
+              </button>
+            </div>
+
+            {showCalc && (
+              <div className="bg-blue-50/60 border border-blue-200 rounded-lg p-3 space-y-2.5 text-xs">
+                <div className="grid grid-cols-3 gap-2">
+                  <select
+                    value={calcGas}
+                    onChange={(e) => setCalcGas(e.target.value)}
+                    className="px-2 py-1.5 bg-white border border-slate-200 rounded font-mono text-xs"
+                  >
+                    {REFRIGERANT_OPTIONS.map((g) => (
+                      <option key={g} value={g}>
+                        {g}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.05"
+                    dir="ltr"
+                    value={calcGasKg || ''}
+                    onChange={(e) => setCalcGasKg(Math.max(0, Number(e.target.value) || 0))}
+                    placeholder={isFr ? 'Poids (kg)' : 'الوزن (كغ)'}
+                    className="px-2 py-1.5 bg-white border border-slate-200 rounded font-mono text-xs"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    step="any"
+                    dir="ltr"
+                    value={calcGasPrice || ''}
+                    onChange={(e) => setCalcGasPrice(Math.max(0, Number(e.target.value) || 0))}
+                    placeholder={isFr ? `Prix/kg` : 'السعر/كغ'}
+                    className="px-2 py-1.5 bg-white border border-slate-200 rounded font-mono text-xs"
+                  />
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    value={calcPartName}
+                    onChange={(e) => setCalcPartName(e.target.value)}
+                    placeholder={isFr ? 'Pièce (ex: condensateur)' : 'قطعة غيار (مثال: مكثف)'}
+                    className="col-span-2 px-2 py-1.5 bg-white border border-slate-200 rounded text-xs"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    step="any"
+                    dir="ltr"
+                    value={calcPartPrice || ''}
+                    onChange={(e) => setCalcPartPrice(Math.max(0, Number(e.target.value) || 0))}
+                    placeholder={ticket.currency}
+                    className="px-2 py-1.5 bg-white border border-slate-200 rounded font-mono text-xs"
+                  />
+                </div>
+                <div className="flex items-center justify-between pt-1">
+                  <span dir="ltr" className="font-mono font-bold text-slate-900 tabular-nums">
+                    {isFr ? 'Total :' : 'المجموع:'}{' '}
+                    {formatMoney(calcGasKg * calcGasPrice + calcPartPrice, ticket.currency)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={applyCalculator}
+                    className="px-3 py-1 text-xs font-semibold text-white bg-blue-700 rounded hover:bg-blue-800"
+                  >
+                    {isFr ? 'Appliquer au suivi' : 'إدراج في التدخل'}
+                  </button>
+                </div>
+              </div>
+            )}
 
             <form onSubmit={handleAddEntry} className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2.5">
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 <select
                   value={entryType}
                   onChange={(e) => setEntryType(e.target.value as InterventionType)}
@@ -307,6 +460,29 @@ export function TicketDetailModal({
                     </option>
                   ))}
                 </select>
+                {savedPrefs.technicians.length > 0 ? (
+                  <select
+                    value={entryTechnician}
+                    onChange={(e) => setEntryTechnician(e.target.value)}
+                    className="px-2.5 py-2 text-xs bg-white border border-slate-200 rounded-lg"
+                  >
+                    <option value="">{isFr ? 'Technicien...' : 'الفني...'}</option>
+                    {savedPrefs.technicians.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={entryTechnician}
+                    onChange={(e) => setEntryTechnician(e.target.value)}
+                    placeholder={t.technicianName}
+                    className="px-2.5 py-2 text-xs bg-white border border-slate-200 rounded-lg"
+                  />
+                )}
                 <input
                   type="number"
                   min={0}
@@ -315,7 +491,7 @@ export function TicketDetailModal({
                   value={entryCost}
                   onChange={(e) => setEntryCost(Math.max(0, Number(e.target.value) || 0))}
                   placeholder={ticket.currency}
-                  className="px-2.5 py-2 text-xs font-mono bg-white border border-slate-200 rounded-lg"
+                  className="col-span-2 sm:col-span-1 px-2.5 py-2 text-xs font-mono bg-white border border-slate-200 rounded-lg"
                 />
               </div>
               <div className="flex gap-2">
@@ -347,7 +523,7 @@ export function TicketDetailModal({
                 {entries.map((entry) => (
                   <div key={entry.id} className="p-3 bg-white flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold text-slate-900 flex items-center gap-1.5">
+                      <div className="text-xs font-semibold text-slate-900 flex flex-wrap items-center gap-1.5">
                         <span>
                           {uiLang === 'fr'
                             ? INTERVENTION_TYPE_LABELS[entry.type]?.fr ?? entry.type
@@ -357,6 +533,12 @@ export function TicketDetailModal({
                         <span dir="ltr" className="font-mono text-slate-500 tabular-nums">
                           {entry.date}
                         </span>
+                        {entry.technician && (
+                          <>
+                            <span aria-hidden="true" className="text-slate-300">·</span>
+                            <span className="text-slate-600">{entry.technician}</span>
+                          </>
+                        )}
                         {entry.cost > 0 && (
                           <>
                             <span aria-hidden="true" className="text-slate-300">·</span>

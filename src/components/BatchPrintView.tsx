@@ -1,14 +1,19 @@
 import { useState } from 'react';
 import { ArrowLeft, ArrowRight, Printer } from 'lucide-react';
 import { UI_COPY } from '../lib/i18n';
+import { loadPrinterPrefs } from '../lib/printerPrefs';
 import type {
   BusinessProfileData,
+  PrintStickerMode,
+  ReferenceStickerSize,
+  ReferenceUnitTag,
   ServiceTicketRecord,
   StickerSize,
   StickerTheme,
   UiLang,
 } from '../types';
 import { DeviceSticker } from './DeviceSticker';
+import { SecondaryRefSticker } from './SecondaryRefSticker';
 
 interface BatchPrintViewProps {
   tickets: ServiceTicketRecord[];
@@ -20,8 +25,14 @@ interface BatchPrintViewProps {
 export function BatchPrintView({ tickets, business, uiLang, onBack }: BatchPrintViewProps) {
   const t = UI_COPY[uiLang];
   const isRtl = uiLang === 'ar';
+  const isFr = uiLang === 'fr';
+  const [savedPrefs] = useState(() => loadPrinterPrefs());
+
+  const [mode, setMode] = useState<PrintStickerMode>('duo');
   const [columns, setColumns] = useState<2 | 3 | 4>(3);
   const [sizeOverride, setSizeOverride] = useState<StickerSize>('70x40');
+  const [refSize, setRefSize] = useState<ReferenceStickerSize>(savedPrefs.defaultRefSize);
+  const [unitTag, setUnitTag] = useState<ReferenceUnitTag>(savedPrefs.defaultUnitTag);
   const [themeOverride, setThemeOverride] = useState<StickerTheme>('thermal');
 
   if (tickets.length === 0) {
@@ -45,7 +56,7 @@ export function BatchPrintView({ tickets, business, uiLang, onBack }: BatchPrint
       ? 'grid-cols-1 md:grid-cols-2 print:grid-cols-2'
       : columns === 3
         ? 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3 print:grid-cols-3'
-        : 'grid-cols-2 md:grid-cols-3 xl:grid-cols-4 print:grid-cols-3';
+        : 'grid-cols-2 md:grid-cols-3 xl:grid-cols-4 print:grid-cols-4';
 
   return (
     <div className="space-y-4">
@@ -59,6 +70,27 @@ export function BatchPrintView({ tickets, business, uiLang, onBack }: BatchPrint
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 p-0.5 bg-slate-200/70 rounded-lg">
+            {(
+              [
+                { key: 'primary', label: isFr ? 'Principal' : 'الأساسي' },
+                { key: 'reference', label: isFr ? 'Réf.' : 'المرجع' },
+                { key: 'duo', label: isFr ? 'Duo' : 'معاً' },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setMode(item.key)}
+                className={`px-2.5 py-1 text-xs rounded-md transition-colors ${
+                  mode === item.key ? 'bg-white text-slate-900 font-semibold shadow-xs' : 'text-slate-600'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
           <div className="flex items-center gap-1 p-0.5 bg-slate-200/70 rounded-lg">
             {([2, 3, 4] as const).map((col) => (
               <button
@@ -74,17 +106,43 @@ export function BatchPrintView({ tickets, business, uiLang, onBack }: BatchPrint
             ))}
           </div>
 
-          <select
-            value={sizeOverride}
-            onChange={(e) => setSizeOverride(e.target.value as StickerSize)}
-            className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
-          >
-            <option value="60x40">60 × 40 mm</option>
-            <option value="70x40">70 × 40 mm</option>
-            <option value="80x50">80 × 50 mm</option>
-            <option value="100x70">100 × 70 mm</option>
-            <option value="100x150">100 × 150 mm</option>
-          </select>
+          {mode !== 'reference' && (
+            <select
+              value={sizeOverride}
+              onChange={(e) => setSizeOverride(e.target.value as StickerSize)}
+              className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg font-mono"
+            >
+              <option value="60x40">60 × 40 mm</option>
+              <option value="70x40">70 × 40 mm</option>
+              <option value="80x50">80 × 50 mm</option>
+              <option value="100x70">100 × 70 mm</option>
+              <option value="100x150">100 × 150 mm</option>
+            </select>
+          )}
+
+          {mode !== 'primary' && (
+            <>
+              <select
+                value={refSize}
+                onChange={(e) => setRefSize(e.target.value as ReferenceStickerSize)}
+                className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg font-mono"
+              >
+                <option value="40x25">Réf 40×25</option>
+                <option value="50x30">Réf 50×30</option>
+                <option value="60x40">Réf 60×40</option>
+              </select>
+              <select
+                value={unitTag}
+                onChange={(e) => setUnitTag(e.target.value as ReferenceUnitTag)}
+                className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+              >
+                <option value="UI">U.I.</option>
+                <option value="UE">U.E.</option>
+                <option value="COMP">COMP.</option>
+                <option value="both">RÉF.</option>
+              </select>
+            </>
+          )}
 
           <select
             value={themeOverride}
@@ -109,17 +167,37 @@ export function BatchPrintView({ tickets, business, uiLang, onBack }: BatchPrint
 
       <div className="sticker-mat print-surface border border-slate-200 rounded-xl p-6">
         <div className={`grid ${gridClass} gap-3`}>
-          {tickets.map((ticket) => (
-            <DeviceSticker
-              key={ticket.id}
-              ticket={ticket}
-              business={business}
-              sizeOverride={sizeOverride}
-              themeOverride={themeOverride}
-              showCutLine
-              compactForBatch
-            />
-          ))}
+          {tickets.flatMap((ticket) => {
+            const nodes = [];
+            if (mode !== 'reference') {
+              nodes.push(
+                <DeviceSticker
+                  key={`${ticket.id}-main`}
+                  ticket={ticket}
+                  business={business}
+                  sizeOverride={sizeOverride}
+                  themeOverride={themeOverride}
+                  showCutLine={savedPrefs.showCutLine}
+                  compactForBatch
+                />,
+              );
+            }
+            if (mode !== 'primary') {
+              nodes.push(
+                <SecondaryRefSticker
+                  key={`${ticket.id}-ref`}
+                  ticket={ticket}
+                  business={business}
+                  refSize={refSize}
+                  themeOverride={themeOverride}
+                  unitTag={unitTag}
+                  showCutLine={savedPrefs.showCutLine}
+                  compactForBatch
+                />,
+              );
+            }
+            return nodes;
+          })}
         </div>
       </div>
     </div>

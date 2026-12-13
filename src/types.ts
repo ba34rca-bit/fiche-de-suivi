@@ -134,4 +134,8 @@ export interface InterventionEntryRecord extends InterventionEntryData {
   createdAt: Timestamp | null;
 }
 
-export type WorkspaceView = 'tickets' | 'editor' | 'scanner' | 'batch' | 'business';
+export type ReferenceStickerSize = '40x25' | '50x30' | '60x40';
+export type ReferenceUnitTag = 'both' | 'UI' | 'UE' | 'COMP';
+export type PrintStickerMode = 'primary' | 'reference' | 'duo';
+
+export type WorkspaceView = 'tickets' | 'clients' | 'reminders' | 'editor' | 'scanner' | 'batch' | 'business';
