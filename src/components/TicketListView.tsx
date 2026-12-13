@@ -149,30 +149,30 @@ export function TicketListView({
       )}
 
       {/* KPI Row */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 bg-white border border-slate-200 rounded-xl divide-y lg:divide-y-0 divide-x divide-slate-200 rtl:divide-x-reverse overflow-hidden">
-        <div className="p-4">
-          <div className="text-xs text-slate-500">{t.kpiOpen}</div>
-          <div className="text-2xl font-bold text-slate-900 font-mono tabular-nums mt-1">
+      <div className="grid grid-cols-2 lg:grid-cols-4 bg-white border border-slate-200/90 rounded-2xl divide-y lg:divide-y-0 divide-x divide-slate-200/80 rtl:divide-x-reverse overflow-hidden">
+        <div className="p-5">
+          <div className="text-xs font-medium text-slate-500">{t.kpiOpen}</div>
+          <div className="text-2xl font-bold text-slate-950 font-mono tabular-nums mt-1">
             {kpis.open}
           </div>
         </div>
-        <div className="p-4">
-          <div className="text-xs text-slate-500">{t.kpiReady}</div>
+        <div className="p-5">
+          <div className="text-xs font-medium text-slate-500">{t.kpiReady}</div>
           <div className="text-2xl font-bold text-emerald-700 font-mono tabular-nums mt-1">
             {kpis.ready}
           </div>
         </div>
-        <div className="p-4">
-          <div className="text-xs text-slate-500">{t.kpiDelivered}</div>
+        <div className="p-5">
+          <div className="text-xs font-medium text-slate-500">{t.kpiDelivered}</div>
           <div className="text-2xl font-bold text-slate-700 font-mono tabular-nums mt-1">
             {kpis.delivered}
           </div>
         </div>
-        <div className="p-4">
-          <div className="text-xs text-slate-500">{t.kpiBalance}</div>
+        <div className="p-5">
+          <div className="text-xs font-medium text-slate-500">{t.kpiBalance}</div>
           <div
             dir="ltr"
-            className="text-2xl font-bold text-blue-700 font-mono tabular-nums mt-1 rtl:text-right"
+            className="text-2xl font-bold text-amber-700 font-mono tabular-nums mt-1 rtl:text-right"
           >
             {formatMoney(kpis.balance, defaultCurrency)}
           </div>
@@ -249,7 +249,7 @@ export function TicketListView({
           <button
             type="button"
             onClick={onNewTicket}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors whitespace-nowrap min-h-[40px]"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap min-h-[40px]"
           >
             <Plus className="w-3.5 h-3.5" />
             {t.newTicketBtn}
@@ -303,7 +303,7 @@ export function TicketListView({
             <button
               type="button"
               onClick={onNewTicket}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors"
             >
               <Plus className="w-4 h-4" />
               {t.newTicketBtn}
@@ -423,7 +423,7 @@ export function TicketListView({
                     <button
                       type="button"
                       onClick={() => onPrintTicket(ticket, 'duo')}
-                      className="flex flex-col items-center justify-center py-2 text-[10px] font-semibold text-white bg-blue-700 rounded-lg min-h-[44px]"
+                      className="flex flex-col items-center justify-center py-2 text-[10px] font-semibold text-white bg-slate-900 rounded-lg min-h-[44px]"
                     >
                       <Printer className="w-4 h-4 mb-0.5" />
                       Duo
@@ -462,11 +462,11 @@ export function TicketListView({
           </div>
 
           {/* Desktop Table */}
-          <div className="hidden md:block bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="hidden md:block bg-white border border-slate-200/90 rounded-2xl overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-sm border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
+                <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
                   <th className="py-2.5 ps-4 pe-2 w-10 text-start">
                     <input
                       type="checkbox"

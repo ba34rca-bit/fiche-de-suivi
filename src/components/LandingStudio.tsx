@@ -41,9 +41,9 @@ export function LandingStudio({
   };
 
   return (
-    <div dir={isRtl ? 'rtl' : 'ltr'} className="min-h-screen bg-[#F6F7F9] text-slate-900">
+    <div dir={isRtl ? 'rtl' : 'ltr'} className="min-h-screen bg-[#F4F5F7] text-slate-900">
       {/* Top Bar Contract: 3 zones separated by gap-8 */}
-      <header className="no-print sticky top-0 z-30 bg-[#F6F7F9]/95 backdrop-blur border-b border-slate-200">
+      <header className="no-print sticky top-0 z-30 bg-[#F4F5F7]/92 backdrop-blur border-b border-slate-200/80">
         <div className="max-w-[1200px] mx-auto px-6 h-16 flex items-center justify-between gap-8">
           <a
             href="#top"
@@ -88,7 +88,7 @@ export function LandingStudio({
             type="button"
             onClick={onSignIn}
             disabled={signingIn}
-            className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+            className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
           >
             {signingIn ? t.signingIn : t.signInGoogle}
           </button>
@@ -120,7 +120,7 @@ export function LandingStudio({
                 type="button"
                 onClick={onSignIn}
                 disabled={signingIn}
-                className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-60 transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 disabled:opacity-60 transition-colors whitespace-nowrap"
               >
                 {signingIn ? t.signingIn : t.heroPrimaryCta}
                 {isRtl ? <ArrowLeft className="w-4 h-4" /> : <ArrowRight className="w-4 h-4" />}
@@ -136,9 +136,9 @@ export function LandingStudio({
             </div>
           </div>
 
-          <div className="lg:col-span-6 sticker-mat border border-slate-200 rounded-xl p-6 flex flex-col items-center justify-center gap-5">
+          <div className="lg:col-span-6 sticker-mat border border-slate-200/90 rounded-2xl p-6 sm:p-8 flex flex-col items-center justify-center gap-6">
             <div className="flex flex-col items-center gap-1.5 w-full">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+              <span className="text-[11px] font-medium text-slate-500">
                 {uiLang === 'fr' ? '1. Étiquette principale (70×40 mm)' : '1. الملصق الرئيسي (70×40 mm)'}
               </span>
               <DeviceSticker
@@ -151,7 +151,7 @@ export function LandingStudio({
             </div>
 
             <div className="flex flex-col items-center gap-1.5 w-full">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-blue-700">
+              <span className="text-[11px] font-medium text-slate-700">
                 {uiLang === 'fr'
                   ? '2. Étiquette de référence secondaire (50×30 mm · U.I. / U.E.)'
                   : '2. الملصق الثانوي المرجعي (50×30 mm · على الجهاز)'}
@@ -319,18 +319,18 @@ export function LandingStudio({
         <section id="features" className="no-print py-12 border-t border-slate-200">
           <h2 className="text-xl font-bold text-slate-900 mb-8">{t.featuresTitle}</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="bg-white border border-slate-200 rounded-xl p-6">
-              <Printer className="w-5 h-5 text-blue-700 mb-3" />
+            <div className="bg-white border border-slate-200/80 rounded-2xl p-6">
+              <Printer className="w-5 h-5 text-slate-900 mb-3" />
               <h3 className="text-base font-semibold text-slate-900 mb-2">{t.feature1Title}</h3>
               <p className="text-sm text-slate-600 leading-relaxed">{t.feature1Desc}</p>
             </div>
-            <div className="bg-white border border-slate-200 rounded-xl p-6">
-              <QrCode className="w-5 h-5 text-blue-700 mb-3" />
+            <div className="bg-white border border-slate-200/80 rounded-2xl p-6">
+              <QrCode className="w-5 h-5 text-slate-900 mb-3" />
               <h3 className="text-base font-semibold text-slate-900 mb-2">{t.feature2Title}</h3>
               <p className="text-sm text-slate-600 leading-relaxed">{t.feature2Desc}</p>
             </div>
-            <div className="bg-white border border-slate-200 rounded-xl p-6">
-              <ShieldCheck className="w-5 h-5 text-blue-700 mb-3" />
+            <div className="bg-white border border-slate-200/80 rounded-2xl p-6">
+              <ShieldCheck className="w-5 h-5 text-slate-900 mb-3" />
               <h3 className="text-base font-semibold text-slate-900 mb-2">{t.feature3Title}</h3>
               <p className="text-sm text-slate-600 leading-relaxed">{t.feature3Desc}</p>
             </div>

@@ -4,6 +4,8 @@ import type {
   BusinessProfileData,
   CurrencyCode,
   EquipmentCategory,
+  ExpenseCategory,
+  ExpenseEntryData,
   InterventionEntryData,
   InterventionType,
   NumberingMode,
@@ -48,6 +50,8 @@ export const FIELD_LIMITS = {
   technicianNameMax: 60,
   dateMax: 20,
   notesMax: 240,
+  expenseLabelMax: 100,
+  expenseNoteMax: 200,
   warrantyDaysMax: 3650,
   costMax: 10000000,
 } as const;
@@ -104,6 +108,14 @@ export const ALLOWED_INTERVENTION_TYPES: InterventionType[] = [
   'recharge_gaz',
   'garantie',
   'controle',
+];
+export const ALLOWED_EXPENSE_CATEGORIES: ExpenseCategory[] = [
+  'gaz',
+  'pieces',
+  'transport',
+  'outillage',
+  'charges',
+  'autre',
 ];
 export const ALLOWED_BRAND_MARKS: BrandMarkKey[] = [
   'snowflake',
@@ -267,6 +279,34 @@ export function sanitizeInterventionPayload(input: InterventionEntryData): Inter
     technician: clampStr(input.technician, FIELD_LIMITS.technicianNameMax),
     cost: Number(clampNum(Number(input.cost), 0, FIELD_LIMITS.costMax).toFixed(2)),
   };
+}
+
+export function sanitizeExpensePayload(input: ExpenseEntryData): ExpenseEntryData {
+  const today = new Date().toISOString().slice(0, 10);
+  return {
+    ownerId: clampStr(input.ownerId, FIELD_LIMITS.ownerIdMax),
+    date: REGEX_PATTERNS.date.test(input.date) ? input.date : today,
+    category: ALLOWED_EXPENSE_CATEGORIES.includes(input.category) ? input.category : 'autre',
+    label: clampStr(input.label, FIELD_LIMITS.expenseLabelMax),
+    amount: Number(clampNum(Number(input.amount), 0, FIELD_LIMITS.costMax).toFixed(2)),
+    currency: ALLOWED_CURRENCIES.includes(input.currency) ? input.currency : 'MAD',
+    note: clampStr(input.note, FIELD_LIMITS.expenseNoteMax),
+  };
+}
+
+export function printWithDocumentTitle(pdfTitle: string): void {
+  const prevTitle = document.title;
+  const cleanTitle = pdfTitle.replace(/[\\/:*?"<>|]+/g, '-').trim();
+  if (cleanTitle) {
+    document.title = cleanTitle;
+  }
+  const restore = () => {
+    document.title = prevTitle;
+    window.removeEventListener('afterprint', restore);
+  };
+  window.addEventListener('afterprint', restore);
+  window.print();
+  setTimeout(restore, 1500);
 }
 
 export function generateFallbackTicketNumber(prefix = 'FC'): string {

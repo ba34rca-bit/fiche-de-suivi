@@ -63,6 +63,10 @@ service cloud.firestore {
       return val is string && val in ['installation', 'maintenance', 'depannage', 'recharge_gaz', 'garantie', 'controle'];
     }
 
+    function isValidExpenseCategory(val) {
+      return val is string && val in ['gaz', 'pieces', 'transport', 'outillage', 'charges', 'autre'];
+    }
+
     function isValidBrandMark(val) {
       return val is string && val in ['snowflake', 'wind', 'thermometer', 'wrench', 'cpu', 'shield', 'zap', 'smartphone', 'settings'];
     }
@@ -221,6 +225,26 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidExpenseEntry(data) {
+      return data.keys().hasAll([
+          'ownerId', 'date', 'category', 'label', 'amount', 'currency', 'note', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'date', 'category', 'label', 'amount', 'currency', 'note', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isBoundedString(data.date, 10, 20)
+        && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && isValidExpenseCategory(data.category)
+        && isBoundedString(data.label, 1, 100)
+        && (data.amount is number && data.amount >= 0 && data.amount <= 10000000)
+        && isValidCurrency(data.currency)
+        && isBoundedString(data.note, 0, 200)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function ownsParentTicket(ticketId) {
       return exists(/databases/$(database)/documents/tickets/$(ticketId))
         && get(/databases/$(database)/documents/tickets/$(ticketId)).data.ownerId == request.auth.uid;
@@ -353,6 +377,33 @@ service cloud.firestore {
           && ownsParentTicket(ticketId)
           && existing().ownerId == request.auth.uid;
       }
+    }
+
+    // Private per-user business expenses for monthly/annual accounting
+    match /expenses/{expenseId} {
+      allow get: if isVerified()
+        && isValidId(expenseId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerified()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(expenseId)
+        && isValidExpenseEntry(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(expenseId)
+        && isValidExpenseEntry(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'date', 'category', 'label', 'amount', 'currency', 'note', 'updatedAt'
+        ]);
+      allow delete: if isVerified()
+        && isValidId(expenseId)
+        && existing().ownerId == request.auth.uid;
     }
   }
 }

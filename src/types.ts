@@ -138,4 +138,31 @@ export type ReferenceStickerSize = '40x25' | '50x30' | '60x40';
 export type ReferenceUnitTag = 'both' | 'UI' | 'UE' | 'COMP';
 export type PrintStickerMode = 'primary' | 'reference' | 'duo';
 
-export type WorkspaceView = 'tickets' | 'clients' | 'reminders' | 'editor' | 'scanner' | 'batch' | 'business';
+export type ExpenseCategory = 'gaz' | 'pieces' | 'transport' | 'outillage' | 'charges' | 'autre';
+
+export interface ExpenseEntryData {
+  ownerId: string;
+  date: string;
+  category: ExpenseCategory;
+  label: string;
+  amount: number;
+  currency: CurrencyCode;
+  note: string;
+}
+
+export interface ExpenseEntryRecord extends ExpenseEntryData {
+  id: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
+export type WorkspaceView =
+  | 'tickets'
+  | 'finance'
+  | 'clients'
+  | 'reminders'
+  | 'editor'
+  | 'scanner'
+  | 'batch'
+  | 'business';
+

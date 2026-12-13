@@ -340,10 +340,10 @@ export function TicketDetailModal({
                       onClick={() => handleStepStatus(st)}
                       className={`px-2 py-1.5 text-[10px] rounded-md border transition-colors whitespace-nowrap truncate ${
                         active
-                          ? 'bg-blue-700 text-white border-blue-700 font-bold'
+                          ? 'bg-slate-900 text-white border-slate-900 font-semibold'
                           : passed
-                            ? 'bg-blue-50 text-blue-800 border-blue-200 font-medium'
-                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                            ? 'bg-slate-100 text-slate-900 border-slate-300 font-medium'
+                            : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'
                       } disabled:opacity-70`}
                       title={STATUS_META[st].fr}
                     >
@@ -384,7 +384,7 @@ export function TicketDetailModal({
             <button
               type="button"
               onClick={() => onPrint(ticket, 'duo')}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors min-h-[42px]"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors min-h-[42px]"
             >
               <Printer className="w-3.5 h-3.5" />
               {isFr ? 'Imprimer Duo' : 'طباعة الاثنان'}

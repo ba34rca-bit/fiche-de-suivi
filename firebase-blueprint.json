@@ -205,6 +205,26 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "ticketId", "date", "type", "summary", "technician", "cost", "createdAt"]
+    },
+    "ExpenseEntry": {
+      "title": "ExpenseEntry",
+      "description": "Business expense entry (gaz, pieces, transport, outillage, charges) for monthly and annual cashflow tracking.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "date": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "category": {
+          "type": "string",
+          "enum": ["gaz", "pieces", "transport", "outillage", "charges", "autre"]
+        },
+        "label": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["MAD", "DZD", "TND", "EUR", "USD", "SAR", "AED"] },
+        "note": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "date", "category", "label", "amount", "currency", "note", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -223,6 +243,10 @@
     "/tickets/{ticketId}/interventions/{entryId}": {
       "schema": { "$ref": "#/entities/InterventionEntry" },
       "description": "Chronological intervention history log per ticket."
+    },
+    "/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/ExpenseEntry" },
+      "description": "Per-user business expenses for monthly and annual accounting."
     }
   }
 }

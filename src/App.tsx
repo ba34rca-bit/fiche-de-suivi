@@ -1,6 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
+  addDoc,
   collection,
   deleteDoc,
   doc,
@@ -25,11 +26,13 @@ import {
   QrCode,
   Search,
   Users,
+  Wallet,
 } from 'lucide-react';
 import { BatchPrintView } from './components/BatchPrintView';
 import { BusinessProfileView } from './components/BusinessProfileView';
 import { type ClientPrefill, ClientsView } from './components/ClientsView';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { FinancesView } from './components/FinancesView';
 import { LandingStudio } from './components/LandingStudio';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -60,11 +63,14 @@ import {
   extractFicheRefFromQr,
   generateFallbackTicketNumber,
   sanitizeBusinessProfilePayload,
+  sanitizeExpensePayload,
   sanitizeTicketPayload,
 } from './lib/validation';
 import type {
   BusinessProfileData,
   BusinessProfileRecord,
+  ExpenseEntryData,
+  ExpenseEntryRecord,
   PrintStickerMode,
   ServiceTicketData,
   ServiceTicketRecord,
@@ -83,6 +89,7 @@ function WorkspaceApp() {
   const [view, setView] = useState<WorkspaceView>('tickets');
   const [businessRecord, setBusinessRecord] = useState<BusinessProfileRecord | null>(null);
   const [tickets, setTickets] = useState<ServiceTicketRecord[]>([]);
+  const [expenses, setExpenses] = useState<ExpenseEntryRecord[]>([]);
   const [ticketsLoading, setTicketsLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loadingSamples, setLoadingSamples] = useState(false);
@@ -207,6 +214,31 @@ function WorkspaceApp() {
       },
       (error) => {
         setTicketsLoading(false);
+        handleFirestoreError(error, OperationType.LIST, path);
+      },
+    );
+    return unsubscribe;
+  }, [authReady, uid]);
+
+  // Subscribe to per-user business expenses for Finances & accounting
+  useEffect(() => {
+    if (!authReady || !uid) {
+      setExpenses([]);
+      return;
+    }
+    const path = 'expenses';
+    const q = query(collection(db, path), where('ownerId', '==', uid), limit(500));
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const rows: ExpenseEntryRecord[] = snapshot.docs.map((docSnap) => ({
+          id: docSnap.id,
+          ...(docSnap.data() as Omit<ExpenseEntryRecord, 'id'>),
+        }));
+        rows.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+        setExpenses(rows);
+      },
+      (error) => {
         handleFirestoreError(error, OperationType.LIST, path);
       },
     );
@@ -469,6 +501,43 @@ function WorkspaceApp() {
     }
   };
 
+  const handleAddExpense = async (data: ExpenseEntryData) => {
+    if (!uid) return;
+    const clean = sanitizeExpensePayload({ ...data, ownerId: uid });
+    try {
+      await addDoc(collection(db, 'expenses'), {
+        ...clean,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      showToast(t.savedSuccess);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, 'expenses');
+    }
+  };
+
+  const handleDeleteExpense = async (expenseId: string) => {
+    try {
+      await deleteDoc(doc(db, 'expenses', expenseId));
+      showToast(t.savedSuccess);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `expenses/${expenseId}`);
+    }
+  };
+
+  const handleCollectBalance = async (ticket: ServiceTicketRecord) => {
+    if (ticket.status === 'delivered') return;
+    try {
+      await updateDoc(doc(db, 'tickets', ticket.id), {
+        depositPaid: ticket.estimatedCost,
+        updatedAt: serverTimestamp(),
+      });
+      showToast(uiLang === 'fr' ? 'Solde encaissé' : 'تم تحصيل الباقي بنجاح');
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `tickets/${ticket.id}`);
+    }
+  };
+
   const handleLoadSamples = async () => {
     if (!uid) return;
     setLoadingSamples(true);
@@ -560,6 +629,7 @@ function WorkspaceApp() {
 
   const navItems: { key: WorkspaceView; label: string; icon: typeof ClipboardList }[] = [
     { key: 'tickets', label: t.menuTickets, icon: ClipboardList },
+    { key: 'finance', label: uiLang === 'fr' ? 'Finances & Caisse' : 'الحسابات والمالية', icon: Wallet },
     { key: 'clients', label: uiLang === 'fr' ? 'Clients' : 'الزبائن', icon: Users },
     { key: 'reminders', label: uiLang === 'fr' ? 'Rappels & Stats' : 'التذكيرات والإحصاء', icon: CalendarClock },
     { key: 'scanner', label: t.menuScanner, icon: QrCode },
@@ -570,9 +640,9 @@ function WorkspaceApp() {
 
   const mobileTabs: { key: WorkspaceView; label: string; icon: typeof ClipboardList }[] = [
     { key: 'tickets', label: t.menuTickets, icon: ClipboardList },
-    { key: 'clients', label: uiLang === 'fr' ? 'Clients' : 'الزبائن', icon: Users },
+    { key: 'finance', label: uiLang === 'fr' ? 'Finances' : 'المالية', icon: Wallet },
     { key: 'scanner', label: uiLang === 'fr' ? 'Scanner' : 'مسح', icon: QrCode },
-    { key: 'reminders', label: uiLang === 'fr' ? 'Rappels' : 'تذكيرات', icon: CalendarClock },
+    { key: 'clients', label: uiLang === 'fr' ? 'Clients' : 'الزبائن', icon: Users },
     { key: 'editor', label: uiLang === 'fr' ? 'Créer' : 'جديد', icon: Plus },
   ];
 
@@ -585,16 +655,16 @@ function WorkspaceApp() {
   };
 
   return (
-    <div dir={isRtl ? 'rtl' : 'ltr'} className="min-h-screen bg-[#F6F7F9] flex">
+    <div dir={isRtl ? 'rtl' : 'ltr'} className="min-h-screen bg-[#F4F5F7] flex">
       {/* Desktop Sidebar */}
-      <aside className="no-print hidden md:flex w-60 shrink-0 bg-white border-e border-slate-200 flex-col sticky top-0 h-screen">
-        <div className="h-16 px-5 border-b border-slate-200 flex items-center justify-between">
-          <span className="font-display font-bold text-lg text-slate-900 whitespace-nowrap">
+      <aside className="no-print hidden md:flex w-64 shrink-0 bg-white border-e border-slate-200/80 flex-col sticky top-0 h-screen">
+        <div className="h-16 px-6 border-b border-slate-100 flex items-center justify-between">
+          <span className="font-display font-bold text-lg tracking-tight text-slate-950 whitespace-nowrap">
             {t.brandName}
           </span>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1">
+        <nav className="flex-1 p-3.5 space-y-1">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = view === item.key;
@@ -603,10 +673,10 @@ function WorkspaceApp() {
                 key={item.key}
                 type="button"
                 onClick={() => handleNavClick(item.key)}
-                className={`w-full flex items-center gap-2.5 px-3 py-2 text-sm rounded-lg transition-colors whitespace-nowrap ${
+                className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm rounded-xl transition-colors whitespace-nowrap ${
                   active
-                    ? 'bg-blue-50 text-blue-800 font-semibold'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium'
+                    ? 'bg-slate-900 text-white font-semibold shadow-xs'
+                    : 'text-slate-600 hover:text-slate-950 hover:bg-slate-100/80 font-medium'
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
@@ -686,9 +756,19 @@ function WorkspaceApp() {
             </button>
             <button
               type="button"
+              onClick={() => setView('reminders')}
+              className={`md:hidden p-2 rounded-lg min-h-[40px] min-w-[40px] flex items-center justify-center ${
+                view === 'reminders' ? 'text-white bg-slate-900' : 'text-slate-600 hover:bg-slate-100'
+              }`}
+              aria-label={uiLang === 'fr' ? 'Rappels' : 'تذكيرات'}
+            >
+              <CalendarClock className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
               onClick={() => setView('business')}
               className={`md:hidden p-2 rounded-lg min-h-[40px] min-w-[40px] flex items-center justify-center ${
-                view === 'business' ? 'text-blue-700 bg-blue-50' : 'text-slate-600 hover:bg-slate-100'
+                view === 'business' ? 'text-white bg-slate-900' : 'text-slate-600 hover:bg-slate-100'
               }`}
               aria-label={t.menuBusiness}
             >
@@ -713,7 +793,7 @@ function WorkspaceApp() {
             <button
               type="button"
               onClick={() => openNewTicketEditor()}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors whitespace-nowrap"
+              className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
               {t.newTicketBtn}
@@ -724,7 +804,7 @@ function WorkspaceApp() {
         {/* Mobile Direct N° Fiche Quick Lookup Bar */}
         <form
           onSubmit={handleQuickLookupSubmit}
-          className="no-print sm:hidden px-3 py-2 bg-white border-b border-slate-200 flex items-center gap-1.5"
+          className="no-print sm:hidden px-3 py-2 bg-white border-b border-slate-200/80 flex items-center gap-1.5"
         >
           <div className="relative flex-1">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute top-1/2 -translate-y-1/2 start-2.5 pointer-events-none" />
@@ -734,19 +814,19 @@ function WorkspaceApp() {
               value={quickLookup}
               onChange={(e) => setQuickLookup(e.target.value)}
               placeholder={uiLang === 'fr' ? 'N° Fiche (ex: CLIM-2026-0001)' : 'رقم Fiche للفتح السريع...'}
-              className="w-full ps-8 pe-2.5 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-blue-600"
+              className="w-full ps-8 pe-2.5 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-slate-900"
             />
           </div>
           <button
             type="submit"
-            className="px-3 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg whitespace-nowrap"
+            className="px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg whitespace-nowrap"
           >
             {t.quickLookupBtn}
           </button>
         </form>
 
         <main
-          className={`flex-1 p-4 pb-24 md:pb-6 sm:p-6 max-w-[1400px] w-full mx-auto ${
+          className={`flex-1 p-4 pb-24 md:pb-8 sm:p-7 max-w-[1400px] w-full mx-auto ${
             printModalTicket || detailTicket ? 'no-print' : 'print-surface'
           }`}
         >
@@ -779,6 +859,21 @@ function WorkspaceApp() {
               onCreateWarrantyTicket={openWarrantyTicket}
               onLoadSamples={handleLoadSamples}
               loadingSamples={loadingSamples}
+            />
+          )}
+
+          {view === 'finance' && uid && (
+            <FinancesView
+              tickets={tickets}
+              expenses={expenses}
+              business={effectiveBusiness}
+              ownerId={uid}
+              currency={effectiveBusiness.defaultCurrency}
+              uiLang={uiLang}
+              onAddExpense={handleAddExpense}
+              onDeleteExpense={handleDeleteExpense}
+              onCollectBalance={handleCollectBalance}
+              onViewTicket={(ticket) => setDetailTicket(ticket)}
             />
           )}
 
@@ -859,7 +954,7 @@ function WorkspaceApp() {
               type="button"
               onClick={() => handleNavClick(item.key)}
               className={`h-full min-h-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors ${
-                active ? 'text-blue-700 font-semibold' : 'text-slate-500'
+                active ? 'text-slate-950 font-semibold' : 'text-slate-400'
               }`}
             >
               <Icon className="w-5 h-5" />

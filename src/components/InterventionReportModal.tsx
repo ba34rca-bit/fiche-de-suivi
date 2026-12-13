@@ -1,9 +1,9 @@
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react';
-import { Eraser, Printer, X } from 'lucide-react';
+import { Download, Eraser, X } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { getStatusLabel } from '../lib/i18n';
 import { INTERVENTION_TYPE_LABELS } from '../lib/presets';
-import { buildFicheDeepLink, formatMoney } from '../lib/validation';
+import { buildFicheDeepLink, formatMoney, printWithDocumentTitle } from '../lib/validation';
 import type {
   BusinessProfileData,
   InterventionEntryRecord,
@@ -32,13 +32,15 @@ export function InterventionReportModal({
   const drawingRef = useRef(false);
   const [hasSignature, setHasSignature] = useState(false);
 
+  const accent = business.accentColor || '#0F172A';
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    ctx.strokeStyle = '#111827';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2.2;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
   }, []);
@@ -46,11 +48,9 @@ export function InterventionReportModal({
   const getPoint = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current!;
     const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
     return {
-      x: (e.clientX - rect.left) * scaleX,
-      y: (e.clientY - rect.top) * scaleY,
+      x: (e.clientX - rect.left) * (canvas.width / rect.width),
+      y: (e.clientY - rect.top) * (canvas.height / rect.height),
     };
   };
 
@@ -87,37 +87,45 @@ export function InterventionReportModal({
     setHasSignature(false);
   };
 
-  const balance = Math.max(0, ticket.estimatedCost - ticket.depositPaid);
+  const interventionsTotal = interventions.reduce((sum, entry) => sum + (entry.cost || 0), 0);
+  const grandTotal = ticket.estimatedCost > 0 ? ticket.estimatedCost : interventionsTotal;
+  const paid = Math.min(grandTotal > 0 ? grandTotal : ticket.depositPaid, ticket.depositPaid || 0);
+  const balance = Math.max(0, grandTotal - (ticket.depositPaid || 0));
+  const isPaidFull = grandTotal > 0 && balance === 0;
   const qrPayload = buildFicheDeepLink(ticket.ticketNumber);
 
+  const handleDownloadPdf = () => {
+    printWithDocumentTitle(`Bon-${ticket.ticketNumber}`);
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 overflow-y-auto print-surface">
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-3xl max-h-[94vh] flex flex-col overflow-hidden print-surface">
-        {/* Toolbar */}
-        <div className="no-print px-5 py-3 border-b border-slate-200 flex items-center justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-bold text-slate-900">
-              {isFr ? 'Bon d’intervention PDF & Signature' : 'وصل التدخل PDF وتوقيع الزبون'}
+    <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-2 sm:p-6 overflow-y-auto print-surface">
+      <div className="w-full max-w-[820px] bg-white rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[96vh] print-surface">
+        {/* Clean Floating Toolbar */}
+        <div className="no-print px-5 py-3.5 bg-slate-50 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold text-slate-900">
+              {isFr ? 'Bon d’intervention & Reçu' : 'وصل التدخل والفاتورة'}
             </h2>
-            <p className="text-[11px] text-slate-500">
+            <p className="text-xs text-slate-500 mt-0.5">
               {isFr
-                ? 'Faites signer le client sur l’écran puis cliquez sur « Imprimer / Enregistrer PDF ».'
-                : 'وقّع الزبون على الشاشة ثم اضغط على طباعة / حفظ بصيغة PDF.'}
+                ? 'Signez à l’écran puis téléchargez en PDF vectoriel net.'
+                : 'وقّع الزبون على الشاشة ثم احفظ الوصل بصيغة PDF واضحة للطباعة.'}
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 whitespace-nowrap"
+              onClick={handleDownloadPdf}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap"
             >
-              <Printer className="w-3.5 h-3.5" />
-              {isFr ? 'Imprimer / PDF' : 'طباعة / PDF'}
+              <Download className="w-3.5 h-3.5" />
+              {isFr ? 'Télécharger PDF' : 'تحميل / طباعة PDF'}
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg"
+              className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-200/60 rounded-lg transition-colors"
               aria-label="Close"
             >
               <X className="w-4 h-4" />
@@ -125,249 +133,332 @@ export function InterventionReportModal({
           </div>
         </div>
 
-        {/* Printable A4 Sheet */}
+        {/* Printable Swiss-Editorial A4 Sheet */}
         <div
           dir={isFr ? 'ltr' : 'rtl'}
-          className="flex-1 overflow-y-auto p-6 sm:p-8 bg-white text-slate-900 space-y-5 print-surface"
+          className="flex-1 overflow-y-auto bg-white text-slate-900 pdf-page-sheet"
         >
-          {/* Header */}
-          <div className="flex items-start justify-between gap-4 pb-4 border-b-2 border-slate-900">
-            <div className="flex items-start gap-3">
-              <BrandEmblem
-                mark={business.brandMark}
-                logoUrl={business.logoUrl}
-                companyName={business.companyName}
-                accentColor={business.accentColor}
-                size="md"
-              />
-              <div>
-                <h1 className="text-lg font-bold text-slate-900">
-                  {business.companyName || 'Étiquette Pro'}
-                </h1>
-                {business.activitySubtitle && (
-                  <p className="text-xs text-slate-600">{business.activitySubtitle}</p>
-                )}
-                <p className="text-xs text-slate-500 mt-1 font-mono">
-                  {[business.phone, business.secondaryPhone, business.email].filter(Boolean).join(' · ')}
-                </p>
-                {business.address && <p className="text-xs text-slate-500">{business.address}</p>}
-                {business.taxId && (
-                  <p className="text-[11px] font-mono text-slate-600 mt-0.5">{business.taxId}</p>
-                )}
-              </div>
-            </div>
+          {/* Accent Top Hairline */}
+          <div className="h-1.5 w-full" style={{ backgroundColor: accent }} />
 
-            <div className="text-end shrink-0 flex flex-col items-end gap-1.5">
-              <div className="text-xs font-bold uppercase tracking-wider text-blue-700">
-                {isFr ? 'BON D’INTERVENTION' : 'وصل تدخل وصيانة'}
-              </div>
-              <div dir="ltr" className="text-base font-mono font-extrabold tabular-nums">
-                {ticket.ticketNumber}
-              </div>
-              <div className="text-[11px] text-slate-500 font-mono tabular-nums">
-                {ticket.receivedDate} · {getStatusLabel(ticket.status, uiLang)}
-              </div>
-              <div className="p-1 border border-slate-300 bg-white">
-                <QRCodeSVG value={qrPayload} size={58} level="M" fgColor="#000000" bgColor="#FFFFFF" />
-              </div>
-            </div>
-          </div>
-
-          {/* Client & Equipment */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-            <div className="border border-slate-300 rounded-lg p-3.5 space-y-1">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                {isFr ? 'Client / Site' : 'الزبون / الموقع'}
-              </div>
-              <div className="text-sm font-bold text-slate-900">{ticket.clientName}</div>
-              <div dir="ltr" className="font-mono text-slate-700 rtl:text-right">{ticket.clientPhone}</div>
-              {ticket.clientEmail && <div className="text-slate-600">{ticket.clientEmail}</div>}
-              {ticket.clientAddress && <div className="text-slate-600">{ticket.clientAddress}</div>}
-            </div>
-
-            <div className="border border-slate-300 rounded-lg p-3.5 space-y-1">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                {isFr ? 'Équipement Froid / Clim' : 'بيانات الجهاز'}
-              </div>
-              <div className="text-sm font-bold text-slate-900">{ticket.deviceType}</div>
-              <div className="text-slate-700">
-                {[ticket.deviceBrand, ticket.deviceModel].filter(Boolean).join(' ') || '—'}
-              </div>
-              <div dir="ltr" className="font-mono text-slate-700 rtl:text-right">
-                {[ticket.capacity, ticket.refrigerantGas].filter(Boolean).join(' · ') || '—'}
-              </div>
-              {ticket.serialNumber && (
-                <div dir="ltr" className="font-mono text-slate-500 rtl:text-right">
-                  S/N: {ticket.serialNumber}
+          <div className="p-6 sm:p-10 space-y-8">
+            {/* Editorial Masthead */}
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-6 pb-6 border-b border-slate-200">
+              <div className="flex items-start gap-4 min-w-0">
+                <BrandEmblem
+                  mark={business.brandMark}
+                  logoUrl={business.logoUrl}
+                  companyName={business.companyName}
+                  accentColor={business.accentColor}
+                  size="md"
+                />
+                <div className="min-w-0 space-y-1">
+                  <h1 className="font-display text-xl font-bold tracking-tight text-slate-950">
+                    {business.companyName || 'Étiquette Pro'}
+                  </h1>
+                  {business.activitySubtitle && (
+                    <p className="text-xs text-slate-600">{business.activitySubtitle}</p>
+                  )}
+                  <div className="text-xs text-slate-500 pt-1 space-y-0.5">
+                    {(business.phone || business.secondaryPhone) && (
+                      <div dir="ltr" className="font-mono tabular-nums rtl:text-right">
+                        {[business.phone, business.secondaryPhone].filter(Boolean).join(' · ')}
+                      </div>
+                    )}
+                    {business.email && <div dir="ltr" className="rtl:text-right">{business.email}</div>}
+                    {business.address && <div>{business.address}</div>}
+                    {business.taxId && (
+                      <div className="font-mono text-[11px] text-slate-600">{business.taxId}</div>
+                    )}
+                  </div>
                 </div>
-              )}
-            </div>
-          </div>
-
-          {/* Intervention Details */}
-          <div className="border border-slate-300 rounded-lg p-4 space-y-2 text-xs">
-            <div>
-              <div className="font-bold text-slate-500 uppercase text-[10px] tracking-wider">
-                {isFr ? 'Demande / Panne signalée' : 'الطلب / العطل المسجّل'}
               </div>
-              <p className="text-slate-900 mt-0.5 text-sm">{ticket.reportedIssue}</p>
-            </div>
-            {ticket.servicePerformed && (
-              <div className="pt-2 border-t border-slate-200">
-                <div className="font-bold text-slate-500 uppercase text-[10px] tracking-wider">
-                  {isFr ? 'Travaux réalisés' : 'الأعمال المنجزة'}
+
+              <div className="flex sm:flex-col items-end justify-between sm:justify-start gap-3 shrink-0">
+                <div className="text-end space-y-1">
+                  <div
+                    className="text-xs font-semibold tracking-wide"
+                    style={{ color: accent }}
+                  >
+                    {isFr ? 'Bon d’intervention' : 'وصل تدخل وصيانة'}
+                  </div>
+                  <div
+                    dir="ltr"
+                    className="font-mono text-lg font-bold tracking-tight text-slate-950 tabular-nums"
+                  >
+                    {ticket.ticketNumber}
+                  </div>
+                  <div className="text-xs text-slate-500 font-mono tabular-nums">
+                    {ticket.receivedDate}
+                  </div>
+                  <div className="text-xs font-medium text-slate-700">
+                    {getStatusLabel(ticket.status, uiLang)}
+                  </div>
                 </div>
-                <p className="text-slate-900 mt-0.5 text-sm">{ticket.servicePerformed}</p>
-              </div>
-            )}
-            <div className="pt-2 border-t border-slate-200 flex flex-wrap gap-x-6 gap-y-1 text-slate-600 font-mono">
-              {ticket.technicianName && (
-                <span>
-                  {isFr ? 'Technicien :' : 'الفني:'} <strong>{ticket.technicianName}</strong>
-                </span>
-              )}
-              {ticket.nextMaintenanceDate && (
-                <span>
-                  {isFr ? 'Prochain entretien :' : 'الصيانة القادمة:'}{' '}
-                  <strong>{ticket.nextMaintenanceDate}</strong>
-                </span>
-              )}
-              {ticket.warrantyDays > 0 && (
-                <span>
-                  {isFr ? 'Garantie :' : 'الضمان:'} <strong>{ticket.warrantyDays} j</strong>
-                </span>
-              )}
-            </div>
-          </div>
 
-          {/* Additional Interventions History Table */}
-          {interventions.length > 0 && (
-            <div className="space-y-1.5">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
-                {isFr ? 'Historique des interventions' : 'سجل التدخلات الإضافية'}
+                <div className="bg-white p-1.5 border border-slate-200 rounded-md">
+                  <QRCodeSVG
+                    value={qrPayload}
+                    size={56}
+                    level="M"
+                    fgColor="#0f172a"
+                    bgColor="#FFFFFF"
+                  />
+                </div>
               </div>
-              <table className="w-full text-xs border border-slate-300 border-collapse">
-                <thead className="bg-slate-100">
-                  <tr>
-                    <th className="border border-slate-300 px-2.5 py-1.5 text-start">
-                      {isFr ? 'Date' : 'التاريخ'}
-                    </th>
-                    <th className="border border-slate-300 px-2.5 py-1.5 text-start">
-                      {isFr ? 'Type' : 'النوع'}
-                    </th>
-                    <th className="border border-slate-300 px-2.5 py-1.5 text-start">
-                      {isFr ? 'Détails' : 'التفاصيل'}
-                    </th>
-                    <th className="border border-slate-300 px-2.5 py-1.5 text-end">
-                      {isFr ? 'Montant' : 'المبلغ'}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {interventions.map((entry) => (
-                    <tr key={entry.id}>
-                      <td className="border border-slate-300 px-2.5 py-1.5 font-mono tabular-nums whitespace-nowrap">
-                        {entry.date}
-                      </td>
-                      <td className="border border-slate-300 px-2.5 py-1.5 whitespace-nowrap">
-                        {isFr
-                          ? INTERVENTION_TYPE_LABELS[entry.type]?.fr ?? entry.type
-                          : INTERVENTION_TYPE_LABELS[entry.type]?.ar ?? entry.type}
-                      </td>
-                      <td className="border border-slate-300 px-2.5 py-1.5">{entry.summary}</td>
-                      <td className="border border-slate-300 px-2.5 py-1.5 font-mono tabular-nums text-end whitespace-nowrap">
-                        {formatMoney(entry.cost, ticket.currency)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
             </div>
-          )}
 
-          {/* Billing Totals */}
-          <div className="grid grid-cols-3 gap-3 bg-slate-50 border border-slate-300 rounded-lg p-3.5 text-center">
-            <div>
-              <div className="text-[10px] font-semibold uppercase text-slate-500">
-                {isFr ? 'Total TTC' : 'المجموع'}
-              </div>
-              <div dir="ltr" className="text-base font-mono font-bold tabular-nums text-slate-900 mt-0.5">
-                {formatMoney(ticket.estimatedCost, ticket.currency)}
-              </div>
-            </div>
-            <div>
-              <div className="text-[10px] font-semibold uppercase text-slate-500">
-                {isFr ? 'Avance payée' : 'التسبيق'}
-              </div>
-              <div dir="ltr" className="text-base font-mono font-bold tabular-nums text-slate-700 mt-0.5">
-                {formatMoney(ticket.depositPaid, ticket.currency)}
-              </div>
-            </div>
-            <div>
-              <div className="text-[10px] font-semibold uppercase text-slate-500">
-                {isFr ? 'Reste à payer' : 'المتبقي'}
-              </div>
-              <div dir="ltr" className="text-base font-mono font-extrabold tabular-nums text-blue-700 mt-0.5">
-                {formatMoney(balance, ticket.currency)}
-              </div>
-            </div>
-          </div>
-
-          {/* Touch Signature & Company Stamp */}
-          <div className="grid grid-cols-2 gap-4 pt-2">
-            <div className="border border-slate-300 rounded-lg p-3 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-bold text-slate-600">
-                  {isFr ? 'Signature du client' : 'توقيع الزبون'}
-                </span>
-                <button
-                  type="button"
-                  onClick={clearSignature}
-                  className="no-print inline-flex items-center gap-1 text-[10px] font-medium text-slate-500 hover:text-red-700"
+            {/* Two-Column Hairline Metadata (Zero Box Soup) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 pb-6 border-b border-slate-200 pdf-avoid-break">
+              <div className="space-y-1.5">
+                <div className="text-xs font-medium text-slate-500">
+                  {isFr ? 'Facturé à / Client' : 'الزبون / الموقع'}
+                </div>
+                <div className="text-base font-bold text-slate-950">{ticket.clientName}</div>
+                <div
+                  dir="ltr"
+                  className="text-sm font-mono text-slate-700 tabular-nums rtl:text-right"
                 >
-                  <Eraser className="w-3 h-3" />
-                  {isFr ? 'Effacer' : 'مسح'}
-                </button>
+                  {ticket.clientPhone}
+                </div>
+                {ticket.clientEmail && (
+                  <div className="text-xs text-slate-600">{ticket.clientEmail}</div>
+                )}
+                {ticket.clientAddress && (
+                  <div className="text-xs text-slate-600 leading-relaxed">{ticket.clientAddress}</div>
+                )}
               </div>
-              <canvas
-                ref={canvasRef}
-                width={420}
-                height={140}
-                onPointerDown={handlePointerDown}
-                onPointerMove={handlePointerMove}
-                onPointerUp={handlePointerUp}
-                onPointerCancel={handlePointerUp}
-                className="w-full h-24 border border-dashed border-slate-300 rounded bg-slate-50/40 touch-none cursor-crosshair"
-              />
-              {!hasSignature && (
-                <div className="no-print text-[10px] text-slate-400 text-center">
-                  {isFr ? 'Signez ici avec le doigt ou la souris' : 'وقّع هنا بالإصبع أو الفأرة'}
-                </div>
-              )}
-            </div>
 
-            <div className="border border-slate-300 rounded-lg p-3 flex flex-col justify-between">
-              <span className="text-[11px] font-bold text-slate-600">
-                {isFr ? 'Cachet & Signature technicien' : 'ختم وتوقيع المؤسسة'}
-              </span>
-              <div className="h-24 flex flex-col justify-end text-xs text-slate-600">
-                <div className="border-t border-dashed border-slate-300 pt-1.5 font-semibold">
-                  {business.companyName || 'Étiquette Pro'}
+              <div className="space-y-1.5">
+                <div className="text-xs font-medium text-slate-500">
+                  {isFr ? 'Équipement concerné' : 'الجهاز والمواصفات'}
                 </div>
-                {business.phone && (
-                  <div dir="ltr" className="font-mono text-[10px] text-slate-500 rtl:text-right">
-                    {business.phone}
+                <div className="text-base font-bold text-slate-950">{ticket.deviceType}</div>
+                <div className="text-sm text-slate-700">
+                  {[ticket.deviceBrand, ticket.deviceModel].filter(Boolean).join(' ') || '—'}
+                </div>
+                <div className="text-xs text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono tabular-nums">
+                  {ticket.capacity && <span>{ticket.capacity}</span>}
+                  {ticket.capacity && ticket.refrigerantGas && <span aria-hidden="true">·</span>}
+                  {ticket.refrigerantGas && <span>{ticket.refrigerantGas}</span>}
+                  {ticket.serialNumber && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span dir="ltr">S/N: {ticket.serialNumber}</span>
+                    </>
+                  )}
+                </div>
+                {(ticket.technicianName || ticket.nextMaintenanceDate || ticket.warrantyDays > 0) && (
+                  <div className="text-xs text-slate-500 pt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                    {ticket.technicianName && (
+                      <span>
+                        {isFr ? 'Technicien :' : 'الفني:'}{' '}
+                        <strong className="font-medium text-slate-800">{ticket.technicianName}</strong>
+                      </span>
+                    )}
+                    {ticket.warrantyDays > 0 && (
+                      <span className="tabular-nums">
+                        {isFr ? 'Garantie :' : 'الضمان:'}{' '}
+                        <strong className="font-medium text-slate-800">
+                          {ticket.warrantyDays} {isFr ? 'jours' : 'يوماً'}
+                        </strong>
+                      </span>
+                    )}
+                    {ticket.nextMaintenanceDate && (
+                      <span className="font-mono tabular-nums">
+                        {isFr ? 'Entretien :' : 'الصيانة القادمة:'}{' '}
+                        <strong className="font-medium text-slate-800">
+                          {ticket.nextMaintenanceDate}
+                        </strong>
+                      </span>
+                    )}
                   </div>
                 )}
               </div>
             </div>
-          </div>
 
-          {business.warrantyNote && (
-            <p className="text-[10px] text-slate-500 text-center pt-2 border-t border-slate-200">
-              {business.warrantyNote}
-            </p>
-          )}
+            {/* Clean Editorial Scope & Lines Table */}
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 gap-4 pb-2">
+                <div>
+                  <div className="text-xs font-medium text-slate-500 mb-1">
+                    {isFr ? 'Demande / Panne signalée' : 'الطلب / العطل المسجّل'}
+                  </div>
+                  <p className="text-sm text-slate-900 leading-relaxed">{ticket.reportedIssue}</p>
+                </div>
+                {ticket.servicePerformed && (
+                  <div className="pt-3 border-t border-slate-100">
+                    <div className="text-xs font-medium text-slate-500 mb-1">
+                      {isFr ? 'Travaux réalisés & observations' : 'الأعمال المنجزة والملاحظات'}
+                    </div>
+                    <p className="text-sm text-slate-900 leading-relaxed">{ticket.servicePerformed}</p>
+                  </div>
+                )}
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm border-collapse">
+                  <thead>
+                    <tr className="border-y border-slate-900 text-xs font-semibold text-slate-700">
+                      <th className="py-2.5 text-start">{isFr ? 'Date' : 'التاريخ'}</th>
+                      <th className="py-2.5 px-3 text-start">{isFr ? 'Désignation / Prestation' : 'البيان / الخدمة'}</th>
+                      <th className="py-2.5 text-end">{isFr ? 'Montant' : 'المبلغ'}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/80">
+                    {interventions.length > 0 ? (
+                      interventions.map((entry) => (
+                        <tr key={entry.id}>
+                          <td className="py-3 pe-3 text-xs font-mono text-slate-500 tabular-nums whitespace-nowrap align-top">
+                            {entry.date}
+                          </td>
+                          <td className="py-3 px-3 align-top">
+                            <div className="font-medium text-slate-900">
+                              {isFr
+                                ? INTERVENTION_TYPE_LABELS[entry.type]?.fr ?? entry.type
+                                : INTERVENTION_TYPE_LABELS[entry.type]?.ar ?? entry.type}
+                            </div>
+                            <div className="text-xs text-slate-600 mt-0.5">{entry.summary}</div>
+                          </td>
+                          <td
+                            dir="ltr"
+                            className="py-3 ps-3 font-mono text-sm font-medium text-slate-900 tabular-nums text-end whitespace-nowrap align-top"
+                          >
+                            {formatMoney(entry.cost, ticket.currency)}
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td className="py-3 pe-3 text-xs font-mono text-slate-500 tabular-nums whitespace-nowrap align-top">
+                          {ticket.receivedDate}
+                        </td>
+                        <td className="py-3 px-3 align-top">
+                          <div className="font-medium text-slate-900">
+                            {isFr ? 'Prestation de service' : 'خدمة صيانة / إصلاح'}
+                          </div>
+                          <div className="text-xs text-slate-600 mt-0.5">
+                            {ticket.servicePerformed || ticket.reportedIssue}
+                          </div>
+                        </td>
+                        <td
+                          dir="ltr"
+                          className="py-3 ps-3 font-mono text-sm font-medium text-slate-900 tabular-nums text-end whitespace-nowrap align-top"
+                        >
+                          {formatMoney(grandTotal, ticket.currency)}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Executive Financial Summary */}
+            <div className="flex justify-end pdf-avoid-break">
+              <div className="w-full sm:w-80 space-y-2 text-sm">
+                <div className="flex items-center justify-between py-1.5 text-slate-600">
+                  <span>{isFr ? 'Total prestation' : 'المبلغ الإجمالي'}</span>
+                  <span dir="ltr" className="font-mono font-semibold text-slate-900 tabular-nums">
+                    {formatMoney(grandTotal, ticket.currency)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between py-1.5 text-slate-600 border-b border-slate-200">
+                  <span>{isFr ? 'Payé / Avance' : 'المدفوع / التسبيق'}</span>
+                  <span dir="ltr" className="font-mono font-semibold text-emerald-700 tabular-nums">
+                    {formatMoney(paid, ticket.currency)}
+                  </span>
+                </div>
+                <div
+                  className="flex items-center justify-between px-4 py-3 rounded-lg"
+                  style={{
+                    backgroundColor: isPaidFull ? '#ecfdf5' : '#0f172a',
+                    color: isPaidFull ? '#065f46' : '#ffffff',
+                  }}
+                >
+                  <div>
+                    <div className="text-xs opacity-85">
+                      {isPaidFull
+                        ? isFr
+                          ? 'Statut : Soldé'
+                          : 'الحالة: مدفوع بالكامل'
+                        : isFr
+                          ? 'Reste à payer'
+                          : 'الباقي المستحق'}
+                    </div>
+                  </div>
+                  <div dir="ltr" className="font-mono text-lg font-bold tabular-nums">
+                    {formatMoney(balance, ticket.currency)}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Sleek Signatures Strip (No Dashed Box Cages) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-10 pt-8 pdf-avoid-break">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-slate-600">
+                    {isFr ? 'Signature du client' : 'توقيع الزبون'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={clearSignature}
+                    className="no-print inline-flex items-center gap-1 text-xs text-slate-500 hover:text-rose-700 transition-colors"
+                  >
+                    <Eraser className="w-3.5 h-3.5" />
+                    {isFr ? 'Effacer' : 'مسح'}
+                  </button>
+                </div>
+                <canvas
+                  ref={canvasRef}
+                  width={460}
+                  height={130}
+                  onPointerDown={handlePointerDown}
+                  onPointerMove={handlePointerMove}
+                  onPointerUp={handlePointerUp}
+                  onPointerCancel={handlePointerUp}
+                  className="w-full h-24 bg-slate-50/50 border-b border-slate-400 touch-none cursor-crosshair"
+                />
+                {!hasSignature && (
+                  <div className="no-print text-[11px] text-slate-400">
+                    {isFr ? 'Signez directement sur la ligne avec le doigt ou la souris' : 'وقّع على الخط بالإصبع أو الفأرة'}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2 flex flex-col justify-between">
+                <span className="text-xs font-medium text-slate-600">
+                  {isFr ? 'Cachet & signature technicien' : 'ختم وتوقيع المؤسسة'}
+                </span>
+                <div className="h-24 flex flex-col justify-end border-b border-slate-400 pb-2">
+                  <div className="text-sm font-semibold text-slate-900">
+                    {business.companyName || 'Étiquette Pro'}
+                  </div>
+                  {business.phone && (
+                    <div dir="ltr" className="text-xs font-mono text-slate-500 tabular-nums rtl:text-right">
+                      {business.phone}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Quiet Legal / Warranty Footer */}
+            {(business.warrantyNote || ticket.notes) && (
+              <div className="pt-5 border-t border-slate-200 text-[11px] text-slate-500 leading-relaxed space-y-1">
+                {ticket.notes && (
+                  <p>
+                    <strong className="font-medium text-slate-700">
+                      {isFr ? 'Note :' : 'ملاحظة:'}
+                    </strong>{' '}
+                    {ticket.notes}
+                  </p>
+                )}
+                {business.warrantyNote && <p>{business.warrantyNote}</p>}
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>
