@@ -1,14 +1,26 @@
 import type {
   AccentColorHex,
+  AppointmentData,
+  AppointmentStatus,
   BrandMarkKey,
   BusinessProfileData,
+  ContractFrequency,
+  ContractStatus,
   CurrencyCode,
   EquipmentCategory,
   ExpenseCategory,
   ExpenseEntryData,
   InterventionEntryData,
   InterventionType,
+  InventoryCategory,
+  InventoryItemData,
+  InventoryUnit,
+  MaintenanceContractData,
   NumberingMode,
+  PublicTicketSnapshotData,
+  QuoteData,
+  QuoteItem,
+  QuoteStatus,
   ServiceTicketData,
   StickerLang,
   StickerSize,
@@ -116,6 +128,34 @@ export const ALLOWED_EXPENSE_CATEGORIES: ExpenseCategory[] = [
   'outillage',
   'charges',
   'autre',
+];
+export const ALLOWED_QUOTE_STATUSES: QuoteStatus[] = [
+  'draft',
+  'sent',
+  'accepted',
+  'rejected',
+  'converted',
+];
+export const ALLOWED_INVENTORY_CATEGORIES: InventoryCategory[] = [
+  'gaz',
+  'pieces',
+  'consommable',
+  'outillage',
+  'autre',
+];
+export const ALLOWED_INVENTORY_UNITS: InventoryUnit[] = ['pcs', 'kg', 'bouteille', 'm', 'lot'];
+export const ALLOWED_CONTRACT_STATUSES: ContractStatus[] = ['active', 'paused', 'expired'];
+export const ALLOWED_CONTRACT_FREQUENCIES: ContractFrequency[] = [
+  'monthly',
+  'quarterly',
+  'semiannual',
+  'annual',
+];
+export const ALLOWED_APPOINTMENT_STATUSES: AppointmentStatus[] = [
+  'scheduled',
+  'confirmed',
+  'done',
+  'cancelled',
 ];
 export const ALLOWED_BRAND_MARKS: BrandMarkKey[] = [
   'snowflake',
@@ -292,6 +332,211 @@ export function sanitizeExpensePayload(input: ExpenseEntryData): ExpenseEntryDat
     currency: ALLOWED_CURRENCIES.includes(input.currency) ? input.currency : 'MAD',
     note: clampStr(input.note, FIELD_LIMITS.expenseNoteMax),
   };
+}
+
+function sanitizeHttpsUrl(raw: string, maxLen = 400): string {
+  const clean = clampStr(raw, maxLen);
+  return clean === '' || REGEX_PATTERNS.httpsUrl.test(clean) ? clean : '';
+}
+
+function sanitizeCode(raw: string, fallbackPrefix: string): string {
+  const clean = (raw ?? '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9-]/g, '')
+    .slice(0, 32);
+  return clean.length >= 3 ? clean : generateFallbackTicketNumber(fallbackPrefix);
+}
+
+export function sanitizeQuotePayload(input: QuoteData): QuoteData {
+  const today = new Date().toISOString().slice(0, 10);
+  const items: QuoteItem[] = (input.items ?? [])
+    .slice(0, 20)
+    .map((item) => ({
+      label: clampStr(item.label, 120),
+      qty: Number(clampNum(Number(item.qty), 0, 10000).toFixed(2)),
+      unitPrice: Number(clampNum(Number(item.unitPrice), 0, FIELD_LIMITS.costMax).toFixed(2)),
+    }))
+    .filter((item) => item.label.length > 0);
+  const subtotal = Number(
+    items.reduce((sum, item) => sum + item.qty * item.unitPrice, 0).toFixed(2),
+  );
+  const discount = Number(clampNum(Number(input.discount), 0, FIELD_LIMITS.costMax).toFixed(2));
+  const taxRate = Number(clampNum(Number(input.taxRate), 0, 100).toFixed(2));
+  const taxable = Math.max(0, subtotal - discount);
+  const total = Number((taxable + taxable * (taxRate / 100)).toFixed(2));
+
+  const rawConverted = (input.convertedTicketNumber ?? '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9-]/g, '')
+    .slice(0, 32);
+
+  return {
+    ownerId: clampStr(input.ownerId, FIELD_LIMITS.ownerIdMax),
+    quoteNumber: sanitizeCode(input.quoteNumber, 'DEV'),
+    status: ALLOWED_QUOTE_STATUSES.includes(input.status) ? input.status : 'draft',
+    issueDate: REGEX_PATTERNS.date.test(input.issueDate) ? input.issueDate : today,
+    validUntil:
+      input.validUntil === '' || REGEX_PATTERNS.date.test(input.validUntil)
+        ? input.validUntil
+        : '',
+    clientName: clampStr(input.clientName, FIELD_LIMITS.clientNameMax),
+    clientPhone: clampStr(input.clientPhone, FIELD_LIMITS.clientPhoneMax),
+    clientAddress: clampStr(input.clientAddress, FIELD_LIMITS.clientAddressMax),
+    equipmentCategory: ALLOWED_CATEGORIES.includes(input.equipmentCategory)
+      ? input.equipmentCategory
+      : 'clim',
+    deviceSummary: clampStr(input.deviceSummary, 120),
+    items,
+    discount,
+    taxRate,
+    subtotal,
+    total,
+    currency: ALLOWED_CURRENCIES.includes(input.currency) ? input.currency : 'MAD',
+    notes: clampStr(input.notes, 400),
+    convertedTicketNumber: rawConverted,
+  };
+}
+
+export function sanitizeInventoryItemPayload(input: InventoryItemData): InventoryItemData {
+  return {
+    ownerId: clampStr(input.ownerId, FIELD_LIMITS.ownerIdMax),
+    sku: clampStr(input.sku, 40).toUpperCase(),
+    name: clampStr(input.name, 100),
+    category: ALLOWED_INVENTORY_CATEGORIES.includes(input.category) ? input.category : 'pieces',
+    unit: ALLOWED_INVENTORY_UNITS.includes(input.unit) ? input.unit : 'pcs',
+    quantity: Number(clampNum(Number(input.quantity), 0, 1000000).toFixed(2)),
+    minThreshold: Number(clampNum(Number(input.minThreshold), 0, 1000000).toFixed(2)),
+    unitCost: Number(clampNum(Number(input.unitCost), 0, FIELD_LIMITS.costMax).toFixed(2)),
+    salePrice: Number(clampNum(Number(input.salePrice), 0, FIELD_LIMITS.costMax).toFixed(2)),
+    currency: ALLOWED_CURRENCIES.includes(input.currency) ? input.currency : 'MAD',
+    supplier: clampStr(input.supplier, 80),
+    note: clampStr(input.note, 200),
+  };
+}
+
+export function sanitizeContractPayload(
+  input: MaintenanceContractData,
+): MaintenanceContractData {
+  const today = new Date().toISOString().slice(0, 10);
+  return {
+    ownerId: clampStr(input.ownerId, FIELD_LIMITS.ownerIdMax),
+    contractNumber: sanitizeCode(input.contractNumber, 'CTR'),
+    status: ALLOWED_CONTRACT_STATUSES.includes(input.status) ? input.status : 'active',
+    clientName: clampStr(input.clientName, FIELD_LIMITS.clientNameMax),
+    clientPhone: clampStr(input.clientPhone, FIELD_LIMITS.clientPhoneMax),
+    clientAddress: clampStr(input.clientAddress, FIELD_LIMITS.clientAddressMax),
+    mapUrl: sanitizeHttpsUrl(input.mapUrl, 400),
+    siteName: clampStr(input.siteName, 100),
+    equipmentSummary: clampStr(input.equipmentSummary, 240),
+    frequency: ALLOWED_CONTRACT_FREQUENCIES.includes(input.frequency)
+      ? input.frequency
+      : 'quarterly',
+    startDate: REGEX_PATTERNS.date.test(input.startDate) ? input.startDate : today,
+    endDate: REGEX_PATTERNS.date.test(input.endDate) ? input.endDate : today,
+    nextVisitDate:
+      input.nextVisitDate === '' || REGEX_PATTERNS.date.test(input.nextVisitDate)
+        ? input.nextVisitDate
+        : '',
+    annualPrice: Number(clampNum(Number(input.annualPrice), 0, 100000000).toFixed(2)),
+    currency: ALLOWED_CURRENCIES.includes(input.currency) ? input.currency : 'MAD',
+    visitsDone: Math.round(clampNum(Number(input.visitsDone), 0, 10000)),
+    notes: clampStr(input.notes, 300),
+  };
+}
+
+export function sanitizeAppointmentPayload(input: AppointmentData): AppointmentData {
+  const today = new Date().toISOString().slice(0, 10);
+  const rawTime = clampStr(input.time, 10);
+  const cleanTime = rawTime === '' || /^[0-9]{2}:[0-9]{2}$/.test(rawTime) ? rawTime : '';
+  const rawRef = (input.ticketNumber ?? '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9-]/g, '')
+    .slice(0, 32);
+  return {
+    ownerId: clampStr(input.ownerId, FIELD_LIMITS.ownerIdMax),
+    date: REGEX_PATTERNS.date.test(input.date) ? input.date : today,
+    time: cleanTime,
+    status: ALLOWED_APPOINTMENT_STATUSES.includes(input.status) ? input.status : 'scheduled',
+    clientName: clampStr(input.clientName, FIELD_LIMITS.clientNameMax),
+    clientPhone: clampStr(input.clientPhone, FIELD_LIMITS.clientPhoneMax),
+    address: clampStr(input.address, 180),
+    mapUrl: sanitizeHttpsUrl(input.mapUrl, 400),
+    purpose: clampStr(input.purpose, 180),
+    technician: clampStr(input.technician, FIELD_LIMITS.technicianNameMax),
+    ticketNumber: rawRef,
+    notes: clampStr(input.notes, 240),
+  };
+}
+
+export function sanitizePublicSnapshotPayload(
+  input: PublicTicketSnapshotData,
+): PublicTicketSnapshotData {
+  const today = new Date().toISOString().slice(0, 10);
+  return {
+    ownerId: clampStr(input.ownerId, FIELD_LIMITS.ownerIdMax),
+    ticketId: clampStr(input.ticketId, FIELD_LIMITS.ownerIdMax),
+    ticketNumber: sanitizeCode(input.ticketNumber, 'FC'),
+    companyName: clampStr(input.companyName, FIELD_LIMITS.companyNameMax) || 'Service Froid & Clim',
+    companyPhone: clampStr(input.companyPhone, FIELD_LIMITS.phoneMax),
+    accentColor: ALLOWED_ACCENT_COLORS.includes(input.accentColor)
+      ? input.accentColor
+      : '#1D4ED8',
+    deviceType: clampStr(input.deviceType, FIELD_LIMITS.deviceTypeMax) || 'Équipement',
+    deviceBrand: clampStr(input.deviceBrand, FIELD_LIMITS.deviceBrandMax),
+    status: ALLOWED_STATUSES.includes(input.status) ? input.status : 'received',
+    receivedDate: REGEX_PATTERNS.date.test(input.receivedDate) ? input.receivedDate : today,
+    dueDate:
+      input.dueDate === '' || REGEX_PATTERNS.date.test(input.dueDate) ? input.dueDate : '',
+    nextMaintenanceDate:
+      input.nextMaintenanceDate === '' || REGEX_PATTERNS.date.test(input.nextMaintenanceDate)
+        ? input.nextMaintenanceDate
+        : '',
+    warrantyDays: Math.round(clampNum(Number(input.warrantyDays), 0, FIELD_LIMITS.warrantyDaysMax)),
+    serviceSummary: clampStr(input.serviceSummary, 240),
+    publicEnabled: Boolean(input.publicEnabled),
+  };
+}
+
+export function generatePublicTrackingToken(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = 'TRK-';
+  const cryptoObj = typeof crypto !== 'undefined' ? crypto : null;
+  if (cryptoObj?.getRandomValues) {
+    const bytes = new Uint8Array(12);
+    cryptoObj.getRandomValues(bytes);
+    for (let i = 0; i < bytes.length; i += 1) {
+      out += alphabet[bytes[i] % alphabet.length];
+    }
+  } else {
+    for (let i = 0; i < 12; i += 1) {
+      out += alphabet[Math.floor(Math.random() * alphabet.length)];
+    }
+  }
+  return out;
+}
+
+export function buildPublicTrackingUrl(token: string): string {
+  const base =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}${window.location.pathname}`
+      : 'https://etiquette-pro.app/';
+  return `${base}?track=${encodeURIComponent(token)}`;
+}
+
+export function buildMapsHref(mapUrl: string, address: string): string {
+  const safe = sanitizeHttpsUrl(mapUrl, 400);
+  if (safe) return safe;
+  const cleanAddr = (address ?? '').trim();
+  if (!cleanAddr) return '';
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(cleanAddr)}`;
+}
+
+export function addMonthsToIsoDate(isoDate: string, months: number): string {
+  const base = REGEX_PATTERNS.date.test(isoDate)
+    ? new Date(`${isoDate}T12:00:00`)
+    : new Date();
+  base.setMonth(base.getMonth() + months);
+  return base.toISOString().slice(0, 10);
 }
 
 export function printWithDocumentTitle(pdfTitle: string): void {

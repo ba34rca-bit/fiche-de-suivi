@@ -20,15 +20,11 @@ import type {
   BrandMarkKey,
   BusinessProfileData,
   CurrencyCode,
-  PrintStickerMode,
-  ReferenceStickerSize,
-  ReferenceUnitTag,
   StickerLang,
   StickerSize,
   UiLang,
 } from '../types';
 import { DeviceSticker } from './DeviceSticker';
-import { SecondaryRefSticker } from './SecondaryRefSticker';
 
 interface BusinessProfileViewProps {
   profile: BusinessProfileData;
@@ -397,56 +393,11 @@ export function BusinessProfileView({
           </label>
         </div>
 
-        {/* Thermal Printer Defaults & Technicians Roster */}
+        {/* Technicians Roster */}
         <div className="pt-4 border-t border-slate-200 space-y-4">
           <h3 className="text-sm font-bold text-slate-900">
-            {isFr ? 'Imprimante thermique & Étiquette de référence' : 'إعدادات الطابعة الحرارية والملصق الثانوي'}
+            {isFr ? 'Équipe de techniciens' : 'فريق الفنيين'}
           </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <label className="block">
-              <span className="block text-xs font-medium text-slate-700 mb-1">
-                {isFr ? 'Mode par défaut' : 'وضع الطباعة الافتراضي'}
-              </span>
-              <select
-                value={printerPrefs.defaultPrintMode}
-                onChange={(e) => updatePrefs({ defaultPrintMode: e.target.value as PrintStickerMode })}
-                className="w-full px-2.5 py-2 text-xs bg-white border border-slate-200 rounded-lg"
-              >
-                <option value="duo">{isFr ? 'Duo (Principale + Réf.)' : 'معاً (الأساسي + الثانوي)'}</option>
-                <option value="primary">{isFr ? 'Principale seule' : 'الأساسي فقط'}</option>
-                <option value="reference">{isFr ? 'Réf. secondaire seule' : 'الثانوي فقط'}</option>
-              </select>
-            </label>
-            <label className="block">
-              <span className="block text-xs font-medium text-slate-700 mb-1">
-                {isFr ? 'Taille réf. secondaire' : 'مقاس الملصق الثانوي'}
-              </span>
-              <select
-                value={printerPrefs.defaultRefSize}
-                onChange={(e) => updatePrefs({ defaultRefSize: e.target.value as ReferenceStickerSize })}
-                className="w-full px-2.5 py-2 text-xs font-mono bg-white border border-slate-200 rounded-lg"
-              >
-                <option value="40x25">40 × 25 mm</option>
-                <option value="50x30">50 × 30 mm</option>
-                <option value="60x40">60 × 40 mm</option>
-              </select>
-            </label>
-            <label className="block">
-              <span className="block text-xs font-medium text-slate-700 mb-1">
-                {isFr ? 'Emplacement réf.' : 'موضع الملصق'}
-              </span>
-              <select
-                value={printerPrefs.defaultUnitTag}
-                onChange={(e) => updatePrefs({ defaultUnitTag: e.target.value as ReferenceUnitTag })}
-                className="w-full px-2.5 py-2 text-xs bg-white border border-slate-200 rounded-lg"
-              >
-                <option value="UI">{isFr ? 'U.I. (Int.)' : 'وحدة داخلية'}</option>
-                <option value="UE">{isFr ? 'U.E. (Ext.)' : 'وحدة خارجية'}</option>
-                <option value="COMP">{isFr ? 'Compresseur' : 'الضاغط'}</option>
-                <option value="both">{isFr ? 'Réf. générale' : 'مرجع عام'}</option>
-              </select>
-            </label>
-          </div>
 
           <div className="space-y-2">
             <span className="block text-xs font-medium text-slate-700">
@@ -500,40 +451,19 @@ export function BusinessProfileView({
         </div>
       </form>
 
-      {/* Live Preview: Primary + Secondary Reference */}
-      <div className="xl:col-span-5 xl:sticky xl:top-20 space-y-4">
-        <div>
-          <div className="mb-2 text-xs font-semibold text-slate-600">{t.livePreviewLabel}</div>
-          <div className="sticker-mat border border-slate-200 rounded-xl p-6 flex items-center justify-center">
-            <DeviceSticker
-              ticket={{
-                ...sampleTicket,
-                currency: form.defaultCurrency,
-              }}
-              business={form}
-              sizeOverride={form.defaultStickerSize}
-              langOverride={form.defaultStickerLang}
-            />
-          </div>
-        </div>
-
-        <div>
-          <div className="mb-2 text-xs font-semibold text-blue-700">
-            {isFr ? 'Étiquette de référence secondaire (sur l’appareil)' : 'الملصق الثانوي المرجعي (على الجهاز)'}
-          </div>
-          <div className="sticker-mat border border-slate-200 rounded-xl p-5 flex items-center justify-center">
-            <SecondaryRefSticker
-              ticket={{
-                ...sampleTicket,
-                currency: form.defaultCurrency,
-              }}
-              business={form}
-              refSize={printerPrefs.defaultRefSize}
-              langOverride={form.defaultStickerLang}
-              unitTag={printerPrefs.defaultUnitTag}
-              showCutLine={printerPrefs.showCutLine}
-            />
-          </div>
+      {/* Live Preview */}
+      <div className="xl:col-span-5 xl:sticky xl:top-20">
+        <div className="mb-2 text-xs font-semibold text-slate-600">{t.livePreviewLabel}</div>
+        <div className="sticker-mat border border-slate-200 rounded-2xl p-6 flex items-center justify-center">
+          <DeviceSticker
+            ticket={{
+              ...sampleTicket,
+              currency: form.defaultCurrency,
+            }}
+            business={form}
+            sizeOverride={form.defaultStickerSize}
+            langOverride={form.defaultStickerLang}
+          />
         </div>
       </div>
     </div>

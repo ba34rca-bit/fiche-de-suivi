@@ -7,7 +7,6 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // Global hardened helper primitives
     function isSignedIn() {
       return request.auth != null;
     }
@@ -37,7 +36,7 @@ service cloud.firestore {
     }
 
     function isValidStickerSize(val) {
-      return val is string && val in ['80x50', '100x70', '100x150', 'a5'];
+      return val is string && val in ['60x40', '70x40', '80x50', '100x70', '100x150', 'a5'];
     }
 
     function isValidStickerLang(val) {
@@ -52,8 +51,48 @@ service cloud.firestore {
       return val is string && val in ['received', 'diagnosing', 'waiting_parts', 'in_progress', 'ready', 'delivered'];
     }
 
+    function isValidEquipmentCategory(val) {
+      return val is string && val in ['clim', 'frigo', 'chambre_froide', 'vitrine', 'pac', 'autre'];
+    }
+
+    function isValidNumberingMode(val) {
+      return val is string && val in ['sequential', 'category', 'manual'];
+    }
+
+    function isValidInterventionType(val) {
+      return val is string && val in ['installation', 'maintenance', 'depannage', 'recharge_gaz', 'garantie', 'controle'];
+    }
+
+    function isValidExpenseCategory(val) {
+      return val is string && val in ['gaz', 'pieces', 'transport', 'outillage', 'charges', 'autre'];
+    }
+
+    function isValidQuoteStatus(val) {
+      return val is string && val in ['draft', 'sent', 'accepted', 'rejected', 'converted'];
+    }
+
+    function isValidInventoryCategory(val) {
+      return val is string && val in ['gaz', 'pieces', 'consommable', 'outillage', 'autre'];
+    }
+
+    function isValidInventoryUnit(val) {
+      return val is string && val in ['pcs', 'kg', 'bouteille', 'm', 'lot'];
+    }
+
+    function isValidContractStatus(val) {
+      return val is string && val in ['active', 'paused', 'expired'];
+    }
+
+    function isValidContractFrequency(val) {
+      return val is string && val in ['monthly', 'quarterly', 'semiannual', 'annual'];
+    }
+
+    function isValidAppointmentStatus(val) {
+      return val is string && val in ['scheduled', 'confirmed', 'done', 'cancelled'];
+    }
+
     function isValidBrandMark(val) {
-      return val is string && val in ['wrench', 'cpu', 'shield', 'zap', 'smartphone', 'settings'];
+      return val is string && val in ['snowflake', 'wind', 'thermometer', 'wrench', 'cpu', 'shield', 'zap', 'smartphone', 'settings'];
     }
 
     function isValidAccentColor(val) {
@@ -66,18 +105,38 @@ service cloud.firestore {
         && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() <= 40));
     }
 
+    function isValidQuoteItemsList(listVal) {
+      return listVal is list
+        && listVal.size() <= 20
+        && (listVal.size() == 0 || (
+          listVal[0] is map
+          && listVal[0].keys().hasAll(['label', 'qty', 'unitPrice'])
+          && listVal[0].keys().hasOnly(['label', 'qty', 'unitPrice'])
+          && listVal[0].label is string
+          && listVal[0].label.size() <= 120
+          && listVal[0].qty is number
+          && listVal[0].qty >= 0
+          && listVal[0].qty <= 10000
+          && listVal[0].unitPrice is number
+          && listVal[0].unitPrice >= 0
+          && listVal[0].unitPrice <= 10000000
+        ));
+    }
+
     function isValidBusinessProfile(data) {
       return data.keys().hasAll([
           'ownerId', 'companyName', 'activitySubtitle', 'phone', 'secondaryPhone',
           'email', 'website', 'address', 'taxId', 'warrantyNote',
           'defaultCurrency', 'defaultStickerSize', 'defaultStickerLang',
-          'brandMark', 'accentColor', 'logoUrl', 'createdAt', 'updatedAt'
+          'brandMark', 'accentColor', 'logoUrl', 'numberingMode', 'ticketPrefix',
+          'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'ownerId', 'companyName', 'activitySubtitle', 'phone', 'secondaryPhone',
           'email', 'website', 'address', 'taxId', 'warrantyNote',
           'defaultCurrency', 'defaultStickerSize', 'defaultStickerLang',
-          'brandMark', 'accentColor', 'logoUrl', 'createdAt', 'updatedAt'
+          'brandMark', 'accentColor', 'logoUrl', 'numberingMode', 'ticketPrefix',
+          'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
@@ -97,7 +156,29 @@ service cloud.firestore {
         && isValidAccentColor(data.accentColor)
         && isBoundedString(data.logoUrl, 0, 300)
         && (data.logoUrl == '' || data.logoUrl.matches('^https://.+$'))
+        && isValidNumberingMode(data.numberingMode)
+        && isBoundedString(data.ticketPrefix, 2, 8)
+        && data.ticketPrefix.matches('^[A-Z0-9]+$')
         && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCounter(data) {
+      return data.keys().hasAll([
+          'ownerId', 'seq', 'climSeq', 'frigoSeq', 'cfSeq', 'vitSeq', 'pacSeq', 'autreSeq', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'seq', 'climSeq', 'frigoSeq', 'cfSeq', 'vitSeq', 'pacSeq', 'autreSeq', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && (data.seq is number && data.seq >= 0 && data.seq <= 999999)
+        && (data.climSeq is number && data.climSeq >= 0 && data.climSeq <= 999999)
+        && (data.frigoSeq is number && data.frigoSeq >= 0 && data.frigoSeq <= 999999)
+        && (data.cfSeq is number && data.cfSeq >= 0 && data.cfSeq <= 999999)
+        && (data.vitSeq is number && data.vitSeq >= 0 && data.vitSeq <= 999999)
+        && (data.pacSeq is number && data.pacSeq >= 0 && data.pacSeq <= 999999)
+        && (data.autreSeq is number && data.autreSeq >= 0 && data.autreSeq <= 999999)
         && data.updatedAt is timestamp;
     }
 
@@ -105,20 +186,22 @@ service cloud.firestore {
       return data.keys().hasAll([
           'ownerId', 'ticketNumber', 'status', 'priority',
           'clientName', 'clientPhone', 'clientEmail', 'clientAddress',
-          'deviceType', 'deviceBrand', 'deviceModel', 'serialNumber',
+          'equipmentCategory', 'deviceType', 'deviceBrand', 'deviceModel',
+          'capacity', 'refrigerantGas', 'serialNumber',
           'conditionNotes', 'accessories', 'reportedIssue', 'servicePerformed',
-          'technicianName', 'receivedDate', 'dueDate', 'warrantyDays',
-          'estimatedCost', 'depositPaid', 'currency', 'notes',
+          'technicianName', 'receivedDate', 'dueDate', 'nextMaintenanceDate',
+          'warrantyDays', 'estimatedCost', 'depositPaid', 'currency', 'notes',
           'stickerSize', 'stickerTheme', 'stickerLang', 'parentTicketNumber',
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'ownerId', 'ticketNumber', 'status', 'priority',
           'clientName', 'clientPhone', 'clientEmail', 'clientAddress',
-          'deviceType', 'deviceBrand', 'deviceModel', 'serialNumber',
+          'equipmentCategory', 'deviceType', 'deviceBrand', 'deviceModel',
+          'capacity', 'refrigerantGas', 'serialNumber',
           'conditionNotes', 'accessories', 'reportedIssue', 'servicePerformed',
-          'technicianName', 'receivedDate', 'dueDate', 'warrantyDays',
-          'estimatedCost', 'depositPaid', 'currency', 'notes',
+          'technicianName', 'receivedDate', 'dueDate', 'nextMaintenanceDate',
+          'warrantyDays', 'estimatedCost', 'depositPaid', 'currency', 'notes',
           'stickerSize', 'stickerTheme', 'stickerLang', 'parentTicketNumber',
           'createdAt', 'updatedAt'
         ])
@@ -132,9 +215,12 @@ service cloud.firestore {
         && isBoundedString(data.clientPhone, 1, 30)
         && isBoundedString(data.clientEmail, 0, 120)
         && isBoundedString(data.clientAddress, 0, 160)
+        && isValidEquipmentCategory(data.equipmentCategory)
         && isBoundedString(data.deviceType, 1, 60)
         && isBoundedString(data.deviceBrand, 0, 50)
         && isBoundedString(data.deviceModel, 0, 60)
+        && isBoundedString(data.capacity, 0, 40)
+        && isBoundedString(data.refrigerantGas, 0, 24)
         && isBoundedString(data.serialNumber, 0, 64)
         && isBoundedString(data.conditionNotes, 0, 160)
         && isValidAccessoriesList(data.accessories)
@@ -145,6 +231,8 @@ service cloud.firestore {
         && data.receivedDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && isBoundedString(data.dueDate, 0, 20)
         && (data.dueDate == '' || data.dueDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+        && isBoundedString(data.nextMaintenanceDate, 0, 20)
+        && (data.nextMaintenanceDate == '' || data.nextMaintenanceDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
         && (data.warrantyDays is number && data.warrantyDays >= 0 && data.warrantyDays <= 3650)
         && (data.estimatedCost is number && data.estimatedCost >= 0 && data.estimatedCost <= 10000000)
         && (data.depositPaid is number && data.depositPaid >= 0 && data.depositPaid <= 10000000)
@@ -159,7 +247,233 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // Private per-user business profile (contains company PII)
+    function isValidIntervention(data, ticketId) {
+      return data.keys().hasAll([
+          'ownerId', 'ticketId', 'date', 'type', 'summary', 'technician', 'cost', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'ticketId', 'date', 'type', 'summary', 'technician', 'cost', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ticketId)
+        && data.ticketId == ticketId
+        && isBoundedString(data.date, 10, 20)
+        && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && isValidInterventionType(data.type)
+        && isBoundedString(data.summary, 1, 300)
+        && isBoundedString(data.technician, 0, 60)
+        && (data.cost is number && data.cost >= 0 && data.cost <= 10000000)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidExpenseEntry(data) {
+      return data.keys().hasAll([
+          'ownerId', 'date', 'category', 'label', 'amount', 'currency', 'note', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'date', 'category', 'label', 'amount', 'currency', 'note', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isBoundedString(data.date, 10, 20)
+        && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && isValidExpenseCategory(data.category)
+        && isBoundedString(data.label, 1, 100)
+        && (data.amount is number && data.amount >= 0 && data.amount <= 10000000)
+        && isValidCurrency(data.currency)
+        && isBoundedString(data.note, 0, 200)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQuote(data) {
+      return data.keys().hasAll([
+          'ownerId', 'quoteNumber', 'status', 'issueDate', 'validUntil',
+          'clientName', 'clientPhone', 'clientAddress',
+          'equipmentCategory', 'deviceSummary', 'items',
+          'discount', 'taxRate', 'subtotal', 'total',
+          'currency', 'notes', 'convertedTicketNumber',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'quoteNumber', 'status', 'issueDate', 'validUntil',
+          'clientName', 'clientPhone', 'clientAddress',
+          'equipmentCategory', 'deviceSummary', 'items',
+          'discount', 'taxRate', 'subtotal', 'total',
+          'currency', 'notes', 'convertedTicketNumber',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isBoundedString(data.quoteNumber, 3, 32)
+        && data.quoteNumber.matches('^[A-Z0-9-]+$')
+        && isValidQuoteStatus(data.status)
+        && isBoundedString(data.issueDate, 10, 20)
+        && data.issueDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && isBoundedString(data.validUntil, 0, 20)
+        && (data.validUntil == '' || data.validUntil.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+        && isBoundedString(data.clientName, 1, 80)
+        && isBoundedString(data.clientPhone, 0, 30)
+        && isBoundedString(data.clientAddress, 0, 160)
+        && isValidEquipmentCategory(data.equipmentCategory)
+        && isBoundedString(data.deviceSummary, 0, 120)
+        && isValidQuoteItemsList(data.items)
+        && (data.discount is number && data.discount >= 0 && data.discount <= 10000000)
+        && (data.taxRate is number && data.taxRate >= 0 && data.taxRate <= 100)
+        && (data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 100000000)
+        && (data.total is number && data.total >= 0 && data.total <= 100000000)
+        && isValidCurrency(data.currency)
+        && isBoundedString(data.notes, 0, 400)
+        && isBoundedString(data.convertedTicketNumber, 0, 32)
+        && (data.convertedTicketNumber == '' || data.convertedTicketNumber.matches('^[A-Z0-9-]+$'))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInventoryItem(data) {
+      return data.keys().hasAll([
+          'ownerId', 'sku', 'name', 'category', 'unit',
+          'quantity', 'minThreshold', 'unitCost', 'salePrice',
+          'currency', 'supplier', 'note', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'sku', 'name', 'category', 'unit',
+          'quantity', 'minThreshold', 'unitCost', 'salePrice',
+          'currency', 'supplier', 'note', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isBoundedString(data.sku, 0, 40)
+        && isBoundedString(data.name, 1, 100)
+        && isValidInventoryCategory(data.category)
+        && isValidInventoryUnit(data.unit)
+        && (data.quantity is number && data.quantity >= 0 && data.quantity <= 1000000)
+        && (data.minThreshold is number && data.minThreshold >= 0 && data.minThreshold <= 1000000)
+        && (data.unitCost is number && data.unitCost >= 0 && data.unitCost <= 10000000)
+        && (data.salePrice is number && data.salePrice >= 0 && data.salePrice <= 10000000)
+        && isValidCurrency(data.currency)
+        && isBoundedString(data.supplier, 0, 80)
+        && isBoundedString(data.note, 0, 200)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMaintenanceContract(data) {
+      return data.keys().hasAll([
+          'ownerId', 'contractNumber', 'status', 'clientName', 'clientPhone',
+          'clientAddress', 'mapUrl', 'siteName', 'equipmentSummary', 'frequency',
+          'startDate', 'endDate', 'nextVisitDate', 'annualPrice', 'currency',
+          'visitsDone', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'contractNumber', 'status', 'clientName', 'clientPhone',
+          'clientAddress', 'mapUrl', 'siteName', 'equipmentSummary', 'frequency',
+          'startDate', 'endDate', 'nextVisitDate', 'annualPrice', 'currency',
+          'visitsDone', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isBoundedString(data.contractNumber, 3, 32)
+        && data.contractNumber.matches('^[A-Z0-9-]+$')
+        && isValidContractStatus(data.status)
+        && isBoundedString(data.clientName, 1, 80)
+        && isBoundedString(data.clientPhone, 0, 30)
+        && isBoundedString(data.clientAddress, 0, 160)
+        && isBoundedString(data.mapUrl, 0, 400)
+        && (data.mapUrl == '' || data.mapUrl.matches('^https://.+$'))
+        && isBoundedString(data.siteName, 0, 100)
+        && isBoundedString(data.equipmentSummary, 0, 240)
+        && isValidContractFrequency(data.frequency)
+        && isBoundedString(data.startDate, 10, 20)
+        && data.startDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && isBoundedString(data.endDate, 10, 20)
+        && data.endDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && isBoundedString(data.nextVisitDate, 0, 20)
+        && (data.nextVisitDate == '' || data.nextVisitDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+        && (data.annualPrice is number && data.annualPrice >= 0 && data.annualPrice <= 100000000)
+        && isValidCurrency(data.currency)
+        && (data.visitsDone is number && data.visitsDone >= 0 && data.visitsDone <= 10000)
+        && isBoundedString(data.notes, 0, 300)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAppointment(data) {
+      return data.keys().hasAll([
+          'ownerId', 'date', 'time', 'status', 'clientName', 'clientPhone',
+          'address', 'mapUrl', 'purpose', 'technician', 'ticketNumber',
+          'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'date', 'time', 'status', 'clientName', 'clientPhone',
+          'address', 'mapUrl', 'purpose', 'technician', 'ticketNumber',
+          'notes', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isBoundedString(data.date, 10, 20)
+        && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && isBoundedString(data.time, 0, 10)
+        && (data.time == '' || data.time.matches('^[0-9]{2}:[0-9]{2}$'))
+        && isValidAppointmentStatus(data.status)
+        && isBoundedString(data.clientName, 1, 80)
+        && isBoundedString(data.clientPhone, 0, 30)
+        && isBoundedString(data.address, 0, 180)
+        && isBoundedString(data.mapUrl, 0, 400)
+        && (data.mapUrl == '' || data.mapUrl.matches('^https://.+$'))
+        && isBoundedString(data.purpose, 1, 180)
+        && isBoundedString(data.technician, 0, 60)
+        && isBoundedString(data.ticketNumber, 0, 32)
+        && (data.ticketNumber == '' || data.ticketNumber.matches('^[A-Z0-9-]+$'))
+        && isBoundedString(data.notes, 0, 240)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicTicketSnapshot(data) {
+      return data.keys().hasAll([
+          'ownerId', 'ticketId', 'ticketNumber', 'companyName', 'companyPhone',
+          'accentColor', 'deviceType', 'deviceBrand', 'status',
+          'receivedDate', 'dueDate', 'nextMaintenanceDate', 'warrantyDays',
+          'serviceSummary', 'publicEnabled', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'ticketId', 'ticketNumber', 'companyName', 'companyPhone',
+          'accentColor', 'deviceType', 'deviceBrand', 'status',
+          'receivedDate', 'dueDate', 'nextMaintenanceDate', 'warrantyDays',
+          'serviceSummary', 'publicEnabled', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ticketId)
+        && isBoundedString(data.ticketNumber, 3, 32)
+        && data.ticketNumber.matches('^[A-Z0-9-]+$')
+        && isBoundedString(data.companyName, 1, 80)
+        && isBoundedString(data.companyPhone, 0, 30)
+        && isValidAccentColor(data.accentColor)
+        && isBoundedString(data.deviceType, 1, 60)
+        && isBoundedString(data.deviceBrand, 0, 50)
+        && isValidStatus(data.status)
+        && isBoundedString(data.receivedDate, 10, 20)
+        && data.receivedDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && isBoundedString(data.dueDate, 0, 20)
+        && (data.dueDate == '' || data.dueDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+        && isBoundedString(data.nextMaintenanceDate, 0, 20)
+        && (data.nextMaintenanceDate == '' || data.nextMaintenanceDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+        && (data.warrantyDays is number && data.warrantyDays >= 0 && data.warrantyDays <= 3650)
+        && isBoundedString(data.serviceSummary, 0, 240)
+        && data.publicEnabled is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function ownsParentTicket(ticketId) {
+      return exists(/databases/$(database)/documents/tickets/$(ticketId))
+        && get(/databases/$(database)/documents/tickets/$(ticketId)).data.ownerId == request.auth.uid;
+    }
+
+    // Private per-user business profile
     match /businessProfiles/{userId} {
       allow get: if isVerified() && isValidId(userId) && userId == request.auth.uid;
       allow list: if false;
@@ -181,7 +495,8 @@ service cloud.firestore {
           'companyName', 'activitySubtitle', 'phone', 'secondaryPhone',
           'email', 'website', 'address', 'taxId', 'warrantyNote',
           'defaultCurrency', 'defaultStickerSize', 'defaultStickerLang',
-          'brandMark', 'accentColor', 'logoUrl', 'updatedAt'
+          'brandMark', 'accentColor', 'logoUrl', 'numberingMode', 'ticketPrefix',
+          'updatedAt'
         ]);
       allow delete: if isVerified()
         && isValidId(userId)
@@ -189,7 +504,32 @@ service cloud.firestore {
         && existing().ownerId == request.auth.uid;
     }
 
-    // Private per-user service follow-up tickets (contains client PII)
+    // Private per-user atomic numbering counters
+    match /counters/{userId} {
+      allow get: if isVerified() && isValidId(userId) && userId == request.auth.uid;
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidCounter(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidCounter(incoming())
+        && userId == request.auth.uid
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'seq', 'climSeq', 'frigoSeq', 'cfSeq', 'vitSeq', 'pacSeq', 'autreSeq', 'updatedAt'
+        ]);
+      allow delete: if isVerified()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // Private per-user service follow-up tickets (owner retains full edit/reopen control)
     match /tickets/{ticketId} {
       allow get: if isVerified()
         && isValidId(ticketId)
@@ -205,34 +545,246 @@ service cloud.firestore {
         && isValidId(ticketId)
         && isValidServiceTicket(incoming())
         && existing().ownerId == request.auth.uid
-        && existing().status != 'delivered'
         && incoming().ownerId == existing().ownerId
         && incoming().ticketNumber == existing().ticketNumber
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action 1: Update ticket details & sticker preferences
+          // Action 1: Owner full edit of ticket details, costs, status & sticker preferences
           (incoming().diff(existing()).affectedKeys().hasOnly([
             'status', 'priority',
             'clientName', 'clientPhone', 'clientEmail', 'clientAddress',
-            'deviceType', 'deviceBrand', 'deviceModel', 'serialNumber',
+            'equipmentCategory', 'deviceType', 'deviceBrand', 'deviceModel',
+            'capacity', 'refrigerantGas', 'serialNumber',
             'conditionNotes', 'accessories', 'reportedIssue', 'servicePerformed',
-            'technicianName', 'receivedDate', 'dueDate', 'warrantyDays',
-            'estimatedCost', 'depositPaid', 'currency', 'notes',
+            'technicianName', 'receivedDate', 'dueDate', 'nextMaintenanceDate',
+            'warrantyDays', 'estimatedCost', 'depositPaid', 'currency', 'notes',
             'stickerSize', 'stickerTheme', 'stickerLang', 'parentTicketNumber',
             'updatedAt'
           ])) ||
-          // Action 2: Quick workflow status advance (with optional diagnostic notes)
+          // Action 2: Quick workflow status / payment update
           (incoming().diff(existing()).affectedKeys().hasOnly([
-            'status', 'servicePerformed', 'notes', 'updatedAt'
-          ])) ||
-          // Action 3: Close / mark as delivered (terminal state lock follows)
-          (incoming().status == 'delivered' && incoming().diff(existing()).affectedKeys().hasOnly([
-            'status', 'updatedAt'
+            'status', 'depositPaid', 'servicePerformed', 'notes', 'updatedAt'
           ]))
         );
       allow delete: if isVerified()
         && isValidId(ticketId)
+        && existing().ownerId == request.auth.uid;
+
+      // Chronological maintenance interventions subcollection (Master Gate enforced)
+      match /interventions/{entryId} {
+        allow get: if isVerified()
+          && isValidId(ticketId)
+          && isValidId(entryId)
+          && ownsParentTicket(ticketId)
+          && existing().ownerId == request.auth.uid;
+        allow list: if isVerified()
+          && isValidId(ticketId)
+          && ownsParentTicket(ticketId)
+          && existing().ownerId == request.auth.uid;
+        allow create: if isVerified()
+          && isValidId(ticketId)
+          && isValidId(entryId)
+          && isValidIntervention(incoming(), ticketId)
+          && ownsParentTicket(ticketId)
+          && incoming().createdAt == request.time;
+        allow update: if isVerified()
+          && isValidId(ticketId)
+          && isValidId(entryId)
+          && isValidIntervention(incoming(), ticketId)
+          && ownsParentTicket(ticketId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().ticketId == existing().ticketId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'date', 'type', 'summary', 'technician', 'cost'
+          ]);
+        allow delete: if isVerified()
+          && isValidId(ticketId)
+          && isValidId(entryId)
+          && ownsParentTicket(ticketId)
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+
+    // Private per-user business expenses
+    match /expenses/{expenseId} {
+      allow get: if isVerified()
+        && isValidId(expenseId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerified()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(expenseId)
+        && isValidExpenseEntry(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(expenseId)
+        && isValidExpenseEntry(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'date', 'category', 'label', 'amount', 'currency', 'note', 'updatedAt'
+        ]);
+      allow delete: if isVerified()
+        && isValidId(expenseId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // Private per-user commercial quotes (Devis)
+    match /quotes/{quoteId} {
+      allow get: if isVerified()
+        && isValidId(quoteId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerified()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(quoteId)
+        && isValidQuote(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(quoteId)
+        && isValidQuote(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'quoteNumber', 'status', 'issueDate', 'validUntil',
+          'clientName', 'clientPhone', 'clientAddress',
+          'equipmentCategory', 'deviceSummary', 'items',
+          'discount', 'taxRate', 'subtotal', 'total',
+          'currency', 'notes', 'convertedTicketNumber', 'updatedAt'
+        ]);
+      allow delete: if isVerified()
+        && isValidId(quoteId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // Private per-user inventory stock (gas, parts, tools)
+    match /inventory/{itemId} {
+      allow get: if isVerified()
+        && isValidId(itemId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerified()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(itemId)
+        && isValidInventoryItem(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(itemId)
+        && isValidInventoryItem(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'sku', 'name', 'category', 'unit',
+          'quantity', 'minThreshold', 'unitCost', 'salePrice',
+          'currency', 'supplier', 'note', 'updatedAt'
+        ]);
+      allow delete: if isVerified()
+        && isValidId(itemId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // Private per-user maintenance contracts
+    match /contracts/{contractId} {
+      allow get: if isVerified()
+        && isValidId(contractId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerified()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(contractId)
+        && isValidMaintenanceContract(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(contractId)
+        && isValidMaintenanceContract(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'contractNumber', 'status', 'clientName', 'clientPhone',
+          'clientAddress', 'mapUrl', 'siteName', 'equipmentSummary', 'frequency',
+          'startDate', 'endDate', 'nextVisitDate', 'annualPrice', 'currency',
+          'visitsDone', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isVerified()
+        && isValidId(contractId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // Private per-user field visit agenda / appointments
+    match /appointments/{appointmentId} {
+      allow get: if isVerified()
+        && isValidId(appointmentId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerified()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(appointmentId)
+        && isValidAppointment(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(appointmentId)
+        && isValidAppointment(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'date', 'time', 'status', 'clientName', 'clientPhone',
+          'address', 'mapUrl', 'purpose', 'technician', 'ticketNumber',
+          'notes', 'updatedAt'
+        ]);
+      allow delete: if isVerified()
+        && isValidId(appointmentId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // Split-collection public tracking snapshots (zero client PII; exact token lookup only)
+    match /publicTickets/{token} {
+      allow get: if isValidId(token) && (
+        existing().publicEnabled == true
+        || (isVerified() && existing().ownerId == request.auth.uid)
+      );
+      allow list: if isVerified()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(token)
+        && token.size() >= 12
+        && isValidPublicTicketSnapshot(incoming())
+        && ownsParentTicket(incoming().ticketId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(token)
+        && isValidPublicTicketSnapshot(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().ticketId == existing().ticketId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'ticketNumber', 'companyName', 'companyPhone', 'accentColor',
+          'deviceType', 'deviceBrand', 'status',
+          'receivedDate', 'dueDate', 'nextMaintenanceDate', 'warrantyDays',
+          'serviceSummary', 'publicEnabled', 'updatedAt'
+        ]);
+      allow delete: if isVerified()
+        && isValidId(token)
         && existing().ownerId == request.auth.uid;
     }
   }

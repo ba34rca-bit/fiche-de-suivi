@@ -13,7 +13,6 @@ import {
   Search,
   Sparkles,
   SquarePen,
-  Tag,
   Trash2,
 } from 'lucide-react';
 import { exportTicketsToCsv } from '../lib/csv';
@@ -23,7 +22,6 @@ import { buildWhatsAppUrl, formatMoney } from '../lib/validation';
 import type {
   CurrencyCode,
   EquipmentCategory,
-  PrintStickerMode,
   ServiceTicketRecord,
   TicketStatus,
   UiLang,
@@ -42,7 +40,7 @@ interface TicketListViewProps {
   onNewTicket: () => void;
   onViewTicket: (ticket: ServiceTicketRecord) => void;
   onEditTicket: (ticket: ServiceTicketRecord) => void;
-  onPrintTicket: (ticket: ServiceTicketRecord, mode?: PrintStickerMode) => void;
+  onPrintTicket: (ticket: ServiceTicketRecord) => void;
   onOpenBatchPrint: () => void;
   onOpenBusinessProfile: () => void;
   onStatusChange: (ticket: ServiceTicketRecord, status: TicketStatus) => Promise<void>;
@@ -342,7 +340,7 @@ export function TicketListView({
           <div className="md:hidden space-y-3">
             {filtered.map((ticket) => {
               const balance = Math.max(0, ticket.estimatedCost - ticket.depositPaid);
-              const isLocked = ticket.status === 'delivered';
+              const isLocked = false;
               const isOverdue =
                 Boolean(ticket.nextMaintenanceDate) &&
                 ticket.nextMaintenanceDate < new Date().toISOString().slice(0, 10);
@@ -411,7 +409,7 @@ export function TicketListView({
 
                   <p className="text-xs text-slate-600 line-clamp-2">{ticket.reportedIssue}</p>
 
-                  <div className="grid grid-cols-5 gap-1.5 pt-2 border-t border-slate-100">
+                  <div className="grid grid-cols-4 gap-1.5 pt-2 border-t border-slate-100">
                     <button
                       type="button"
                       onClick={() => onViewTicket(ticket)}
@@ -422,19 +420,11 @@ export function TicketListView({
                     </button>
                     <button
                       type="button"
-                      onClick={() => onPrintTicket(ticket, 'duo')}
+                      onClick={() => onPrintTicket(ticket)}
                       className="flex flex-col items-center justify-center py-2 text-[10px] font-semibold text-white bg-slate-900 rounded-lg min-h-[44px]"
                     >
                       <Printer className="w-4 h-4 mb-0.5" />
-                      Duo
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onPrintTicket(ticket, 'reference')}
-                      className="flex flex-col items-center justify-center py-2 text-[10px] font-semibold text-blue-800 bg-blue-50 border border-blue-200 rounded-lg min-h-[44px]"
-                    >
-                      <Tag className="w-4 h-4 mb-0.5" />
-                      {uiLang === 'fr' ? 'Réf.' : 'مرجع'}
+                      {uiLang === 'fr' ? 'Imprimer' : 'طباعة'}
                     </button>
                     <a
                       href={`tel:${ticket.clientPhone}`}
@@ -493,7 +483,7 @@ export function TicketListView({
               <tbody className="divide-y divide-slate-200">
                 {filtered.map((ticket) => {
                   const balance = Math.max(0, ticket.estimatedCost - ticket.depositPaid);
-                  const isLocked = ticket.status === 'delivered';
+                  const isLocked = false;
                   const checked = selectedIds.includes(ticket.id);
                   return (
                     <tr

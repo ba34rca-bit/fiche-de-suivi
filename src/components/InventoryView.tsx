@@ -1,0 +1,530 @@
+import { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  Minus,
+  Plus,
+  Search,
+  SquarePen,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  ALLOWED_CURRENCIES,
+  ALLOWED_INVENTORY_CATEGORIES,
+  ALLOWED_INVENTORY_UNITS,
+  formatMoney,
+  sanitizeInventoryItemPayload,
+} from '../lib/validation';
+import type {
+  CurrencyCode,
+  InventoryCategory,
+  InventoryItemData,
+  InventoryItemRecord,
+  InventoryUnit,
+  UiLang,
+} from '../types';
+
+interface InventoryViewProps {
+  items: InventoryItemRecord[];
+  ownerId: string;
+  currency: CurrencyCode;
+  uiLang: UiLang;
+  onSaveItem: (data: InventoryItemData, existingId?: string) => Promise<void>;
+  onDeleteItem: (item: InventoryItemRecord) => Promise<void>;
+  onAdjustQuantity: (item: InventoryItemRecord, delta: number) => Promise<void>;
+}
+
+const CAT_LABEL: Record<InventoryCategory, { fr: string; ar: string }> = {
+  gaz: { fr: 'Gaz frigorigène', ar: 'غاز تبريد' },
+  pieces: { fr: 'Pièces détachées', ar: 'قطع غيار' },
+  consommable: { fr: 'Consommables', ar: 'مستهلكات' },
+  outillage: { fr: 'Outillage', ar: 'أدوات ومعدات' },
+  autre: { fr: 'Autre', ar: 'أخرى' },
+};
+
+const UNIT_LABEL: Record<InventoryUnit, { fr: string; ar: string }> = {
+  pcs: { fr: 'pcs', ar: 'قطعة' },
+  kg: { fr: 'kg', ar: 'كغ' },
+  bouteille: { fr: 'bouteille', ar: 'قارورة' },
+  m: { fr: 'm', ar: 'متر' },
+  lot: { fr: 'lot', ar: 'حزمة' },
+};
+
+function createEmptyItem(ownerId: string, currency: CurrencyCode): InventoryItemData {
+  return {
+    ownerId,
+    sku: '',
+    name: '',
+    category: 'gaz',
+    unit: 'bouteille',
+    quantity: 1,
+    minThreshold: 2,
+    unitCost: 0,
+    salePrice: 0,
+    currency,
+    supplier: '',
+    note: '',
+  };
+}
+
+export function InventoryView({
+  items,
+  ownerId,
+  currency,
+  uiLang,
+  onSaveItem,
+  onDeleteItem,
+  onAdjustQuantity,
+}: InventoryViewProps) {
+  const isFr = uiLang === 'fr';
+  const [search, setSearch] = useState('');
+  const [catFilter, setCatFilter] = useState<InventoryCategory | 'all'>('all');
+  const [lowOnly, setLowOnly] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<InventoryItemData | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return items.filter((item) => {
+      if (catFilter !== 'all' && item.category !== catFilter) return false;
+      if (lowOnly && item.quantity > item.minThreshold) return false;
+      if (!q) return true;
+      return (
+        item.name.toLowerCase().includes(q) ||
+        item.sku.toLowerCase().includes(q) ||
+        item.supplier.toLowerCase().includes(q)
+      );
+    });
+  }, [items, search, catFilter, lowOnly]);
+
+  const kpis = useMemo(() => {
+    const lowCount = items.filter((it) => it.quantity <= it.minThreshold).length;
+    const stockCostValue = items.reduce((sum, it) => sum + it.quantity * it.unitCost, 0);
+    const potentialSaleValue = items.reduce((sum, it) => sum + it.quantity * it.salePrice, 0);
+    return { totalRefs: items.length, lowCount, stockCostValue, potentialSaleValue };
+  }, [items]);
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!draft || !draft.name.trim()) return;
+    setSaving(true);
+    try {
+      await onSaveItem(sanitizeInventoryItemPayload({ ...draft, ownerId }), editingId ?? undefined);
+      setDraft(null);
+      setEditingId(null);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-slate-950">
+            {isFr ? 'Stock Gaz & Pièces' : 'مخزون الغاز وقطع الغيار'}
+          </h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            {isFr
+              ? 'Suivez vos bouteilles de gaz, compresseurs, condensateurs et alertes de rupture.'
+              : 'تتبّع قارورات الغاز والضواغط والمكثفات مع تنبيه تلقائي عند قرب نفاد الكمية.'}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setEditingId(null);
+            setDraft(createEmptyItem(ownerId, currency));
+          }}
+          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 whitespace-nowrap"
+        >
+          <Plus className="w-4 h-4" />
+          {isFr ? 'Ajouter un article' : 'إضافة صنف للمخزون'}
+        </button>
+      </div>
+
+      {/* KPIs */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-white border border-slate-200/80 rounded-2xl p-4">
+          <div className="text-xs text-slate-500">{isFr ? 'Références' : 'عدد الأصناف'}</div>
+          <div className="font-mono text-2xl font-bold text-slate-950 tabular-nums mt-1">
+            {kpis.totalRefs}
+          </div>
+        </div>
+        <div className="bg-white border border-slate-200/80 rounded-2xl p-4">
+          <div className="text-xs text-slate-500 flex items-center gap-1">
+            {kpis.lowCount > 0 && <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />}
+            {isFr ? 'Stock faible' : 'تنبيه نفاد'}
+          </div>
+          <div className={`font-mono text-2xl font-bold tabular-nums mt-1 ${kpis.lowCount > 0 ? 'text-amber-600' : 'text-slate-950'}`}>
+            {kpis.lowCount}
+          </div>
+        </div>
+        <div className="bg-white border border-slate-200/80 rounded-2xl p-4">
+          <div className="text-xs text-slate-500">{isFr ? 'Valeur d’achat' : 'قيمة الشراء'}</div>
+          <div dir="ltr" className="font-mono text-xl font-bold text-slate-950 tabular-nums mt-1 rtl:text-right">
+            {formatMoney(kpis.stockCostValue, currency)}
+          </div>
+        </div>
+        <div className="bg-white border border-slate-200/80 rounded-2xl p-4">
+          <div className="text-xs text-slate-500">{isFr ? 'Valeur revente' : 'قيمة البيع'}</div>
+          <div dir="ltr" className="font-mono text-xl font-bold text-emerald-700 tabular-nums mt-1 rtl:text-right">
+            {formatMoney(kpis.potentialSaleValue, currency)}
+          </div>
+        </div>
+      </div>
+
+      {/* Filters */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={isFr ? 'Rechercher R410A, condensateur, SKU...' : 'بحث عن غاز، قطعة غيار، مورد...'}
+            className="w-full ps-9 pe-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-slate-900"
+          />
+        </div>
+        <select
+          value={catFilter}
+          onChange={(e) => setCatFilter(e.target.value as InventoryCategory | 'all')}
+          className="px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl"
+        >
+          <option value="all">{isFr ? 'Toutes catégories' : 'كل الفئات'}</option>
+          {ALLOWED_INVENTORY_CATEGORIES.map((c) => (
+            <option key={c} value={c}>
+              {isFr ? CAT_LABEL[c].fr : CAT_LABEL[c].ar}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          onClick={() => setLowOnly((v) => !v)}
+          className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border transition-colors ${
+            lowOnly
+              ? 'bg-amber-600 text-white border-amber-600'
+              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+          }`}
+        >
+          <AlertTriangle className="w-3.5 h-3.5" />
+          {isFr ? 'Rupture / Bas' : 'قارب النفاد'}
+        </button>
+      </div>
+
+      {/* Table */}
+      {filtered.length === 0 ? (
+        <div className="bg-white border border-slate-200/80 rounded-2xl p-10 text-center space-y-3">
+          <p className="text-sm text-slate-500">
+            {isFr ? 'Aucun article dans le stock.' : 'لا توجد أصناف مسجّلة في المخزون.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setEditingId(null);
+              setDraft(createEmptyItem(ownerId, currency));
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-xl"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            {isFr ? 'Ajouter un premier article' : 'إضافة أول صنف'}
+          </button>
+        </div>
+      ) : (
+        <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50/80 border-b border-slate-200 text-slate-500">
+                <tr>
+                  <th className="py-3 px-4 text-start font-semibold">{isFr ? 'Article' : 'الصنف'}</th>
+                  <th className="py-3 px-3 text-start font-semibold">{isFr ? 'Catégorie' : 'الفئة'}</th>
+                  <th className="py-3 px-3 text-center font-semibold">{isFr ? 'Quantité' : 'الكمية'}</th>
+                  <th className="py-3 px-3 text-end font-semibold">{isFr ? 'Achat / Vente' : 'الشراء / البيع'}</th>
+                  <th className="py-3 px-3 text-start font-semibold">{isFr ? 'Fournisseur' : 'المورد'}</th>
+                  <th className="py-3 px-4 text-end font-semibold">{isFr ? 'Actions' : 'إجراءات'}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filtered.map((item) => {
+                  const isLow = item.quantity <= item.minThreshold;
+                  return (
+                    <tr key={item.id} className="hover:bg-slate-50/60">
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-slate-950 flex items-center gap-1.5">
+                          {item.name}
+                          {isLow && (
+                            <AlertTriangle
+                              className="w-3.5 h-3.5 text-amber-600 shrink-0"
+                              aria-label={isFr ? 'Stock faible' : 'مخزون منخفض'}
+                            />
+                          )}
+                        </div>
+                        {item.sku && (
+                          <div dir="ltr" className="font-mono text-[10px] text-slate-400 rtl:text-right">
+                            {item.sku}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-slate-600 whitespace-nowrap">
+                        {isFr ? CAT_LABEL[item.category].fr : CAT_LABEL[item.category].ar}
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <div className="flex items-center justify-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onAdjustQuantity(item, -1)}
+                            className="p-1 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-md"
+                            aria-label="Decrease"
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <span
+                            dir="ltr"
+                            className={`min-w-[68px] text-center font-mono font-bold tabular-nums ${
+                              isLow ? 'text-amber-700' : 'text-slate-950'
+                            }`}
+                          >
+                            {item.quantity} {isFr ? UNIT_LABEL[item.unit].fr : UNIT_LABEL[item.unit].ar}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onAdjustQuantity(item, 1)}
+                            className="p-1 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-md"
+                            aria-label="Increase"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </td>
+                      <td dir="ltr" className="py-3 px-3 text-end font-mono whitespace-nowrap tabular-nums">
+                        <div className="text-slate-900 font-semibold">
+                          {formatMoney(item.salePrice, item.currency)}
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          {isFr ? 'Achat:' : 'شراء:'} {formatMoney(item.unitCost, item.currency)}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 text-slate-600 whitespace-nowrap">
+                        {item.supplier || '—'}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const { id, createdAt: _c, updatedAt: _u, ...rest } = item;
+                              setEditingId(id);
+                              setDraft(rest);
+                            }}
+                            className="p-1.5 text-slate-600 hover:text-slate-950 hover:bg-slate-100 rounded-lg"
+                          >
+                            <SquarePen className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteItem(item)}
+                            className="p-1.5 text-slate-400 hover:text-red-700 hover:bg-red-50 rounded-lg"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Modal */}
+      {draft && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3 sm:p-5 overflow-y-auto">
+          <form
+            onSubmit={handleSave}
+            className="bg-white border border-slate-200 rounded-2xl w-full max-w-xl overflow-hidden shadow-xl"
+          >
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <h2 className="text-sm font-bold text-slate-950">
+                {editingId
+                  ? isFr ? 'Modifier l’article' : 'تعديل الصنف'
+                  : isFr ? 'Nouvel article de stock' : 'إضافة صنف جديد'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setDraft(null)}
+                className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3.5 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <label className="block sm:col-span-2">
+                  <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Désignation *' : 'اسم الصنف *'}</span>
+                  <input
+                    type="text"
+                    required
+                    value={draft.name}
+                    onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                    placeholder={isFr ? 'Ex: Gaz R410A (11.3kg), Condensateur 35µF...' : 'مثال: غاز R410A، مكثف 35µF...'}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg"
+                  />
+                </label>
+                <label className="block">
+                  <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Réf / SKU' : 'الرمز'}</span>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={draft.sku}
+                    onChange={(e) => setDraft({ ...draft, sku: e.target.value.toUpperCase() })}
+                    placeholder="R410-11K"
+                    className="w-full px-2.5 py-2 font-mono border border-slate-200 rounded-lg"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <label className="block col-span-2">
+                  <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Catégorie' : 'الفئة'}</span>
+                  <select
+                    value={draft.category}
+                    onChange={(e) => setDraft({ ...draft, category: e.target.value as InventoryCategory })}
+                    className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-lg"
+                  >
+                    {ALLOWED_INVENTORY_CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {isFr ? CAT_LABEL[c].fr : CAT_LABEL[c].ar}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block col-span-2">
+                  <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Unité' : 'الوحدة'}</span>
+                  <select
+                    value={draft.unit}
+                    onChange={(e) => setDraft({ ...draft, unit: e.target.value as InventoryUnit })}
+                    className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-lg"
+                  >
+                    {ALLOWED_INVENTORY_UNITS.map((u) => (
+                      <option key={u} value={u}>
+                        {isFr ? UNIT_LABEL[u].fr : UNIT_LABEL[u].ar}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <label className="block">
+                  <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Quantité' : 'الكمية'}</span>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.5"
+                    dir="ltr"
+                    value={draft.quantity}
+                    onChange={(e) => setDraft({ ...draft, quantity: Number(e.target.value) || 0 })}
+                    className="w-full px-2.5 py-2 font-mono border border-slate-200 rounded-lg"
+                  />
+                </label>
+                <label className="block">
+                  <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Seuil alerte' : 'حد التنبيه'}</span>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.5"
+                    dir="ltr"
+                    value={draft.minThreshold}
+                    onChange={(e) => setDraft({ ...draft, minThreshold: Number(e.target.value) || 0 })}
+                    className="w-full px-2.5 py-2 font-mono border border-slate-200 rounded-lg"
+                  />
+                </label>
+                <label className="block">
+                  <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Prix achat' : 'سعر الشراء'}</span>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    dir="ltr"
+                    value={draft.unitCost}
+                    onChange={(e) => setDraft({ ...draft, unitCost: Number(e.target.value) || 0 })}
+                    className="w-full px-2.5 py-2 font-mono border border-slate-200 rounded-lg"
+                  />
+                </label>
+                <label className="block">
+                  <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Prix vente' : 'سعر البيع'}</span>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    dir="ltr"
+                    value={draft.salePrice}
+                    onChange={(e) => setDraft({ ...draft, salePrice: Number(e.target.value) || 0 })}
+                    className="w-full px-2.5 py-2 font-mono border border-slate-200 rounded-lg"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="block">
+                  <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Fournisseur' : 'المورد'}</span>
+                  <input
+                    type="text"
+                    value={draft.supplier}
+                    onChange={(e) => setDraft({ ...draft, supplier: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg"
+                  />
+                </label>
+                <label className="block">
+                  <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Devise' : 'العملة'}</span>
+                  <select
+                    value={draft.currency}
+                    onChange={(e) => setDraft({ ...draft, currency: e.target.value as CurrencyCode })}
+                    className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-lg font-mono"
+                  >
+                    {ALLOWED_CURRENCIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <label className="block">
+                <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Note' : 'ملاحظة'}</span>
+                <input
+                  type="text"
+                  value={draft.note}
+                  onChange={(e) => setDraft({ ...draft, note: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg"
+                />
+              </label>
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDraft(null)}
+                className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg"
+              >
+                {isFr ? 'Annuler' : 'إلغاء'}
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="px-5 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-60"
+              >
+                {saving ? (isFr ? 'Enregistrement...' : 'جارٍ الحفظ...') : isFr ? 'Enregistrer' : 'حفظ'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

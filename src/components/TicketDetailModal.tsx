@@ -16,13 +16,13 @@ import {
   Check,
   Copy,
   FileText,
+  Link2,
   MessageCircle,
   Phone,
   Plus,
   Printer,
   RotateCcw,
   SquarePen,
-  Tag,
   Trash2,
   X,
 } from 'lucide-react';
@@ -42,29 +42,37 @@ import {
   ALLOWED_INTERVENTION_TYPES,
   ALLOWED_STATUSES,
   buildFicheDeepLink,
-  buildWhatsAppUrl,
+  buildPublicTrackingUrl,
   formatMoney,
   sanitizeInterventionPayload,
 } from '../lib/validation';
+import { buildTicketWhatsAppTemplates } from '../lib/whatsappTemplates';
 import type {
   BusinessProfileData,
   InterventionEntryRecord,
   InterventionType,
-  PrintStickerMode,
+  InventoryItemRecord,
+  PublicTicketSnapshotRecord,
   ServiceTicketRecord,
   TicketStatus,
   UiLang,
 } from '../types';
 import { InterventionReportModal } from './InterventionReportModal';
+import { WhatsAppTemplatesModal } from './WhatsAppTemplatesModal';
 
 interface TicketDetailModalProps {
   ticket: ServiceTicketRecord;
   business: BusinessProfileData;
   ownerId: string;
   uiLang: UiLang;
+  inventory?: InventoryItemRecord[];
+  publicSnapshot?: PublicTicketSnapshotRecord | null;
+  onConsumeStock?: (item: InventoryItemRecord, qty: number) => Promise<void>;
+  onEnablePublicTracking?: (ticket: ServiceTicketRecord) => Promise<string>;
+  onDisablePublicTracking?: (token: string) => Promise<void>;
   onClose: () => void;
   onStatusChange?: (ticket: ServiceTicketRecord, status: TicketStatus) => Promise<void>;
-  onPrint: (ticket: ServiceTicketRecord, mode?: PrintStickerMode) => void;
+  onPrint: (ticket: ServiceTicketRecord) => void;
   onEdit: (ticket: ServiceTicketRecord) => void;
   onCreateWarrantyTicket: (ticket: ServiceTicketRecord) => void;
 }
@@ -74,6 +82,11 @@ export function TicketDetailModal({
   business,
   ownerId,
   uiLang,
+  inventory = [],
+  publicSnapshot,
+  onConsumeStock,
+  onEnablePublicTracking,
+  onDisablePublicTracking,
   onClose,
   onStatusChange,
   onPrint,
@@ -92,8 +105,13 @@ export function TicketDetailModal({
   const [entryCost, setEntryCost] = useState(0);
   const [savingEntry, setSavingEntry] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedTrack, setCopiedTrack] = useState(false);
   const [showReport, setShowReport] = useState(false);
+  const [showWhatsAppModal, setShowWhatsAppModal] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [syncingTrack, setSyncingTrack] = useState(false);
+  const [selectedStockId, setSelectedStockId] = useState('');
+  const [selectedStockQty, setSelectedStockQty] = useState(1);
 
   // Device photos (local IndexedDB compressed store)
   const [photos, setPhotos] = useState<StoredDevicePhoto[]>([]);
@@ -188,21 +206,6 @@ export function TicketDetailModal({
   const balance = Math.max(0, ticket.estimatedCost - ticket.depositPaid);
   const deepLink = buildFicheDeepLink(ticket.ticketNumber);
 
-  const whatsAppMessage = [
-    `${business.companyName || 'Étiquette Pro'} — Fiche de suivi ${ticket.ticketNumber}`,
-    `Client : ${ticket.clientName}`,
-    `Appareil : ${[ticket.deviceType, ticket.deviceBrand, ticket.capacity, ticket.refrigerantGas].filter(Boolean).join(' · ')}`,
-    `Statut : ${getStatusLabel(ticket.status, 'fr')}`,
-    ticket.servicePerformed ? `Travaux : ${ticket.servicePerformed}` : `Demande : ${ticket.reportedIssue}`,
-    ticket.warrantyDays > 0 ? `Garantie : ${ticket.warrantyDays} jours` : '',
-    ticket.estimatedCost > 0 ? `Reste à payer : ${formatMoney(balance, ticket.currency)}` : '',
-    ticket.nextMaintenanceDate ? `Prochain entretien : ${ticket.nextMaintenanceDate}` : '',
-    business.phone ? `Contact : ${business.phone}` : '',
-    `Lien fiche : ${deepLink}`,
-  ]
-    .filter(Boolean)
-    .join('\n');
-
   const handleCopyLink = async () => {
     try {
       await navigator.clipboard.writeText(deepLink);
@@ -257,12 +260,47 @@ export function TicketDetailModal({
         ...payload,
         createdAt: serverTimestamp(),
       });
+      if (selectedStockId && selectedStockQty > 0 && onConsumeStock) {
+        const stockItem = inventory.find((it) => it.id === selectedStockId);
+        if (stockItem) {
+          await onConsumeStock(stockItem, selectedStockQty);
+        }
+      }
       setEntrySummary('');
       setEntryCost(0);
+      setSelectedStockId('');
+      setSelectedStockQty(1);
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, subPath);
     } finally {
       setSavingEntry(false);
+    }
+  };
+
+  const handleToggleTracking = async () => {
+    if (!onEnablePublicTracking) return;
+    setSyncingTrack(true);
+    try {
+      const token = await onEnablePublicTracking(ticket);
+      try {
+        await navigator.clipboard.writeText(buildPublicTrackingUrl(token));
+        setCopiedTrack(true);
+        setTimeout(() => setCopiedTrack(false), 2200);
+      } catch {
+        // Clipboard unavailable
+      }
+    } finally {
+      setSyncingTrack(false);
+    }
+  };
+
+  const handleDisableTracking = async () => {
+    if (!publicSnapshot || !onDisablePublicTracking) return;
+    setSyncingTrack(true);
+    try {
+      await onDisablePublicTracking(publicSnapshot.token);
+    } finally {
+      setSyncingTrack(false);
     }
   };
 
@@ -331,7 +369,7 @@ export function TicketDetailModal({
                   const currentIdx = ALLOWED_STATUSES.indexOf(ticket.status);
                   const active = ticket.status === st;
                   const passed = idx < currentIdx;
-                  const locked = ticket.status === 'delivered';
+                  const locked = false;
                   return (
                     <button
                       key={st}
@@ -364,15 +402,14 @@ export function TicketDetailModal({
               <Phone className="w-3.5 h-3.5" />
               {t.actionCall}
             </a>
-            <a
-              href={buildWhatsAppUrl(ticket.clientPhone, whatsAppMessage)}
-              target="_blank"
-              rel="noopener noreferrer"
+            <button
+              type="button"
+              onClick={() => setShowWhatsAppModal(true)}
               className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 transition-colors min-h-[42px]"
             >
               <MessageCircle className="w-3.5 h-3.5" />
-              {t.actionWhatsApp}
-            </a>
+              {isFr ? 'WhatsApp (Modèles)' : 'واتساب (قوالب جاهزة)'}
+            </button>
             <button
               type="button"
               onClick={() => setShowReport(true)}
@@ -383,19 +420,11 @@ export function TicketDetailModal({
             </button>
             <button
               type="button"
-              onClick={() => onPrint(ticket, 'duo')}
+              onClick={() => onPrint(ticket)}
               className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors min-h-[42px]"
             >
               <Printer className="w-3.5 h-3.5" />
-              {isFr ? 'Imprimer Duo' : 'طباعة الاثنان'}
-            </button>
-            <button
-              type="button"
-              onClick={() => onPrint(ticket, 'reference')}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-semibold text-blue-800 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors min-h-[42px]"
-            >
-              <Tag className="w-3.5 h-3.5" />
-              {isFr ? 'Étiquette réf.' : 'ملصق ثانوي'}
+              {isFr ? 'Imprimer l’étiquette' : 'طباعة الملصق'}
             </button>
             <button
               type="button"
@@ -406,6 +435,53 @@ export function TicketDetailModal({
               {copiedLink ? t.detailLinkCopied : t.detailCopyLink}
             </button>
           </div>
+
+          {/* Public Client Tracking Strip (Zero-PII Split Collection) */}
+          {onEnablePublicTracking && (
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <Link2 className="w-4 h-4 text-slate-600 shrink-0" />
+                <div className="min-w-0">
+                  <div className="font-semibold text-slate-900">
+                    {isFr ? 'Lien de suivi public client' : 'رابط تتبّع عام للزبون (بدون دخول)'}
+                  </div>
+                  {publicSnapshot?.publicEnabled ? (
+                    <div dir="ltr" className="font-mono text-[10px] text-emerald-700 truncate">
+                      {buildPublicTrackingUrl(publicSnapshot.token)}
+                    </div>
+                  ) : (
+                    <div className="text-[10px] text-slate-500">
+                      {isFr ? 'Désactivé — aucune donnée privée n’est exposée.' : 'معطّل — لا تُعرض أي بيانات خاصة للزبون.'}
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={syncingTrack}
+                  onClick={handleToggleTracking}
+                  className="px-2.5 py-1.5 text-[11px] font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50"
+                >
+                  {copiedTrack
+                    ? isFr ? 'Lien copié !' : 'تم النسخ!'
+                    : publicSnapshot?.publicEnabled
+                      ? isFr ? 'Synchroniser & Copier' : 'تحديث ونسخ الرابط'
+                      : isFr ? 'Activer le lien' : 'تفعيل الرابط'}
+                </button>
+                {publicSnapshot?.publicEnabled && onDisablePublicTracking && (
+                  <button
+                    type="button"
+                    disabled={syncingTrack}
+                    onClick={handleDisableTracking}
+                    className="px-2.5 py-1.5 text-[11px] font-medium text-red-700 bg-white border border-red-200 rounded-lg hover:bg-red-50 disabled:opacity-50"
+                  >
+                    {isFr ? 'Désactiver' : 'تعطيل'}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Structured Info Grid */}
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs border-y border-slate-200 py-4">
@@ -681,6 +757,44 @@ export function TicketDetailModal({
                   className="col-span-2 sm:col-span-1 px-2.5 py-2 text-xs font-mono bg-white border border-slate-200 rounded-lg"
                 />
               </div>
+              {inventory.length > 0 && onConsumeStock && (
+                <div className="grid grid-cols-12 gap-2 items-center pt-1">
+                  <select
+                    value={selectedStockId}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      setSelectedStockId(id);
+                      const found = inventory.find((it) => it.id === id);
+                      if (found && !entrySummary.trim()) {
+                        setEntrySummary(`${found.name} (${selectedStockQty} ${found.unit})`);
+                      }
+                      if (found && found.salePrice > 0 && entryCost === 0) {
+                        setEntryCost(Number((found.salePrice * selectedStockQty).toFixed(2)));
+                      }
+                    }}
+                    className="col-span-9 px-2.5 py-1.5 text-[11px] bg-white border border-slate-200 rounded-lg"
+                  >
+                    <option value="">
+                      {isFr ? 'Déduire du stock (optionnel)...' : 'خصم غاز/قطعة من المخزون (اختياري)...'}
+                    </option>
+                    {inventory.map((it) => (
+                      <option key={it.id} value={it.id}>
+                        {it.name} ({it.quantity} {it.unit})
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    min={0.5}
+                    step="0.5"
+                    dir="ltr"
+                    value={selectedStockQty}
+                    onChange={(e) => setSelectedStockQty(Math.max(0.5, Number(e.target.value) || 1))}
+                    className="col-span-3 px-2 py-1.5 text-[11px] font-mono bg-white border border-slate-200 rounded-lg"
+                    placeholder="Qté"
+                  />
+                </div>
+              )}
               <div className="flex gap-2">
                 <input
                   type="text"
@@ -791,6 +905,20 @@ export function TicketDetailModal({
             <X className="w-5 h-5" />
           </button>
         </div>
+      )}
+      {showWhatsAppModal && (
+        <WhatsAppTemplatesModal
+          clientName={ticket.clientName}
+          clientPhone={ticket.clientPhone}
+          templates={buildTicketWhatsAppTemplates(
+            ticket,
+            business,
+            uiLang,
+            publicSnapshot?.publicEnabled ? publicSnapshot.token : undefined,
+          )}
+          uiLang={uiLang}
+          onClose={() => setShowWhatsAppModal(false)}
+        />
       )}
     </div>
   );

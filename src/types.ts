@@ -134,10 +134,6 @@ export interface InterventionEntryRecord extends InterventionEntryData {
   createdAt: Timestamp | null;
 }
 
-export type ReferenceStickerSize = '40x25' | '50x30' | '60x40';
-export type ReferenceUnitTag = 'both' | 'UI' | 'UE' | 'COMP';
-export type PrintStickerMode = 'primary' | 'reference' | 'duo';
-
 export type ExpenseCategory = 'gaz' | 'pieces' | 'transport' | 'outillage' | 'charges' | 'autre';
 
 export interface ExpenseEntryData {
@@ -156,8 +152,147 @@ export interface ExpenseEntryRecord extends ExpenseEntryData {
   updatedAt: Timestamp | null;
 }
 
+export type QuoteStatus = 'draft' | 'sent' | 'accepted' | 'rejected' | 'converted';
+
+export interface QuoteItem {
+  label: string;
+  qty: number;
+  unitPrice: number;
+}
+
+export interface QuoteData {
+  ownerId: string;
+  quoteNumber: string;
+  status: QuoteStatus;
+  issueDate: string;
+  validUntil: string;
+  clientName: string;
+  clientPhone: string;
+  clientAddress: string;
+  equipmentCategory: EquipmentCategory;
+  deviceSummary: string;
+  items: QuoteItem[];
+  discount: number;
+  taxRate: number;
+  subtotal: number;
+  total: number;
+  currency: CurrencyCode;
+  notes: string;
+  convertedTicketNumber: string;
+}
+
+export interface QuoteRecord extends QuoteData {
+  id: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
+export type InventoryCategory = 'gaz' | 'pieces' | 'consommable' | 'outillage' | 'autre';
+export type InventoryUnit = 'pcs' | 'kg' | 'bouteille' | 'm' | 'lot';
+
+export interface InventoryItemData {
+  ownerId: string;
+  sku: string;
+  name: string;
+  category: InventoryCategory;
+  unit: InventoryUnit;
+  quantity: number;
+  minThreshold: number;
+  unitCost: number;
+  salePrice: number;
+  currency: CurrencyCode;
+  supplier: string;
+  note: string;
+}
+
+export interface InventoryItemRecord extends InventoryItemData {
+  id: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
+export type ContractStatus = 'active' | 'paused' | 'expired';
+export type ContractFrequency = 'monthly' | 'quarterly' | 'semiannual' | 'annual';
+
+export interface MaintenanceContractData {
+  ownerId: string;
+  contractNumber: string;
+  status: ContractStatus;
+  clientName: string;
+  clientPhone: string;
+  clientAddress: string;
+  mapUrl: string;
+  siteName: string;
+  equipmentSummary: string;
+  frequency: ContractFrequency;
+  startDate: string;
+  endDate: string;
+  nextVisitDate: string;
+  annualPrice: number;
+  currency: CurrencyCode;
+  visitsDone: number;
+  notes: string;
+}
+
+export interface MaintenanceContractRecord extends MaintenanceContractData {
+  id: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
+export type AppointmentStatus = 'scheduled' | 'confirmed' | 'done' | 'cancelled';
+
+export interface AppointmentData {
+  ownerId: string;
+  date: string;
+  time: string;
+  status: AppointmentStatus;
+  clientName: string;
+  clientPhone: string;
+  address: string;
+  mapUrl: string;
+  purpose: string;
+  technician: string;
+  ticketNumber: string;
+  notes: string;
+}
+
+export interface AppointmentRecord extends AppointmentData {
+  id: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
+export interface PublicTicketSnapshotData {
+  ownerId: string;
+  ticketId: string;
+  ticketNumber: string;
+  companyName: string;
+  companyPhone: string;
+  accentColor: AccentColorHex;
+  deviceType: string;
+  deviceBrand: string;
+  status: TicketStatus;
+  receivedDate: string;
+  dueDate: string;
+  nextMaintenanceDate: string;
+  warrantyDays: number;
+  serviceSummary: string;
+  publicEnabled: boolean;
+}
+
+export interface PublicTicketSnapshotRecord extends PublicTicketSnapshotData {
+  token: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
 export type WorkspaceView =
   | 'tickets'
+  | 'agenda'
+  | 'quotes'
+  | 'contracts'
+  | 'inventory'
   | 'finance'
   | 'clients'
   | 'reminders'
@@ -165,4 +300,5 @@ export type WorkspaceView =
   | 'scanner'
   | 'batch'
   | 'business';
+
 

@@ -225,6 +225,228 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "date", "category", "label", "amount", "currency", "note", "createdAt", "updatedAt"]
+    },
+    "Quote": {
+      "title": "Quote",
+      "description": "Commercial quote (Devis) convertible in one click into a service ticket.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "quoteNumber": { "type": "string", "minLength": 3, "maxLength": 32, "pattern": "^[A-Z0-9-]+$" },
+        "status": { "type": "string", "enum": ["draft", "sent", "accepted", "rejected", "converted"] },
+        "issueDate": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "validUntil": { "type": "string", "maxLength": 20, "pattern": "^(|[0-9]{4}-[0-9]{2}-[0-9]{2})$" },
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "clientPhone": { "type": "string", "maxLength": 30 },
+        "clientAddress": { "type": "string", "maxLength": 160 },
+        "equipmentCategory": {
+          "type": "string",
+          "enum": ["clim", "frigo", "chambre_froide", "vitrine", "pac", "autre"]
+        },
+        "deviceSummary": { "type": "string", "maxLength": 120 },
+        "items": { "type": "array" },
+        "discount": { "type": "number" },
+        "taxRate": { "type": "number" },
+        "subtotal": { "type": "number" },
+        "total": { "type": "number" },
+        "currency": { "type": "string", "enum": ["MAD", "DZD", "TND", "EUR", "USD", "SAR", "AED"] },
+        "notes": { "type": "string", "maxLength": 400 },
+        "convertedTicketNumber": { "type": "string", "maxLength": 32, "pattern": "^(|[A-Z0-9-]+)$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "quoteNumber",
+        "status",
+        "issueDate",
+        "validUntil",
+        "clientName",
+        "clientPhone",
+        "clientAddress",
+        "equipmentCategory",
+        "deviceSummary",
+        "items",
+        "discount",
+        "taxRate",
+        "subtotal",
+        "total",
+        "currency",
+        "notes",
+        "convertedTicketNumber",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "Refrigerant bottles, spare parts, consumables, and tools inventory item.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "sku": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "category": { "type": "string", "enum": ["gaz", "pieces", "consommable", "outillage", "autre"] },
+        "unit": { "type": "string", "enum": ["pcs", "kg", "bouteille", "m", "lot"] },
+        "quantity": { "type": "number" },
+        "minThreshold": { "type": "number" },
+        "unitCost": { "type": "number" },
+        "salePrice": { "type": "number" },
+        "currency": { "type": "string", "enum": ["MAD", "DZD", "TND", "EUR", "USD", "SAR", "AED"] },
+        "supplier": { "type": "string", "maxLength": 80 },
+        "note": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "sku",
+        "name",
+        "category",
+        "unit",
+        "quantity",
+        "minThreshold",
+        "unitCost",
+        "salePrice",
+        "currency",
+        "supplier",
+        "note",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MaintenanceContract": {
+      "title": "MaintenanceContract",
+      "description": "Periodic preventive maintenance contract for commercial or residential clients.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "contractNumber": { "type": "string", "minLength": 3, "maxLength": 32, "pattern": "^[A-Z0-9-]+$" },
+        "status": { "type": "string", "enum": ["active", "paused", "expired"] },
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "clientPhone": { "type": "string", "maxLength": 30 },
+        "clientAddress": { "type": "string", "maxLength": 160 },
+        "mapUrl": { "type": "string", "maxLength": 400, "pattern": "^(|https://.+)$" },
+        "siteName": { "type": "string", "maxLength": 100 },
+        "equipmentSummary": { "type": "string", "maxLength": 240 },
+        "frequency": { "type": "string", "enum": ["monthly", "quarterly", "semiannual", "annual"] },
+        "startDate": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "endDate": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "nextVisitDate": { "type": "string", "maxLength": 20, "pattern": "^(|[0-9]{4}-[0-9]{2}-[0-9]{2})$" },
+        "annualPrice": { "type": "number" },
+        "currency": { "type": "string", "enum": ["MAD", "DZD", "TND", "EUR", "USD", "SAR", "AED"] },
+        "visitsDone": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "contractNumber",
+        "status",
+        "clientName",
+        "clientPhone",
+        "clientAddress",
+        "mapUrl",
+        "siteName",
+        "equipmentSummary",
+        "frequency",
+        "startDate",
+        "endDate",
+        "nextVisitDate",
+        "annualPrice",
+        "currency",
+        "visitsDone",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Appointment": {
+      "title": "Appointment",
+      "description": "Scheduled field visit or installation appointment with optional Google Maps location link.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "date": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "time": { "type": "string", "maxLength": 10, "pattern": "^(|[0-9]{2}:[0-9]{2})$" },
+        "status": { "type": "string", "enum": ["scheduled", "confirmed", "done", "cancelled"] },
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "clientPhone": { "type": "string", "maxLength": 30 },
+        "address": { "type": "string", "maxLength": 180 },
+        "mapUrl": { "type": "string", "maxLength": 400, "pattern": "^(|https://.+)$" },
+        "purpose": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "technician": { "type": "string", "maxLength": 60 },
+        "ticketNumber": { "type": "string", "maxLength": 32, "pattern": "^(|[A-Z0-9-]+)$" },
+        "notes": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "date",
+        "time",
+        "status",
+        "clientName",
+        "clientPhone",
+        "address",
+        "mapUrl",
+        "purpose",
+        "technician",
+        "ticketNumber",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PublicTicketSnapshot": {
+      "title": "PublicTicketSnapshot",
+      "description": "Minimal PII-stripped client-facing status tracking snapshot readable only by exact random token.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "ticketId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "ticketNumber": { "type": "string", "minLength": 3, "maxLength": 32, "pattern": "^[A-Z0-9-]+$" },
+        "companyName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "companyPhone": { "type": "string", "maxLength": 30 },
+        "accentColor": {
+          "type": "string",
+          "enum": ["#1D4ED8", "#0F766E", "#111827", "#B45309", "#BE123C"]
+        },
+        "deviceType": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "deviceBrand": { "type": "string", "maxLength": 50 },
+        "status": {
+          "type": "string",
+          "enum": ["received", "diagnosing", "waiting_parts", "in_progress", "ready", "delivered"]
+        },
+        "receivedDate": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "dueDate": { "type": "string", "maxLength": 20, "pattern": "^(|[0-9]{4}-[0-9]{2}-[0-9]{2})$" },
+        "nextMaintenanceDate": { "type": "string", "maxLength": 20, "pattern": "^(|[0-9]{4}-[0-9]{2}-[0-9]{2})$" },
+        "warrantyDays": { "type": "number" },
+        "serviceSummary": { "type": "string", "maxLength": 240 },
+        "publicEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "ticketId",
+        "ticketNumber",
+        "companyName",
+        "companyPhone",
+        "accentColor",
+        "deviceType",
+        "deviceBrand",
+        "status",
+        "receivedDate",
+        "dueDate",
+        "nextMaintenanceDate",
+        "warrantyDays",
+        "serviceSummary",
+        "publicEnabled",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -247,6 +469,26 @@
     "/expenses/{expenseId}": {
       "schema": { "$ref": "#/entities/ExpenseEntry" },
       "description": "Per-user business expenses for monthly and annual accounting."
+    },
+    "/quotes/{quoteId}": {
+      "schema": { "$ref": "#/entities/Quote" },
+      "description": "Per-user commercial quotes (Devis)."
+    },
+    "/inventory/{itemId}": {
+      "schema": { "$ref": "#/entities/InventoryItem" },
+      "description": "Per-user refrigerant gas, spare parts, and tools stock."
+    },
+    "/contracts/{contractId}": {
+      "schema": { "$ref": "#/entities/MaintenanceContract" },
+      "description": "Per-user periodic maintenance contracts."
+    },
+    "/appointments/{appointmentId}": {
+      "schema": { "$ref": "#/entities/Appointment" },
+      "description": "Per-user scheduled field visit appointments."
+    },
+    "/publicTickets/{token}": {
+      "schema": { "$ref": "#/entities/PublicTicketSnapshot" },
+      "description": "Minimal PII-stripped public tracking snapshots keyed by random token."
     }
   }
 }

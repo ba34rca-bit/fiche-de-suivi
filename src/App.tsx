@@ -18,26 +18,37 @@ import {
 import {
   Building2,
   CalendarClock,
+  CalendarDays,
   ClipboardList,
+  FileSignature,
+  FileSpreadsheet,
   Globe,
   LayoutGrid,
   LogOut,
+  MoreHorizontal,
+  Package,
   Plus,
   QrCode,
   Search,
   Users,
   Wallet,
+  X,
 } from 'lucide-react';
+import { AgendaView } from './components/AgendaView';
 import { BatchPrintView } from './components/BatchPrintView';
 import { BusinessProfileView } from './components/BusinessProfileView';
 import { type ClientPrefill, ClientsView } from './components/ClientsView';
+import { ContractsView } from './components/ContractsView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FinancesView } from './components/FinancesView';
+import { InventoryView } from './components/InventoryView';
 import { LandingStudio } from './components/LandingStudio';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { PrintPreviewModal } from './components/PrintPreviewModal';
+import { PublicTrackingView } from './components/PublicTrackingView';
 import { QrScannerView } from './components/QrScannerView';
+import { QuotesView } from './components/QuotesView';
 import { RemindersStatsView } from './components/RemindersStatsView';
 import { TicketDetailModal } from './components/TicketDetailModal';
 import { TicketEditorView } from './components/TicketEditorView';
@@ -60,18 +71,34 @@ import {
   normalizeLegacyTicket,
 } from './lib/presets';
 import {
+  addMonthsToIsoDate,
   extractFicheRefFromQr,
   generateFallbackTicketNumber,
+  generatePublicTrackingToken,
+  sanitizeAppointmentPayload,
   sanitizeBusinessProfilePayload,
+  sanitizeContractPayload,
   sanitizeExpensePayload,
+  sanitizeInventoryItemPayload,
+  sanitizePublicSnapshotPayload,
+  sanitizeQuotePayload,
   sanitizeTicketPayload,
 } from './lib/validation';
 import type {
+  AppointmentData,
+  AppointmentRecord,
+  AppointmentStatus,
   BusinessProfileData,
   BusinessProfileRecord,
   ExpenseEntryData,
   ExpenseEntryRecord,
-  PrintStickerMode,
+  InventoryItemData,
+  InventoryItemRecord,
+  MaintenanceContractData,
+  MaintenanceContractRecord,
+  PublicTicketSnapshotRecord,
+  QuoteData,
+  QuoteRecord,
   ServiceTicketData,
   ServiceTicketRecord,
   TicketStatus,
@@ -90,6 +117,11 @@ function WorkspaceApp() {
   const [businessRecord, setBusinessRecord] = useState<BusinessProfileRecord | null>(null);
   const [tickets, setTickets] = useState<ServiceTicketRecord[]>([]);
   const [expenses, setExpenses] = useState<ExpenseEntryRecord[]>([]);
+  const [quotes, setQuotes] = useState<QuoteRecord[]>([]);
+  const [inventory, setInventory] = useState<InventoryItemRecord[]>([]);
+  const [contracts, setContracts] = useState<MaintenanceContractRecord[]>([]);
+  const [appointments, setAppointments] = useState<AppointmentRecord[]>([]);
+  const [publicSnapshots, setPublicSnapshots] = useState<PublicTicketSnapshotRecord[]>([]);
   const [ticketsLoading, setTicketsLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loadingSamples, setLoadingSamples] = useState(false);
@@ -99,9 +131,10 @@ function WorkspaceApp() {
   const [editorDraft, setEditorDraft] = useState<ServiceTicketData | null>(null);
   const [detailTicket, setDetailTicket] = useState<ServiceTicketRecord | null>(null);
   const [printModalTicket, setPrintModalTicket] = useState<ServiceTicketRecord | null>(null);
-  const [printModalMode, setPrintModalMode] = useState<PrintStickerMode | undefined>(undefined);
   const [quickLookup, setQuickLookup] = useState('');
   const [toast, setToast] = useState<string | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [publicTrackToken, setPublicTrackToken] = useState<string | null>(null);
 
   const pendingDeepLinkRef = useRef<string | null>(null);
   const quickLookupInputRef = useRef<HTMLInputElement | null>(null);
@@ -114,9 +147,13 @@ function WorkspaceApp() {
     setTimeout(() => setToast(null), 2800);
   }, []);
 
-  // Capture ?fiche=REF deep link on initial load
+  // Capture ?fiche=REF and ?track=TOKEN deep links on initial load
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const trackParam = params.get('track');
+    if (trackParam) {
+      setPublicTrackToken(trackParam.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128));
+    }
     const ficheParam = params.get('fiche');
     if (ficheParam) {
       pendingDeepLinkRef.current = extractFicheRefFromQr(ficheParam);
@@ -243,6 +280,80 @@ function WorkspaceApp() {
       },
     );
     return unsubscribe;
+  }, [authReady, uid]);
+
+  // Subscribe to Quotes, Inventory, Contracts, Appointments & Public Tracking links
+  useEffect(() => {
+    if (!authReady || !uid) {
+      setQuotes([]);
+      setInventory([]);
+      setContracts([]);
+      setAppointments([]);
+      setPublicSnapshots([]);
+      return;
+    }
+    const unsubQuotes = onSnapshot(
+      query(collection(db, 'quotes'), where('ownerId', '==', uid), limit(300)),
+      (snap) => {
+        const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<QuoteRecord, 'id'>) }));
+        rows.sort((a, b) => (b.issueDate || '').localeCompare(a.issueDate || ''));
+        setQuotes(rows);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'quotes'),
+    );
+    const unsubInv = onSnapshot(
+      query(collection(db, 'inventory'), where('ownerId', '==', uid), limit(300)),
+      (snap) => {
+        const rows = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<InventoryItemRecord, 'id'>),
+        }));
+        rows.sort((a, b) => a.name.localeCompare(b.name));
+        setInventory(rows);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'inventory'),
+    );
+    const unsubContracts = onSnapshot(
+      query(collection(db, 'contracts'), where('ownerId', '==', uid), limit(200)),
+      (snap) => {
+        const rows = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<MaintenanceContractRecord, 'id'>),
+        }));
+        rows.sort((a, b) => (a.nextVisitDate || '9999').localeCompare(b.nextVisitDate || '9999'));
+        setContracts(rows);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'contracts'),
+    );
+    const unsubAppts = onSnapshot(
+      query(collection(db, 'appointments'), where('ownerId', '==', uid), limit(300)),
+      (snap) => {
+        const rows = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<AppointmentRecord, 'id'>),
+        }));
+        setAppointments(rows);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'appointments'),
+    );
+    const unsubPublic = onSnapshot(
+      query(collection(db, 'publicTickets'), where('ownerId', '==', uid), limit(200)),
+      (snap) => {
+        const rows = snap.docs.map((d) => ({
+          token: d.id,
+          ...(d.data() as Omit<PublicTicketSnapshotRecord, 'token'>),
+        }));
+        setPublicSnapshots(rows);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'publicTickets'),
+    );
+    return () => {
+      unsubQuotes();
+      unsubInv();
+      unsubContracts();
+      unsubAppts();
+      unsubPublic();
+    };
   }, [authReady, uid]);
 
   const handleLookupByRef = useCallback(
@@ -476,13 +587,19 @@ function WorkspaceApp() {
   };
 
   const handleStatusChange = async (ticket: ServiceTicketRecord, nextStatus: TicketStatus) => {
-    if (ticket.status === 'delivered') return;
     const path = `tickets/${ticket.id}`;
     try {
       await updateDoc(doc(db, 'tickets', ticket.id), {
         status: nextStatus,
         updatedAt: serverTimestamp(),
       });
+      const existingSnap = publicSnapshots.find((s) => s.ticketId === ticket.id);
+      if (existingSnap && existingSnap.publicEnabled) {
+        await updateDoc(doc(db, 'publicTickets', existingSnap.token), {
+          status: nextStatus,
+          updatedAt: serverTimestamp(),
+        });
+      }
       showToast(t.savedSuccess);
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, path);
@@ -493,6 +610,10 @@ function WorkspaceApp() {
     const path = `tickets/${ticket.id}`;
     try {
       await deleteDoc(doc(db, 'tickets', ticket.id));
+      const linkedSnap = publicSnapshots.find((s) => s.ticketId === ticket.id);
+      if (linkedSnap) {
+        await deleteDoc(doc(db, 'publicTickets', linkedSnap.token));
+      }
       setSelectedIds((prev) => prev.filter((id) => id !== ticket.id));
       if (detailTicket?.id === ticket.id) setDetailTicket(null);
       showToast(t.savedSuccess);
@@ -526,7 +647,6 @@ function WorkspaceApp() {
   };
 
   const handleCollectBalance = async (ticket: ServiceTicketRecord) => {
-    if (ticket.status === 'delivered') return;
     try {
       await updateDoc(doc(db, 'tickets', ticket.id), {
         depositPaid: ticket.estimatedCost,
@@ -535,6 +655,317 @@ function WorkspaceApp() {
       showToast(uiLang === 'fr' ? 'Solde encaissé' : 'تم تحصيل الباقي بنجاح');
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `tickets/${ticket.id}`);
+    }
+  };
+
+  // --- Quotes (Devis) ---
+  const handleSaveQuote = async (data: QuoteData, existingId?: string) => {
+    if (!uid) return;
+    const clean = sanitizeQuotePayload({ ...data, ownerId: uid });
+    try {
+      if (existingId) {
+        const { ownerId: _o, ...updatable } = clean;
+        await updateDoc(doc(db, 'quotes', existingId), {
+          ...updatable,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await addDoc(collection(db, 'quotes'), {
+          ...clean,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      showToast(t.savedSuccess);
+    } catch (error) {
+      handleFirestoreError(error, existingId ? OperationType.UPDATE : OperationType.CREATE, 'quotes');
+    }
+  };
+
+  const handleDeleteQuote = async (quote: QuoteRecord) => {
+    try {
+      await deleteDoc(doc(db, 'quotes', quote.id));
+      showToast(t.savedSuccess);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `quotes/${quote.id}`);
+    }
+  };
+
+  const handleConvertQuoteToTicket = async (quote: QuoteRecord) => {
+    if (!uid) return;
+    try {
+      const nextNum =
+        effectiveBusiness.numberingMode !== 'manual'
+          ? await allocateNextTicketNumber(
+              uid,
+              effectiveBusiness.numberingMode,
+              effectiveBusiness.ticketPrefix || 'FC',
+              quote.equipmentCategory,
+            )
+          : generateFallbackTicketNumber(effectiveBusiness.ticketPrefix || 'FC');
+      const baseDraft = createEmptyTicketDraft(uid, effectiveBusiness, nextNum);
+      const summary = quote.items.map((i) => `${i.label} (${i.qty}×)`).join(', ');
+      const ticketData = sanitizeTicketPayload({
+        ...baseDraft,
+        ticketNumber: nextNum,
+        clientName: quote.clientName,
+        clientPhone: quote.clientPhone || '0000000000',
+        clientAddress: quote.clientAddress,
+        equipmentCategory: quote.equipmentCategory,
+        deviceType: quote.deviceSummary || 'Équipement Froid & Clim',
+        reportedIssue: summary || quote.deviceSummary || `Devis ${quote.quoteNumber}`,
+        estimatedCost: quote.total,
+        currency: quote.currency,
+        notes: `Converti depuis devis ${quote.quoteNumber}`,
+      });
+      await setDoc(doc(collection(db, 'tickets')), {
+        ...ticketData,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await updateDoc(doc(db, 'quotes', quote.id), {
+        status: 'converted',
+        convertedTicketNumber: ticketData.ticketNumber,
+        updatedAt: serverTimestamp(),
+      });
+      showToast(
+        uiLang === 'fr'
+          ? `Converti en fiche ${ticketData.ticketNumber}`
+          : `تم التحويل لتذكرة ${ticketData.ticketNumber}`,
+      );
+      setView('tickets');
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, 'tickets');
+    }
+  };
+
+  // --- Inventory (Stock) ---
+  const handleSaveInventoryItem = async (data: InventoryItemData, existingId?: string) => {
+    if (!uid) return;
+    const clean = sanitizeInventoryItemPayload({ ...data, ownerId: uid });
+    try {
+      if (existingId) {
+        const { ownerId: _o, ...updatable } = clean;
+        await updateDoc(doc(db, 'inventory', existingId), {
+          ...updatable,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await addDoc(collection(db, 'inventory'), {
+          ...clean,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      showToast(t.savedSuccess);
+    } catch (error) {
+      handleFirestoreError(
+        error,
+        existingId ? OperationType.UPDATE : OperationType.CREATE,
+        'inventory',
+      );
+    }
+  };
+
+  const handleDeleteInventoryItem = async (item: InventoryItemRecord) => {
+    try {
+      await deleteDoc(doc(db, 'inventory', item.id));
+      showToast(t.savedSuccess);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `inventory/${item.id}`);
+    }
+  };
+
+  const handleAdjustInventoryQty = async (item: InventoryItemRecord, delta: number) => {
+    const nextQty = Math.max(0, Number((item.quantity + delta).toFixed(2)));
+    try {
+      await updateDoc(doc(db, 'inventory', item.id), {
+        quantity: nextQty,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `inventory/${item.id}`);
+    }
+  };
+
+  // --- Maintenance Contracts ---
+  const handleSaveContract = async (data: MaintenanceContractData, existingId?: string) => {
+    if (!uid) return;
+    const clean = sanitizeContractPayload({ ...data, ownerId: uid });
+    try {
+      if (existingId) {
+        const { ownerId: _o, ...updatable } = clean;
+        await updateDoc(doc(db, 'contracts', existingId), {
+          ...updatable,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await addDoc(collection(db, 'contracts'), {
+          ...clean,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      showToast(t.savedSuccess);
+    } catch (error) {
+      handleFirestoreError(
+        error,
+        existingId ? OperationType.UPDATE : OperationType.CREATE,
+        'contracts',
+      );
+    }
+  };
+
+  const handleDeleteContract = async (contract: MaintenanceContractRecord) => {
+    try {
+      await deleteDoc(doc(db, 'contracts', contract.id));
+      showToast(t.savedSuccess);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `contracts/${contract.id}`);
+    }
+  };
+
+  const handleLogContractVisit = async (contract: MaintenanceContractRecord) => {
+    const freqMonths =
+      contract.frequency === 'monthly'
+        ? 1
+        : contract.frequency === 'quarterly'
+          ? 3
+          : contract.frequency === 'semiannual'
+            ? 6
+            : 12;
+    const today = new Date().toISOString().slice(0, 10);
+    const nextVisit = addMonthsToIsoDate(contract.nextVisitDate || today, freqMonths);
+    try {
+      await updateDoc(doc(db, 'contracts', contract.id), {
+        visitsDone: contract.visitsDone + 1,
+        nextVisitDate: nextVisit,
+        updatedAt: serverTimestamp(),
+      });
+      showToast(uiLang === 'fr' ? `Visite enregistrée · prochaine : ${nextVisit}` : `تم تسجيل الزيارة · القادمة: ${nextVisit}`);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `contracts/${contract.id}`);
+    }
+  };
+
+  const handleRenewContract = async (contract: MaintenanceContractRecord) => {
+    const newEnd = addMonthsToIsoDate(contract.endDate, 12);
+    try {
+      await updateDoc(doc(db, 'contracts', contract.id), {
+        endDate: newEnd,
+        status: 'active',
+        updatedAt: serverTimestamp(),
+      });
+      showToast(uiLang === 'fr' ? `Renouvelé jusqu’au ${newEnd}` : `تم التجديد حتى ${newEnd}`);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `contracts/${contract.id}`);
+    }
+  };
+
+  // --- Appointments (Agenda GPS) ---
+  const handleSaveAppointment = async (data: AppointmentData, existingId?: string) => {
+    if (!uid) return;
+    const clean = sanitizeAppointmentPayload({ ...data, ownerId: uid });
+    try {
+      if (existingId) {
+        const { ownerId: _o, ...updatable } = clean;
+        await updateDoc(doc(db, 'appointments', existingId), {
+          ...updatable,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await addDoc(collection(db, 'appointments'), {
+          ...clean,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      showToast(t.savedSuccess);
+    } catch (error) {
+      handleFirestoreError(
+        error,
+        existingId ? OperationType.UPDATE : OperationType.CREATE,
+        'appointments',
+      );
+    }
+  };
+
+  const handleDeleteAppointment = async (appt: AppointmentRecord) => {
+    try {
+      await deleteDoc(doc(db, 'appointments', appt.id));
+      showToast(t.savedSuccess);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `appointments/${appt.id}`);
+    }
+  };
+
+  const handleSetAppointmentStatus = async (appt: AppointmentRecord, status: AppointmentStatus) => {
+    try {
+      await updateDoc(doc(db, 'appointments', appt.id), {
+        status,
+        updatedAt: serverTimestamp(),
+      });
+      showToast(t.savedSuccess);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `appointments/${appt.id}`);
+    }
+  };
+
+  // --- Public Tracking Link (Zero-PII Split Collection) ---
+  const handleEnablePublicTracking = async (ticket: ServiceTicketRecord): Promise<string> => {
+    if (!uid) return '';
+    const existingSnap = publicSnapshots.find((s) => s.ticketId === ticket.id);
+    const token = existingSnap?.token || generatePublicTrackingToken();
+    const payload = sanitizePublicSnapshotPayload({
+      ownerId: uid,
+      ticketId: ticket.id,
+      ticketNumber: ticket.ticketNumber,
+      companyName: effectiveBusiness.companyName,
+      companyPhone: effectiveBusiness.phone,
+      accentColor: effectiveBusiness.accentColor,
+      deviceType: ticket.deviceType,
+      deviceBrand: ticket.deviceBrand,
+      status: ticket.status,
+      receivedDate: ticket.receivedDate,
+      dueDate: ticket.dueDate,
+      nextMaintenanceDate: ticket.nextMaintenanceDate,
+      warrantyDays: ticket.warrantyDays,
+      serviceSummary: ticket.servicePerformed || ticket.reportedIssue,
+      publicEnabled: true,
+    });
+    try {
+      if (existingSnap) {
+        const { ownerId: _o, ticketId: _tid, ...updatable } = payload;
+        await updateDoc(doc(db, 'publicTickets', token), {
+          ...updatable,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(doc(db, 'publicTickets', token), {
+          ...payload,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      showToast(
+        uiLang === 'fr' ? 'Lien de suivi public activé & copié' : 'تم تفعيل ونسخ رابط التتبع العام',
+      );
+      return token;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `publicTickets/${token}`);
+      return '';
+    }
+  };
+
+  const handleDisablePublicTracking = async (token: string) => {
+    try {
+      await updateDoc(doc(db, 'publicTickets', token), {
+        publicEnabled: false,
+        updatedAt: serverTimestamp(),
+      });
+      showToast(uiLang === 'fr' ? 'Lien de suivi désactivé' : 'تم تعطيل رابط التتبع');
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `publicTickets/${token}`);
     }
   };
 
@@ -604,10 +1035,27 @@ function WorkspaceApp() {
     [tickets, selectedIds],
   );
 
+  // Public client status tracking route (accessible without login!)
+  if (publicTrackToken) {
+    return (
+      <PublicTrackingView
+        token={publicTrackToken}
+        uiLang={uiLang}
+        onToggleUiLang={setUiLang}
+        onExitToApp={() => {
+          const url = new URL(window.location.href);
+          url.searchParams.delete('track');
+          window.history.replaceState({}, '', url.toString());
+          setPublicTrackToken(null);
+        }}
+      />
+    );
+  }
+
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#F6F7F9] flex items-center justify-center">
-        <div className="w-6 h-6 border-2 border-slate-300 border-t-blue-700 rounded-full animate-spin" />
+      <div className="min-h-screen bg-[#F4F5F7] flex items-center justify-center">
+        <div className="w-6 h-6 border-2 border-slate-300 border-t-slate-900 rounded-full animate-spin" />
       </div>
     );
   }
@@ -627,26 +1075,58 @@ function WorkspaceApp() {
     );
   }
 
-  const navItems: { key: WorkspaceView; label: string; icon: typeof ClipboardList }[] = [
-    { key: 'tickets', label: t.menuTickets, icon: ClipboardList },
-    { key: 'finance', label: uiLang === 'fr' ? 'Finances & Caisse' : 'الحسابات والمالية', icon: Wallet },
-    { key: 'clients', label: uiLang === 'fr' ? 'Clients' : 'الزبائن', icon: Users },
-    { key: 'reminders', label: uiLang === 'fr' ? 'Rappels & Stats' : 'التذكيرات والإحصاء', icon: CalendarClock },
-    { key: 'scanner', label: t.menuScanner, icon: QrCode },
-    { key: 'editor', label: t.menuNewSticker, icon: Plus },
-    { key: 'batch', label: t.menuBatchPrint, icon: LayoutGrid },
-    { key: 'business', label: t.menuBusiness, icon: Building2 },
+  const lowStockCount = inventory.filter((i) => i.quantity <= i.minThreshold).length;
+
+  const navGroups: {
+    title: string;
+    items: { key: WorkspaceView; label: string; icon: typeof ClipboardList; badge?: number }[];
+  }[] = [
+    {
+      title: uiLang === 'fr' ? 'Opérations' : 'العمليات اليومية',
+      items: [
+        { key: 'tickets', label: t.menuTickets, icon: ClipboardList },
+        { key: 'agenda', label: uiLang === 'fr' ? 'Agenda GPS' : 'الأجندة والمواعيد', icon: CalendarDays },
+        { key: 'scanner', label: t.menuScanner, icon: QrCode },
+        { key: 'editor', label: t.menuNewSticker, icon: Plus },
+      ],
+    },
+    {
+      title: uiLang === 'fr' ? 'Commercial & Stock' : 'التجارة والمخزون',
+      items: [
+        { key: 'quotes', label: uiLang === 'fr' ? 'Devis PDF' : 'عروض الأسعار', icon: FileSpreadsheet },
+        { key: 'contracts', label: uiLang === 'fr' ? 'Contrats' : 'عقود الصيانة', icon: FileSignature },
+        {
+          key: 'inventory',
+          label: uiLang === 'fr' ? 'Stock Gaz & Pièces' : 'المخزون والغاز',
+          icon: Package,
+          badge: lowStockCount > 0 ? lowStockCount : undefined,
+        },
+        { key: 'finance', label: uiLang === 'fr' ? 'Finances & Caisse' : 'الحسابات والمالية', icon: Wallet },
+      ],
+    },
+    {
+      title: uiLang === 'fr' ? 'Outils' : 'أدوات وإعدادات',
+      items: [
+        { key: 'clients', label: uiLang === 'fr' ? 'Clients' : 'الزبائن', icon: Users },
+        { key: 'reminders', label: uiLang === 'fr' ? 'Rappels & Stats' : 'التذكيرات والإحصاء', icon: CalendarClock },
+        { key: 'batch', label: t.menuBatchPrint, icon: LayoutGrid },
+        { key: 'business', label: t.menuBusiness, icon: Building2 },
+      ],
+    },
   ];
 
-  const mobileTabs: { key: WorkspaceView; label: string; icon: typeof ClipboardList }[] = [
-    { key: 'tickets', label: t.menuTickets, icon: ClipboardList },
-    { key: 'finance', label: uiLang === 'fr' ? 'Finances' : 'المالية', icon: Wallet },
+  const allNavItems = navGroups.flatMap((g) => g.items);
+
+  const mobileTabs: { key: WorkspaceView | 'more'; label: string; icon: typeof ClipboardList }[] = [
+    { key: 'tickets', label: uiLang === 'fr' ? 'Fiches' : 'الأرشيف', icon: ClipboardList },
+    { key: 'agenda', label: uiLang === 'fr' ? 'Agenda' : 'المواعيد', icon: CalendarDays },
     { key: 'scanner', label: uiLang === 'fr' ? 'Scanner' : 'مسح', icon: QrCode },
-    { key: 'clients', label: uiLang === 'fr' ? 'Clients' : 'الزبائن', icon: Users },
-    { key: 'editor', label: uiLang === 'fr' ? 'Créer' : 'جديد', icon: Plus },
+    { key: 'quotes', label: uiLang === 'fr' ? 'Devis' : 'الأسعار', icon: FileSpreadsheet },
+    { key: 'more', label: uiLang === 'fr' ? 'Plus' : 'المزيد', icon: MoreHorizontal },
   ];
 
   const handleNavClick = (key: WorkspaceView) => {
+    setMobileMenuOpen(false);
     if (key === 'editor') {
       openNewTicketEditor();
     } else {
@@ -664,26 +1144,44 @@ function WorkspaceApp() {
           </span>
         </div>
 
-        <nav className="flex-1 p-3.5 space-y-1">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = view === item.key;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => handleNavClick(item.key)}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm rounded-xl transition-colors whitespace-nowrap ${
-                  active
-                    ? 'bg-slate-900 text-white font-semibold shadow-xs'
-                    : 'text-slate-600 hover:text-slate-950 hover:bg-slate-100/80 font-medium'
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
+        <nav className="flex-1 overflow-y-auto p-3.5 space-y-5">
+          {navGroups.map((group) => (
+            <div key={group.title} className="space-y-0.5">
+              <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                {group.title}
+              </div>
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const active = view === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => handleNavClick(item.key)}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-sm rounded-xl transition-colors whitespace-nowrap ${
+                      active
+                        ? 'bg-slate-900 text-white font-semibold shadow-xs'
+                        : 'text-slate-600 hover:text-slate-950 hover:bg-slate-100/80 font-medium'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {item.badge !== undefined && (
+                      <span
+                        className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md ${
+                          active ? 'bg-amber-400 text-slate-950' : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
         <div className="p-3 border-t border-slate-200 space-y-2">
@@ -848,10 +1346,7 @@ function WorkspaceApp() {
               onNewTicket={() => openNewTicketEditor()}
               onViewTicket={(ticket) => setDetailTicket(ticket)}
               onEditTicket={openEditTicketEditor}
-              onPrintTicket={(ticket, mode) => {
-                setPrintModalMode(mode);
-                setPrintModalTicket(ticket);
-              }}
+              onPrintTicket={(ticket) => setPrintModalTicket(ticket)}
               onOpenBatchPrint={() => setView('batch')}
               onOpenBusinessProfile={() => setView('business')}
               onStatusChange={handleStatusChange}
@@ -859,6 +1354,73 @@ function WorkspaceApp() {
               onCreateWarrantyTicket={openWarrantyTicket}
               onLoadSamples={handleLoadSamples}
               loadingSamples={loadingSamples}
+            />
+          )}
+
+          {view === 'agenda' && uid && (
+            <AgendaView
+              appointments={appointments}
+              business={effectiveBusiness}
+              ownerId={uid}
+              uiLang={uiLang}
+              onSaveAppointment={handleSaveAppointment}
+              onDeleteAppointment={handleDeleteAppointment}
+              onSetStatus={handleSetAppointmentStatus}
+              onCreateTicketFromAppointment={(appt) =>
+                openNewTicketEditor({
+                  clientName: appt.clientName,
+                  clientPhone: appt.clientPhone,
+                  clientAddress: appt.address,
+                  clientEmail: '',
+                })
+              }
+            />
+          )}
+
+          {view === 'quotes' && uid && (
+            <QuotesView
+              quotes={quotes}
+              business={effectiveBusiness}
+              ownerId={uid}
+              currency={effectiveBusiness.defaultCurrency}
+              uiLang={uiLang}
+              onSaveQuote={handleSaveQuote}
+              onDeleteQuote={handleDeleteQuote}
+              onConvertQuoteToTicket={handleConvertQuoteToTicket}
+            />
+          )}
+
+          {view === 'contracts' && uid && (
+            <ContractsView
+              contracts={contracts}
+              business={effectiveBusiness}
+              ownerId={uid}
+              currency={effectiveBusiness.defaultCurrency}
+              uiLang={uiLang}
+              onSaveContract={handleSaveContract}
+              onDeleteContract={handleDeleteContract}
+              onLogVisit={handleLogContractVisit}
+              onRenewContract={handleRenewContract}
+              onCreateTicketFromContract={(c) =>
+                openNewTicketEditor({
+                  clientName: c.clientName,
+                  clientPhone: c.clientPhone,
+                  clientAddress: c.clientAddress,
+                  clientEmail: '',
+                })
+              }
+            />
+          )}
+
+          {view === 'inventory' && uid && (
+            <InventoryView
+              items={inventory}
+              ownerId={uid}
+              currency={effectiveBusiness.defaultCurrency}
+              uiLang={uiLang}
+              onSaveItem={handleSaveInventoryItem}
+              onDeleteItem={handleDeleteInventoryItem}
+              onAdjustQuantity={handleAdjustInventoryQty}
             />
           )}
 
@@ -883,10 +1445,7 @@ function WorkspaceApp() {
               uiLang={uiLang}
               defaultCurrency={effectiveBusiness.defaultCurrency}
               onViewTicket={(ticket) => setDetailTicket(ticket)}
-              onPrintTicket={(ticket) => {
-                setPrintModalMode(undefined);
-                setPrintModalTicket(ticket);
-              }}
+              onPrintTicket={(ticket) => setPrintModalTicket(ticket)}
               onAddDeviceForClient={(prefill) => openNewTicketEditor(prefill)}
             />
           )}
@@ -943,16 +1502,22 @@ function WorkspaceApp() {
         </main>
       </div>
 
-      {/* Mobile Thumb-Zone Bottom Tab Bar (Compact <= 15% cap, 44px+ hitboxes) */}
+      {/* Mobile Thumb-Zone Bottom Tab Bar */}
       <nav className="no-print md:hidden fixed bottom-0 left-0 right-0 z-30 h-16 bg-white/95 backdrop-blur border-t border-slate-200 grid grid-cols-5 items-center">
         {mobileTabs.map((item) => {
           const Icon = item.icon;
-          const active = view === item.key;
+          const active = item.key === 'more' ? mobileMenuOpen : view === item.key;
           return (
             <button
               key={item.key}
               type="button"
-              onClick={() => handleNavClick(item.key)}
+              onClick={() => {
+                if (item.key === 'more') {
+                  setMobileMenuOpen((v) => !v);
+                } else {
+                  handleNavClick(item.key);
+                }
+              }}
               className={`h-full min-h-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors ${
                 active ? 'text-slate-950 font-semibold' : 'text-slate-400'
               }`}
@@ -964,20 +1529,71 @@ function WorkspaceApp() {
         })}
       </nav>
 
+      {/* Mobile More Drawer */}
+      {mobileMenuOpen && (
+        <div
+          className="no-print md:hidden fixed inset-0 z-40 bg-slate-900/50 flex items-end"
+          onClick={() => setMobileMenuOpen(false)}
+        >
+          <div
+            className="w-full bg-white rounded-t-2xl p-5 space-y-4 max-h-[82vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <span className="font-bold text-sm text-slate-950">
+                {uiLang === 'fr' ? 'Tous les modules' : 'جميع الأقسام'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                className="p-1.5 text-slate-500 rounded-lg hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {allNavItems.map((item) => {
+                const Icon = item.icon;
+                const active = view === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => handleNavClick(item.key)}
+                    className={`flex items-center gap-2.5 p-3 rounded-xl text-xs font-semibold border transition-colors ${
+                      active
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-slate-50 text-slate-800 border-slate-200'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
       {detailTicket && uid && (
         <TicketDetailModal
           ticket={detailTicket}
           business={effectiveBusiness}
           ownerId={uid}
           uiLang={uiLang}
+          inventory={inventory}
+          publicSnapshot={publicSnapshots.find((s) => s.ticketId === detailTicket.id) ?? null}
+          onConsumeStock={(item, qty) => handleAdjustInventoryQty(item, -qty)}
+          onEnablePublicTracking={handleEnablePublicTracking}
+          onDisablePublicTracking={handleDisablePublicTracking}
           onClose={() => setDetailTicket(null)}
           onStatusChange={async (ticket, nextStatus) => {
             await handleStatusChange(ticket, nextStatus);
             setDetailTicket((prev) => (prev && prev.id === ticket.id ? { ...prev, status: nextStatus } : prev));
           }}
-          onPrint={(ticket, mode) => {
+          onPrint={(ticket) => {
             setDetailTicket(null);
-            setPrintModalMode(mode);
             setPrintModalTicket(ticket);
           }}
           onEdit={openEditTicketEditor}
@@ -990,11 +1606,7 @@ function WorkspaceApp() {
           ticket={printModalTicket}
           business={effectiveBusiness}
           uiLang={uiLang}
-          initialMode={printModalMode}
-          onClose={() => {
-            setPrintModalTicket(null);
-            setPrintModalMode(undefined);
-          }}
+          onClose={() => setPrintModalTicket(null)}
           onEdit={(ticket) => openEditTicketEditor(ticket)}
         />
       )}
