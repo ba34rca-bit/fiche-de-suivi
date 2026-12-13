@@ -66,6 +66,7 @@ export function PrintPreviewModal({
   const [refShowSerial, setRefShowSerial] = useState<boolean>(savedPrefs.refShowSerial);
   const [refShowNextMaint, setRefShowNextMaint] = useState<boolean>(savedPrefs.refShowNextMaint);
   const [refShowPhone, setRefShowPhone] = useState<boolean>(savedPrefs.refShowPhone);
+  const [refShowClient, setRefShowClient] = useState<boolean>(savedPrefs.refShowClient);
   const [exporting, setExporting] = useState(false);
 
   const persistPrefs = () => {
@@ -81,6 +82,7 @@ export function PrintPreviewModal({
       refShowSerial,
       refShowNextMaint,
       refShowPhone,
+      refShowClient,
     });
   };
 
@@ -100,6 +102,11 @@ export function PrintPreviewModal({
         sizeKey: variant === 'reference' ? refSize : size,
         theme,
         unitTag,
+        showSpecs: refShowSpecs,
+        showSerial: refShowSerial,
+        showNextMaint: refShowNextMaint,
+        showPhone: refShowPhone,
+        showClient: refShowClient,
         qrContainer: variant === 'reference' ? refQrRef.current : primaryQrRef.current,
       });
     } finally {
@@ -165,7 +172,7 @@ export function PrintPreviewModal({
             <button
               type="button"
               onClick={handlePrint}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 whitespace-nowrap"
             >
               <Printer className="w-3.5 h-3.5" />
               {t.printNow}
@@ -356,6 +363,14 @@ export function PrintPreviewModal({
               <label className="inline-flex items-center gap-1.5 cursor-pointer">
                 <input
                   type="checkbox"
+                  checked={refShowClient}
+                  onChange={(e) => setRefShowClient(e.target.checked)}
+                />
+                <span>{isFr ? 'Nom client' : 'اسم الزبون'}</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
                   checked={refShowNextMaint}
                   onChange={(e) => setRefShowNextMaint(e.target.checked)}
                 />
@@ -398,7 +413,7 @@ export function PrintPreviewModal({
                     ref={copyIdx === 0 ? refQrRef : undefined}
                     className="space-y-1.5 flex flex-col items-center"
                   >
-                    <span className="no-print text-[10px] font-semibold uppercase tracking-wider text-blue-700">
+                    <span className="no-print text-[11px] font-medium text-slate-700">
                       {isFr ? 'Étiquette de référence (secondaire)' : 'الملصق الثانوي (مرجع الجهاز)'}
                       {copies > 1 ? ` #${copyIdx + 1}` : ''}
                     </span>
@@ -414,6 +429,7 @@ export function PrintPreviewModal({
                       showSerial={refShowSerial}
                       showNextMaint={refShowNextMaint}
                       showPhone={refShowPhone}
+                      showClient={refShowClient}
                     />
                   </div>
                 )}

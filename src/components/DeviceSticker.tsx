@@ -78,33 +78,33 @@ export function DeviceSticker({
 
   const outerBorderClass = showCutLine
     ? isThermal
-      ? 'border-2 border-dashed border-black'
-      : 'border-2 border-dashed border-slate-400'
-    : isThermal
-      ? 'border border-black'
-      : 'border border-slate-300';
+      ? 'border border-dashed border-black p-[5px] rounded-[4px]'
+      : 'border border-dashed border-slate-400/80 p-[5px] rounded-[11px] bg-white/80 print:border-slate-500 print:rounded-none'
+    : '';
 
   const headerStyle =
     isIndustrial
-      ? { backgroundColor: '#111827', color: '#FFFFFF' }
+      ? { backgroundColor: '#0F172A', color: '#FFFFFF' }
       : isThermal
-        ? { backgroundColor: '#FFFFFF', color: '#000000', borderBottom: '2px solid #000000' }
-        : { backgroundColor: '#FFFFFF', color: '#111827', borderBottom: `2px solid ${accent}` };
+        ? { backgroundColor: '#000000', color: '#FFFFFF' }
+        : { backgroundColor: '#FFFFFF', color: '#0F172A', borderBottom: `2px solid ${accent}` };
 
   const sectionBorder = isThermal ? 'border-black' : 'border-slate-200';
-  const mutedText = isThermal ? 'text-neutral-800' : 'text-slate-500';
+  const mutedText = isThermal ? 'text-black' : 'text-slate-500';
   const strongText = isThermal ? 'text-black' : 'text-slate-900';
-  const subtleBg = isThermal ? 'bg-white' : 'bg-slate-50';
+  const subtleBg = isThermal ? 'bg-white' : 'bg-slate-50/70';
 
   return (
     <div
       dir={isRtl ? 'rtl' : 'ltr'}
-      className={`sticker-card-print bg-white ${containerWidthClass} ${outerBorderClass} ${
-        showCutLine ? 'p-1.5 rounded-sm' : 'rounded-sm'
-      } ${isThermal ? 'text-black' : 'text-slate-900'} select-text`}
+      className={`sticker-card-print inline-block ${containerWidthClass} ${outerBorderClass} ${
+        isThermal ? 'text-black' : 'text-slate-900'
+      } select-text`}
     >
       <div
-        className={`border ${isThermal ? 'border-black' : 'border-slate-300'} overflow-hidden flex flex-col`}
+        className={`bg-white border ${
+          isThermal ? 'border-[1.5px] border-black rounded-[3px]' : 'border-slate-900/20 rounded-[8px] shadow-[0_6px_20px_-10px_rgba(15,23,42,0.18)] print:shadow-none print:rounded-[3px]'
+        } overflow-hidden flex flex-col`}
       >
         {/* Header Band — Company Identity & Ticket Reference */}
         <div
@@ -118,7 +118,7 @@ export function DeviceSticker({
               companyName={companyName}
               accentColor={accent}
               monochrome={isThermal}
-              inverted={isIndustrial}
+              inverted={isIndustrial || isThermal}
               size={isSmallLabel ? 'xs' : isMini ? 'sm' : 'md'}
             />
             <div className="min-w-0 flex-1">
@@ -130,7 +130,7 @@ export function DeviceSticker({
               {!isMini && business.activitySubtitle && (
                 <div
                   className={`text-[11px] leading-snug truncate mt-0.5 ${
-                    isIndustrial ? 'text-slate-300' : mutedText
+                    isIndustrial || isThermal ? 'text-slate-200' : mutedText
                   }`}
                 >
                   {business.activitySubtitle}
@@ -138,7 +138,7 @@ export function DeviceSticker({
               )}
               <div
                 className={`${isSmallLabel ? 'text-[9px] font-semibold' : 'text-[10px]'} leading-snug mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums font-mono ${
-                  isIndustrial ? 'text-slate-100' : isThermal ? 'text-black' : mutedText
+                  isIndustrial || isThermal ? 'text-slate-200' : mutedText
                 }`}
               >
                 {business.phone && <span dir="ltr">{business.phone}</span>}
@@ -152,7 +152,7 @@ export function DeviceSticker({
               {!isMini && business.address && (
                 <div
                   className={`text-[10px] leading-snug truncate mt-0.5 ${
-                    isIndustrial ? 'text-slate-300' : mutedText
+                    isIndustrial || isThermal ? 'text-slate-200' : mutedText
                   }`}
                 >
                   {business.address}
@@ -165,7 +165,7 @@ export function DeviceSticker({
             {!isSmallLabel && (
               <div
                 className={`text-[9px] font-semibold tracking-wide ${
-                  isIndustrial ? 'text-slate-300' : mutedText
+                  isIndustrial || isThermal ? 'text-slate-200' : mutedText
                 }`}
               >
                 {labels.title}
@@ -185,7 +185,7 @@ export function DeviceSticker({
                   isIndustrial
                     ? 'text-amber-300'
                     : isThermal
-                      ? 'text-black underline'
+                      ? 'text-white underline'
                       : 'text-red-700'
                 }`}
               >

@@ -11,6 +11,7 @@ export interface ThermalPrinterPrefs {
   refShowSerial: boolean;
   refShowNextMaint: boolean;
   refShowPhone: boolean;
+  refShowClient: boolean;
   technicians: string[];
 }
 
@@ -27,6 +28,7 @@ export const DEFAULT_PRINTER_PREFS: ThermalPrinterPrefs = {
   refShowSerial: true,
   refShowNextMaint: true,
   refShowPhone: true,
+  refShowClient: true,
   technicians: [],
 };
 
@@ -63,6 +65,7 @@ export function loadPrinterPrefs(): ThermalPrinterPrefs {
       refShowSerial: typeof parsed.refShowSerial === 'boolean' ? parsed.refShowSerial : true,
       refShowNextMaint: typeof parsed.refShowNextMaint === 'boolean' ? parsed.refShowNextMaint : true,
       refShowPhone: typeof parsed.refShowPhone === 'boolean' ? parsed.refShowPhone : true,
+      refShowClient: typeof parsed.refShowClient === 'boolean' ? parsed.refShowClient : true,
       technicians: Array.isArray(parsed.technicians)
         ? parsed.technicians
             .map((item) => String(item).trim().slice(0, 50))
