@@ -10,6 +10,7 @@ import { ALLOWED_STICKER_LANGS, ALLOWED_STICKER_SIZES, ALLOWED_STICKER_THEMES } 
 import type { StickerLang, StickerSize, StickerTheme, UiLang } from '../types';
 import { DeviceSticker } from './DeviceSticker';
 import { PWAInstallButton } from './PWAInstallButton';
+import { SecondaryRefSticker } from './SecondaryRefSticker';
 
 interface LandingStudioProps {
   uiLang: UiLang;
@@ -135,14 +136,35 @@ export function LandingStudio({
             </div>
           </div>
 
-          <div className="lg:col-span-6 sticker-mat border border-slate-200 rounded-xl p-6 flex flex-col items-center justify-center">
-            <DeviceSticker
-              ticket={demoTicket}
-              business={demoBusiness}
-              sizeOverride={previewSize}
-              themeOverride={previewTheme}
-              langOverride={previewLang}
-            />
+          <div className="lg:col-span-6 sticker-mat border border-slate-200 rounded-xl p-6 flex flex-col items-center justify-center gap-5">
+            <div className="flex flex-col items-center gap-1.5 w-full">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                {uiLang === 'fr' ? '1. Étiquette principale (70×40 mm)' : '1. الملصق الرئيسي (70×40 mm)'}
+              </span>
+              <DeviceSticker
+                ticket={demoTicket}
+                business={demoBusiness}
+                sizeOverride={previewSize}
+                themeOverride={previewTheme}
+                langOverride={previewLang}
+              />
+            </div>
+
+            <div className="flex flex-col items-center gap-1.5 w-full">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-blue-700">
+                {uiLang === 'fr'
+                  ? '2. Étiquette de référence secondaire (50×30 mm · U.I. / U.E.)'
+                  : '2. الملصق الثانوي المرجعي (50×30 mm · على الجهاز)'}
+              </span>
+              <SecondaryRefSticker
+                ticket={demoTicket}
+                business={demoBusiness}
+                refSize="50x30"
+                themeOverride={previewTheme}
+                langOverride={previewLang}
+                unitTag="UI"
+              />
+            </div>
           </div>
         </section>
 

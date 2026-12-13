@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from 'react';
+import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from 'react';
 import {
   addDoc,
   collection,
@@ -12,6 +12,7 @@ import {
 } from 'firebase/firestore';
 import {
   Calculator,
+  Camera,
   Check,
   Copy,
   FileText,
@@ -26,11 +27,20 @@ import {
   X,
 } from 'lucide-react';
 import { OperationType, db, handleFirestoreError } from '../lib/firebase';
-import { UI_COPY, getStatusLabel } from '../lib/i18n';
+import { STATUS_META, UI_COPY, getStatusLabel } from '../lib/i18n';
+import {
+  type DevicePhotoTag,
+  type StoredDevicePhoto,
+  compressImageToDataUrl,
+  deleteTicketPhoto,
+  listTicketPhotos,
+  saveTicketPhoto,
+} from '../lib/photoStore';
 import { INTERVENTION_TYPE_LABELS, REFRIGERANT_OPTIONS } from '../lib/presets';
 import { loadPrinterPrefs } from '../lib/printerPrefs';
 import {
   ALLOWED_INTERVENTION_TYPES,
+  ALLOWED_STATUSES,
   buildFicheDeepLink,
   buildWhatsAppUrl,
   formatMoney,
@@ -42,6 +52,7 @@ import type {
   InterventionType,
   PrintStickerMode,
   ServiceTicketRecord,
+  TicketStatus,
   UiLang,
 } from '../types';
 import { InterventionReportModal } from './InterventionReportModal';
@@ -52,6 +63,7 @@ interface TicketDetailModalProps {
   ownerId: string;
   uiLang: UiLang;
   onClose: () => void;
+  onStatusChange?: (ticket: ServiceTicketRecord, status: TicketStatus) => Promise<void>;
   onPrint: (ticket: ServiceTicketRecord, mode?: PrintStickerMode) => void;
   onEdit: (ticket: ServiceTicketRecord) => void;
   onCreateWarrantyTicket: (ticket: ServiceTicketRecord) => void;
@@ -63,6 +75,7 @@ export function TicketDetailModal({
   ownerId,
   uiLang,
   onClose,
+  onStatusChange,
   onPrint,
   onEdit,
   onCreateWarrantyTicket,
@@ -80,6 +93,14 @@ export function TicketDetailModal({
   const [savingEntry, setSavingEntry] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [showReport, setShowReport] = useState(false);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
+
+  // Device photos (local IndexedDB compressed store)
+  const [photos, setPhotos] = useState<StoredDevicePhoto[]>([]);
+  const [photoTag, setPhotoTag] = useState<DevicePhotoTag>('plaque');
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [lightboxPhoto, setLightboxPhoto] = useState<StoredDevicePhoto | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
 
   // Gas & Parts quick calculator
   const [showCalc, setShowCalc] = useState(false);
@@ -90,6 +111,49 @@ export function TicketDetailModal({
   const [calcPartPrice, setCalcPartPrice] = useState(0);
 
   const subPath = `tickets/${ticket.id}/interventions`;
+
+  useEffect(() => {
+    listTicketPhotos(ticket.id)
+      .then(setPhotos)
+      .catch(() => setPhotos([]));
+  }, [ticket.id]);
+
+  const handlePhotoSelect = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingPhoto(true);
+    try {
+      const dataUrl = await compressImageToDataUrl(file);
+      const photo: StoredDevicePhoto = {
+        id: `${ticket.id}-${Date.now()}`,
+        ticketId: ticket.id,
+        tag: photoTag,
+        dataUrl,
+        createdAt: new Date().toISOString(),
+      };
+      await saveTicketPhoto(photo);
+      setPhotos((prev) => [photo, ...prev]);
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const handleRemovePhoto = async (photoId: string) => {
+    await deleteTicketPhoto(photoId);
+    setPhotos((prev) => prev.filter((p) => p.id !== photoId));
+    if (lightboxPhoto?.id === photoId) setLightboxPhoto(null);
+  };
+
+  const handleStepStatus = async (next: TicketStatus) => {
+    if (!onStatusChange || ticket.status === 'delivered' || next === ticket.status) return;
+    setUpdatingStatus(true);
+    try {
+      await onStatusChange(ticket, next);
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
 
   useEffect(() => {
     setLoadingHistory(true);
@@ -256,6 +320,41 @@ export function TicketDetailModal({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
+          {/* 1-Tap Status Workflow Stepper */}
+          {onStatusChange && (
+            <div className="space-y-1.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                {isFr ? 'Avancement (1 clic)' : 'تحديث الحالة (بنقرة واحدة)'}
+              </div>
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-1">
+                {ALLOWED_STATUSES.map((st, idx) => {
+                  const currentIdx = ALLOWED_STATUSES.indexOf(ticket.status);
+                  const active = ticket.status === st;
+                  const passed = idx < currentIdx;
+                  const locked = ticket.status === 'delivered';
+                  return (
+                    <button
+                      key={st}
+                      type="button"
+                      disabled={updatingStatus || locked}
+                      onClick={() => handleStepStatus(st)}
+                      className={`px-2 py-1.5 text-[10px] rounded-md border transition-colors whitespace-nowrap truncate ${
+                        active
+                          ? 'bg-blue-700 text-white border-blue-700 font-bold'
+                          : passed
+                            ? 'bg-blue-50 text-blue-800 border-blue-200 font-medium'
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                      } disabled:opacity-70`}
+                      title={STATUS_META[st].fr}
+                    >
+                      {getStatusLabel(st, uiLang)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Quick Actions (Thumb-friendly) */}
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
             <a
@@ -357,6 +456,94 @@ export function TicketDetailModal({
               <div>
                 <span className="text-xs font-semibold text-slate-500">{t.servicePerformed}</span>
                 <p className="text-slate-800 mt-0.5">{ticket.servicePerformed}</p>
+              </div>
+            )}
+          </div>
+
+          {/* Device Photos (Plaque / Avant / Après) stored locally on this device */}
+          <div className="pt-4 border-t border-slate-200 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  {isFr ? 'Photos de l’appareil' : 'صور الجهاز واللوحة التقنية'}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {isFr
+                    ? 'Stockées localement sur cet appareil (hors ligne).'
+                    : 'تُحفظ محلياً على هذا الجهاز (تعمل بدون إنترنت).'}
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <select
+                  value={photoTag}
+                  onChange={(e) => setPhotoTag(e.target.value as DevicePhotoTag)}
+                  className="px-2 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                >
+                  <option value="plaque">{isFr ? 'Plaque sig.' : 'اللوحة التقنية'}</option>
+                  <option value="avant">{isFr ? 'Avant' : 'قبل الإصلاح'}</option>
+                  <option value="apres">{isFr ? 'Après' : 'بعد الإصلاح'}</option>
+                </select>
+                <button
+                  type="button"
+                  disabled={uploadingPhoto}
+                  onClick={() => photoInputRef.current?.click()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-800 bg-slate-100 border border-slate-200 rounded-lg hover:bg-slate-200 disabled:opacity-60 whitespace-nowrap"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  {uploadingPhoto ? '...' : isFr ? 'Photo' : 'تصوير / إرفاق'}
+                </button>
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={handlePhotoSelect}
+                  className="hidden"
+                />
+              </div>
+            </div>
+
+            {photos.length > 0 && (
+              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                {photos.map((photo) => (
+                  <div
+                    key={photo.id}
+                    className="relative group border border-slate-200 rounded-lg overflow-hidden bg-slate-100 aspect-square"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setLightboxPhoto(photo)}
+                      className="w-full h-full block"
+                    >
+                      <img
+                        src={photo.dataUrl}
+                        alt={photo.tag}
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                    <span className="absolute bottom-1 start-1 px-1.5 py-0.5 text-[9px] font-bold uppercase bg-slate-900/75 text-white rounded">
+                      {photo.tag === 'plaque'
+                        ? isFr
+                          ? 'Plaque'
+                          : 'لوحة'
+                        : photo.tag === 'avant'
+                          ? isFr
+                            ? 'Avant'
+                            : 'قبل'
+                          : isFr
+                            ? 'Après'
+                            : 'بعد'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemovePhoto(photo.id)}
+                      aria-label="Delete photo"
+                      className="absolute top-1 end-1 p-1 bg-slate-900/70 text-white rounded hover:bg-red-700"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
               </div>
             )}
           </div>
@@ -585,6 +772,26 @@ export function TicketDetailModal({
           </button>
         </div>
       </div>
+
+      {lightboxPhoto && (
+        <div
+          onClick={() => setLightboxPhoto(null)}
+          className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4"
+        >
+          <img
+            src={lightboxPhoto.dataUrl}
+            alt={lightboxPhoto.tag}
+            className="max-w-full max-h-[90vh] rounded-lg border border-white/20"
+          />
+          <button
+            type="button"
+            onClick={() => setLightboxPhoto(null)}
+            className="absolute top-4 end-4 p-2 bg-white/90 text-slate-900 rounded-full"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

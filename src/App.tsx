@@ -97,6 +97,7 @@ function WorkspaceApp() {
   const [toast, setToast] = useState<string | null>(null);
 
   const pendingDeepLinkRef = useRef<string | null>(null);
+  const quickLookupInputRef = useRef<HTMLInputElement | null>(null);
 
   const t = UI_COPY[uiLang];
   const isRtl = uiLang === 'ar';
@@ -119,6 +120,18 @@ function WorkspaceApp() {
     document.documentElement.lang = uiLang;
     document.documentElement.dir = uiLang === 'ar' ? 'rtl' : 'ltr';
   }, [uiLang]);
+
+  // Ctrl+K / Cmd+K quick N° Fiche lookup shortcut on PC
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        quickLookupInputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   useEffect(() => {
     testConnection();
@@ -644,11 +657,12 @@ function WorkspaceApp() {
               <div className="relative flex-1">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute top-1/2 -translate-y-1/2 start-2.5 pointer-events-none" />
                 <input
+                  ref={quickLookupInputRef}
                   type="text"
                   dir="ltr"
                   value={quickLookup}
                   onChange={(e) => setQuickLookup(e.target.value)}
-                  placeholder={t.quickLookupPlaceholder}
+                  placeholder={`${t.quickLookupPlaceholder} (Ctrl+K)`}
                   className="w-full ps-8 pe-2.5 py-1.5 text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-blue-600"
                 />
               </div>
@@ -707,7 +721,35 @@ function WorkspaceApp() {
           </div>
         </header>
 
-        <main className="flex-1 p-4 pb-24 md:pb-6 sm:p-6 max-w-[1400px] w-full mx-auto print-surface">
+        {/* Mobile Direct N° Fiche Quick Lookup Bar */}
+        <form
+          onSubmit={handleQuickLookupSubmit}
+          className="no-print sm:hidden px-3 py-2 bg-white border-b border-slate-200 flex items-center gap-1.5"
+        >
+          <div className="relative flex-1">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute top-1/2 -translate-y-1/2 start-2.5 pointer-events-none" />
+            <input
+              type="text"
+              dir="ltr"
+              value={quickLookup}
+              onChange={(e) => setQuickLookup(e.target.value)}
+              placeholder={uiLang === 'fr' ? 'N° Fiche (ex: CLIM-2026-0001)' : 'رقم Fiche للفتح السريع...'}
+              className="w-full ps-8 pe-2.5 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-blue-600"
+            />
+          </div>
+          <button
+            type="submit"
+            className="px-3 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg whitespace-nowrap"
+          >
+            {t.quickLookupBtn}
+          </button>
+        </form>
+
+        <main
+          className={`flex-1 p-4 pb-24 md:pb-6 sm:p-6 max-w-[1400px] w-full mx-auto ${
+            printModalTicket || detailTicket ? 'no-print' : 'print-surface'
+          }`}
+        >
           {view === 'tickets' && (
             <TicketListView
               tickets={tickets}
@@ -726,8 +768,8 @@ function WorkspaceApp() {
               onNewTicket={() => openNewTicketEditor()}
               onViewTicket={(ticket) => setDetailTicket(ticket)}
               onEditTicket={openEditTicketEditor}
-              onPrintTicket={(ticket) => {
-                setPrintModalMode(undefined);
+              onPrintTicket={(ticket, mode) => {
+                setPrintModalMode(mode);
                 setPrintModalTicket(ticket);
               }}
               onOpenBatchPrint={() => setView('batch')}
@@ -834,6 +876,10 @@ function WorkspaceApp() {
           ownerId={uid}
           uiLang={uiLang}
           onClose={() => setDetailTicket(null)}
+          onStatusChange={async (ticket, nextStatus) => {
+            await handleStatusChange(ticket, nextStatus);
+            setDetailTicket((prev) => (prev && prev.id === ticket.id ? { ...prev, status: nextStatus } : prev));
+          }}
           onPrint={(ticket, mode) => {
             setDetailTicket(null);
             setPrintModalMode(mode);

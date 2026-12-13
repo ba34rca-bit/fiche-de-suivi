@@ -18,6 +18,10 @@ interface SecondaryRefStickerProps {
   langOverride?: StickerLang;
   unitTag?: ReferenceUnitTag;
   showCutLine?: boolean;
+  showSpecs?: boolean;
+  showSerial?: boolean;
+  showNextMaint?: boolean;
+  showPhone?: boolean;
   compactForBatch?: boolean;
 }
 
@@ -36,6 +40,10 @@ export function SecondaryRefSticker({
   langOverride,
   unitTag = 'UI',
   showCutLine = true,
+  showSpecs = true,
+  showSerial = true,
+  showNextMaint = true,
+  showPhone = true,
   compactForBatch = false,
 }: SecondaryRefStickerProps) {
   const theme = themeOverride ?? ticket.stickerTheme;
@@ -134,7 +142,7 @@ export function SecondaryRefSticker({
               {ticket.ticketNumber || 'FC-0000'}
             </div>
 
-            {specsLine && (
+            {showSpecs && specsLine && (
               <div
                 dir="ltr"
                 className={`pt-0.5 border-t ${sectionBorder} font-mono font-semibold tabular-nums truncate ${
@@ -145,7 +153,7 @@ export function SecondaryRefSticker({
               </div>
             )}
 
-            {!isTiny && ticket.serialNumber && (
+            {showSerial && !isTiny && ticket.serialNumber && (
               <div
                 dir="ltr"
                 className={`font-mono truncate text-[7.5px] ${mutedText} ${isRtl ? 'text-right' : 'text-left'}`}
@@ -154,7 +162,7 @@ export function SecondaryRefSticker({
               </div>
             )}
 
-            {business.phone && (
+            {showPhone && business.phone && (
               <div
                 dir="ltr"
                 className={`font-mono font-bold tabular-nums leading-tight ${
@@ -165,7 +173,7 @@ export function SecondaryRefSticker({
               </div>
             )}
 
-            {!isTiny && ticket.nextMaintenanceDate && (
+            {showNextMaint && !isTiny && ticket.nextMaintenanceDate && (
               <div
                 dir="ltr"
                 className={`font-mono tabular-nums text-[7.5px] ${mutedText} ${isRtl ? 'text-right' : 'text-left'}`}

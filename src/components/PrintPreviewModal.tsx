@@ -1,8 +1,9 @@
-import { useState } from 'react';
-import { Printer, SquarePen, X } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Download, Printer, SquarePen, X } from 'lucide-react';
 import { UI_COPY } from '../lib/i18n';
 import { STICKER_SIZE_META } from '../lib/presets';
 import { loadPrinterPrefs, savePrinterPrefs } from '../lib/printerPrefs';
+import { exportStickerToPng } from '../lib/stickerExport';
 import { ALLOWED_STICKER_LANGS, ALLOWED_STICKER_SIZES, ALLOWED_STICKER_THEMES } from '../lib/validation';
 import type {
   BusinessProfileData,
@@ -27,6 +28,17 @@ interface PrintPreviewModalProps {
   onEdit: (ticket: ServiceTicketRecord) => void;
 }
 
+const EXACT_PAGE_MM: Record<StickerSize | ReferenceStickerSize, string> = {
+  '40x25': '40mm 25mm',
+  '50x30': '50mm 30mm',
+  '60x40': '60mm 40mm',
+  '70x40': '70mm 40mm',
+  '80x50': '80mm 50mm',
+  '100x70': '100mm 70mm',
+  '100x150': '100mm 150mm',
+  a5: '148mm 210mm',
+};
+
 export function PrintPreviewModal({
   ticket,
   business,
@@ -38,6 +50,8 @@ export function PrintPreviewModal({
   const t = UI_COPY[uiLang];
   const isFr = uiLang === 'fr';
   const [savedPrefs] = useState(() => loadPrinterPrefs());
+  const primaryQrRef = useRef<HTMLDivElement | null>(null);
+  const refQrRef = useRef<HTMLDivElement | null>(null);
 
   const [mode, setMode] = useState<PrintStickerMode>(initialMode ?? savedPrefs.defaultPrintMode);
   const [size, setSize] = useState<StickerSize>(ticket.stickerSize);
@@ -48,8 +62,13 @@ export function PrintPreviewModal({
   const [copies, setCopies] = useState<1 | 2 | 3 | 4>(savedPrefs.defaultCopies);
   const [marginMm, setMarginMm] = useState<number>(savedPrefs.printMarginMm);
   const [showCutLine, setShowCutLine] = useState<boolean>(savedPrefs.showCutLine);
+  const [refShowSpecs, setRefShowSpecs] = useState<boolean>(savedPrefs.refShowSpecs);
+  const [refShowSerial, setRefShowSerial] = useState<boolean>(savedPrefs.refShowSerial);
+  const [refShowNextMaint, setRefShowNextMaint] = useState<boolean>(savedPrefs.refShowNextMaint);
+  const [refShowPhone, setRefShowPhone] = useState<boolean>(savedPrefs.refShowPhone);
+  const [exporting, setExporting] = useState(false);
 
-  const handlePrint = () => {
+  const persistPrefs = () => {
     savePrinterPrefs({
       ...savedPrefs,
       defaultRefSize: refSize,
@@ -58,37 +77,95 @@ export function PrintPreviewModal({
       defaultUnitTag: unitTag,
       printMarginMm: marginMm,
       showCutLine,
+      refShowSpecs,
+      refShowSerial,
+      refShowNextMaint,
+      refShowPhone,
     });
+  };
+
+  const handlePrint = () => {
+    persistPrefs();
     window.print();
   };
+
+  const handleDownloadPng = async (variant: 'primary' | 'reference') => {
+    setExporting(true);
+    persistPrefs();
+    try {
+      await exportStickerToPng({
+        variant,
+        ticket,
+        business,
+        sizeKey: variant === 'reference' ? refSize : size,
+        theme,
+        unitTag,
+        qrContainer: variant === 'reference' ? refQrRef.current : primaryQrRef.current,
+      });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  // Exact physical roll @page rule for single sticker thermal printing
+  const exactPageRule =
+    copies === 1 && mode === 'primary'
+      ? `@media print { @page { size: ${EXACT_PAGE_MM[size]}; margin: ${marginMm}mm; } }`
+      : copies === 1 && mode === 'reference'
+        ? `@media print { @page { size: ${EXACT_PAGE_MM[refSize]}; margin: ${marginMm}mm; } }`
+        : `@media print { @page { size: A4; margin: ${Math.max(4, marginMm)}mm; } }`;
 
   const copyIndexes = Array.from({ length: copies }, (_, idx) => idx);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto print-surface">
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-5xl overflow-hidden flex flex-col max-h-[92vh] print-surface">
-        <div className="no-print px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3 sm:p-4 overflow-y-auto print-surface">
+      <style>{exactPageRule}</style>
+      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-5xl overflow-hidden flex flex-col max-h-[94vh] print-surface">
+        {/* Top Action Bar */}
+        <div className="no-print px-4 sm:px-5 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="text-base font-semibold text-slate-900 truncate">
-              {t.livePreviewLabel} · <span className="font-mono">{ticket.ticketNumber}</span>
+            <h2 className="text-sm sm:text-base font-bold text-slate-900 truncate">
+              {t.livePreviewLabel} · <span className="font-mono text-blue-700">{ticket.ticketNumber}</span>
             </h2>
             <p className="text-xs text-slate-500 truncate">
               {ticket.clientName} · {ticket.deviceType}
             </p>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            {mode !== 'reference' && (
+              <button
+                type="button"
+                disabled={exporting}
+                onClick={() => handleDownloadPng('primary')}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200 disabled:opacity-50 whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                {isFr ? 'PNG Princ.' : 'PNG أساسي'}
+              </button>
+            )}
+            {mode !== 'primary' && (
+              <button
+                type="button"
+                disabled={exporting}
+                onClick={() => handleDownloadPng('reference')}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-blue-800 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 disabled:opacity-50 whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                {isFr ? 'PNG Réf.' : 'PNG مرجع'}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onEdit(ticket)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap"
             >
               <SquarePen className="w-3.5 h-3.5" />
-              {t.actionEdit}
+              <span className="hidden sm:inline">{t.actionEdit}</span>
             </button>
             <button
               type="button"
               onClick={handlePrint}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 whitespace-nowrap"
             >
               <Printer className="w-3.5 h-3.5" />
               {t.printNow}
@@ -97,7 +174,7 @@ export function PrintPreviewModal({
               type="button"
               onClick={onClose}
               aria-label={t.cancel}
-              className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
+              className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg"
             >
               <X className="w-4 h-4" />
             </button>
@@ -105,8 +182,8 @@ export function PrintPreviewModal({
         </div>
 
         {/* Mode Switcher & Thermal Controls */}
-        <div className="no-print px-5 py-3 border-b border-slate-200 bg-slate-50 space-y-2.5 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="no-print px-4 sm:px-5 py-3 border-b border-slate-200 bg-slate-50 space-y-2.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex items-center gap-1 p-0.5 bg-slate-200/70 rounded-lg">
               {(
                 [
@@ -173,9 +250,9 @@ export function PrintPreviewModal({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             {mode !== 'reference' && (
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <span className="text-slate-500 font-medium">{isFr ? 'Principale :' : 'الأساسي:'}</span>
                 <select
                   value={size}
@@ -193,7 +270,7 @@ export function PrintPreviewModal({
 
             {mode !== 'primary' && (
               <>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   <span className="text-slate-500 font-medium">{isFr ? 'Réf. :' : 'المرجع:'}</span>
                   <select
                     value={refSize}
@@ -206,15 +283,15 @@ export function PrintPreviewModal({
                   </select>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <span className="text-slate-500 font-medium">{isFr ? 'Emplacement :' : 'الموضع:'}</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-slate-500 font-medium">{isFr ? 'Unité :' : 'الموضع:'}</span>
                   <select
                     value={unitTag}
                     onChange={(e) => setUnitTag(e.target.value as ReferenceUnitTag)}
                     className="px-2 py-1 bg-white border border-slate-200 rounded-md text-xs text-slate-900"
                   >
-                    <option value="UI">{isFr ? 'U.I. (Unité Int.)' : 'وحدة داخلية'}</option>
-                    <option value="UE">{isFr ? 'U.E. (Unité Ext.)' : 'وحدة خارجية'}</option>
+                    <option value="UI">{isFr ? 'U.I. (Int.)' : 'وحدة داخلية'}</option>
+                    <option value="UE">{isFr ? 'U.E. (Ext.)' : 'وحدة خارجية'}</option>
                     <option value="COMP">{isFr ? 'Compresseur' : 'الضاغط'}</option>
                     <option value="both">{isFr ? 'Réf. générale' : 'مرجع عام'}</option>
                   </select>
@@ -222,48 +299,85 @@ export function PrintPreviewModal({
               </>
             )}
 
-            <div className="flex items-center gap-2">
-              <span className="text-slate-500 font-medium">{t.stickerThemeLabel}:</span>
-              <select
-                value={theme}
-                onChange={(e) => setTheme(e.target.value as StickerTheme)}
-                className="px-2.5 py-1 bg-white border border-slate-200 rounded-md text-xs text-slate-900"
-              >
-                {ALLOWED_STICKER_THEMES.map((th) => (
-                  <option key={th} value={th}>
-                    {th === 'classic' ? t.themeClassic : th === 'thermal' ? t.themeThermal : t.themeIndustrial}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <select
+              value={theme}
+              onChange={(e) => setTheme(e.target.value as StickerTheme)}
+              className="px-2 py-1 bg-white border border-slate-200 rounded-md text-xs text-slate-900"
+            >
+              {ALLOWED_STICKER_THEMES.map((th) => (
+                <option key={th} value={th}>
+                  {th === 'classic' ? t.themeClassic : th === 'thermal' ? t.themeThermal : t.themeIndustrial}
+                </option>
+              ))}
+            </select>
 
-            <div className="flex items-center gap-2">
-              <span className="text-slate-500 font-medium">{t.stickerLangLabel}:</span>
-              <select
-                value={lang}
-                onChange={(e) => setLang(e.target.value as StickerLang)}
-                className="px-2.5 py-1 bg-white border border-slate-200 rounded-md text-xs text-slate-900"
-              >
-                {ALLOWED_STICKER_LANGS.map((l) => (
-                  <option key={l} value={l}>
-                    {l === 'bilingual' ? t.langBilingual : l === 'ar' ? t.langAr : t.langFr}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <select
+              value={lang}
+              onChange={(e) => setLang(e.target.value as StickerLang)}
+              className="px-2 py-1 bg-white border border-slate-200 rounded-md text-xs text-slate-900"
+            >
+              {ALLOWED_STICKER_LANGS.map((l) => (
+                <option key={l} value={l}>
+                  {l === 'bilingual' ? t.langBilingual : l === 'ar' ? t.langAr : t.langFr}
+                </option>
+              ))}
+            </select>
           </div>
+
+          {mode !== 'primary' && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1 border-t border-slate-200/80 text-[11px] text-slate-600">
+              <span className="font-semibold text-slate-700">
+                {isFr ? 'Champs sur la réf. :' : 'حقول الملصق الثانوي:'}
+              </span>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={refShowSpecs}
+                  onChange={(e) => setRefShowSpecs(e.target.checked)}
+                />
+                <span>{isFr ? 'Gaz / Puissance' : 'الغاز / القدرة'}</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={refShowSerial}
+                  onChange={(e) => setRefShowSerial(e.target.checked)}
+                />
+                <span>S/N</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={refShowPhone}
+                  onChange={(e) => setRefShowPhone(e.target.checked)}
+                />
+                <span>{isFr ? 'Téléphone' : 'الهاتف'}</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={refShowNextMaint}
+                  onChange={(e) => setRefShowNextMaint(e.target.checked)}
+                />
+                <span>{isFr ? 'Prochain entretien' : 'الصيانة القادمة'}</span>
+              </label>
+            </div>
+          )}
         </div>
 
         {/* Printable sticker canvas */}
         <div
-          className="sticker-mat print-surface flex-1 overflow-y-auto p-6 sm:p-8"
+          className="sticker-mat print-surface flex-1 overflow-y-auto p-6 sm:p-8 flex items-center justify-center"
           style={marginMm > 0 ? { padding: `${marginMm}mm` } : undefined}
         >
           <div className="flex flex-wrap items-start justify-center gap-6">
             {copyIndexes.map((copyIdx) => (
               <div key={copyIdx} className="flex flex-wrap items-start justify-center gap-4">
                 {mode !== 'reference' && (
-                  <div className="space-y-1.5 flex flex-col items-center">
+                  <div
+                    ref={copyIdx === 0 ? primaryQrRef : undefined}
+                    className="space-y-1.5 flex flex-col items-center"
+                  >
                     <span className="no-print text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                       {isFr ? 'Étiquette principale' : 'الملصق الرئيسي'}
                       {copies > 1 ? ` #${copyIdx + 1}` : ''}
@@ -280,7 +394,10 @@ export function PrintPreviewModal({
                 )}
 
                 {mode !== 'primary' && (
-                  <div className="space-y-1.5 flex flex-col items-center">
+                  <div
+                    ref={copyIdx === 0 ? refQrRef : undefined}
+                    className="space-y-1.5 flex flex-col items-center"
+                  >
                     <span className="no-print text-[10px] font-semibold uppercase tracking-wider text-blue-700">
                       {isFr ? 'Étiquette de référence (secondaire)' : 'الملصق الثانوي (مرجع الجهاز)'}
                       {copies > 1 ? ` #${copyIdx + 1}` : ''}
@@ -293,6 +410,10 @@ export function PrintPreviewModal({
                       langOverride={lang}
                       unitTag={unitTag}
                       showCutLine={showCutLine}
+                      showSpecs={refShowSpecs}
+                      showSerial={refShowSerial}
+                      showNextMaint={refShowNextMaint}
+                      showPhone={refShowPhone}
                     />
                   </div>
                 )}

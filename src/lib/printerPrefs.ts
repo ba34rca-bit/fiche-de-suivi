@@ -7,6 +7,10 @@ export interface ThermalPrinterPrefs {
   defaultUnitTag: ReferenceUnitTag;
   printMarginMm: number;
   showCutLine: boolean;
+  refShowSpecs: boolean;
+  refShowSerial: boolean;
+  refShowNextMaint: boolean;
+  refShowPhone: boolean;
   technicians: string[];
 }
 
@@ -19,6 +23,10 @@ export const DEFAULT_PRINTER_PREFS: ThermalPrinterPrefs = {
   defaultUnitTag: 'UI',
   printMarginMm: 0,
   showCutLine: true,
+  refShowSpecs: true,
+  refShowSerial: true,
+  refShowNextMaint: true,
+  refShowPhone: true,
   technicians: [],
 };
 
@@ -51,6 +59,10 @@ export function loadPrinterPrefs(): ThermalPrinterPrefs {
           : 'UI',
       printMarginMm: Number.isFinite(margin) ? Math.min(15, Math.max(0, Math.round(margin))) : 0,
       showCutLine: typeof parsed.showCutLine === 'boolean' ? parsed.showCutLine : true,
+      refShowSpecs: typeof parsed.refShowSpecs === 'boolean' ? parsed.refShowSpecs : true,
+      refShowSerial: typeof parsed.refShowSerial === 'boolean' ? parsed.refShowSerial : true,
+      refShowNextMaint: typeof parsed.refShowNextMaint === 'boolean' ? parsed.refShowNextMaint : true,
+      refShowPhone: typeof parsed.refShowPhone === 'boolean' ? parsed.refShowPhone : true,
       technicians: Array.isArray(parsed.technicians)
         ? parsed.technicians
             .map((item) => String(item).trim().slice(0, 50))

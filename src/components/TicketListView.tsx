@@ -1,24 +1,29 @@
 import { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Building2,
   Download,
   Eye,
   LayoutGrid,
+  MessageCircle,
+  Phone,
   Plus,
   Printer,
   RotateCcw,
   Search,
   Sparkles,
   SquarePen,
+  Tag,
   Trash2,
 } from 'lucide-react';
 import { exportTicketsToCsv } from '../lib/csv';
 import { STATUS_META, UI_COPY, getStatusLabel } from '../lib/i18n';
 import { CATEGORY_OPTIONS, REFRIGERANT_OPTIONS } from '../lib/presets';
-import { formatMoney } from '../lib/validation';
+import { buildWhatsAppUrl, formatMoney } from '../lib/validation';
 import type {
   CurrencyCode,
   EquipmentCategory,
+  PrintStickerMode,
   ServiceTicketRecord,
   TicketStatus,
   UiLang,
@@ -37,7 +42,7 @@ interface TicketListViewProps {
   onNewTicket: () => void;
   onViewTicket: (ticket: ServiceTicketRecord) => void;
   onEditTicket: (ticket: ServiceTicketRecord) => void;
-  onPrintTicket: (ticket: ServiceTicketRecord) => void;
+  onPrintTicket: (ticket: ServiceTicketRecord, mode?: PrintStickerMode) => void;
   onOpenBatchPrint: () => void;
   onOpenBusinessProfile: () => void;
   onStatusChange: (ticket: ServiceTicketRecord, status: TicketStatus) => Promise<void>;
@@ -332,9 +337,134 @@ export function TicketListView({
           </button>
         </div>
       ) : (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm border-collapse">
+        <>
+          {/* Mobile Native Cards (No awkward horizontal scroll on phones) */}
+          <div className="md:hidden space-y-3">
+            {filtered.map((ticket) => {
+              const balance = Math.max(0, ticket.estimatedCost - ticket.depositPaid);
+              const isLocked = ticket.status === 'delivered';
+              const isOverdue =
+                Boolean(ticket.nextMaintenanceDate) &&
+                ticket.nextMaintenanceDate < new Date().toISOString().slice(0, 10);
+              return (
+                <article
+                  key={ticket.id}
+                  className="bg-white border border-slate-200 rounded-xl p-4 space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onViewTicket(ticket)}
+                          dir="ltr"
+                          className="font-mono text-sm font-extrabold text-blue-700 tabular-nums"
+                        >
+                          {ticket.ticketNumber}
+                        </button>
+                        {ticket.priority === 'urgent' && (
+                          <span className="text-[11px] font-bold text-red-700">
+                            {uiLang === 'fr' ? 'Urgent' : 'مستعجل'}
+                          </span>
+                        )}
+                        {isOverdue && (
+                          <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-amber-700">
+                            <AlertTriangle className="w-3 h-3" />
+                            {uiLang === 'fr' ? 'Entretien' : 'صيانة'}
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="text-sm font-bold text-slate-900 truncate mt-0.5">
+                        {ticket.clientName}
+                      </h3>
+                      <p className="text-xs text-slate-500 font-mono truncate">
+                        {[ticket.deviceType, ticket.deviceBrand, ticket.capacity, ticket.refrigerantGas]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    </div>
+                    <div className="text-end shrink-0">
+                      {isLocked ? (
+                        <span className="text-[11px] font-semibold text-zinc-600">
+                          {getStatusLabel('delivered', uiLang)}
+                        </span>
+                      ) : (
+                        <select
+                          value={ticket.status}
+                          onChange={(e) => onStatusChange(ticket, e.target.value as TicketStatus)}
+                          className={`text-[11px] font-semibold bg-slate-50 border border-slate-200 rounded-md px-2 py-1 ${
+                            STATUS_META[ticket.status].colorClass
+                          }`}
+                        >
+                          {(Object.keys(STATUS_META) as TicketStatus[]).map((st) => (
+                            <option key={st} value={st} className="text-slate-900">
+                              {getStatusLabel(st, uiLang)}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <div dir="ltr" className="text-xs font-mono font-bold text-slate-900 tabular-nums mt-1">
+                        {formatMoney(balance, ticket.currency)}
+                      </div>
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-slate-600 line-clamp-2">{ticket.reportedIssue}</p>
+
+                  <div className="grid grid-cols-5 gap-1.5 pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => onViewTicket(ticket)}
+                      className="flex flex-col items-center justify-center py-2 text-[10px] font-semibold text-slate-800 bg-slate-100 rounded-lg min-h-[44px]"
+                    >
+                      <Eye className="w-4 h-4 mb-0.5" />
+                      {t.actionView}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onPrintTicket(ticket, 'duo')}
+                      className="flex flex-col items-center justify-center py-2 text-[10px] font-semibold text-white bg-blue-700 rounded-lg min-h-[44px]"
+                    >
+                      <Printer className="w-4 h-4 mb-0.5" />
+                      Duo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onPrintTicket(ticket, 'reference')}
+                      className="flex flex-col items-center justify-center py-2 text-[10px] font-semibold text-blue-800 bg-blue-50 border border-blue-200 rounded-lg min-h-[44px]"
+                    >
+                      <Tag className="w-4 h-4 mb-0.5" />
+                      {uiLang === 'fr' ? 'Réf.' : 'مرجع'}
+                    </button>
+                    <a
+                      href={`tel:${ticket.clientPhone}`}
+                      className="flex flex-col items-center justify-center py-2 text-[10px] font-semibold text-slate-700 border border-slate-200 rounded-lg min-h-[44px]"
+                    >
+                      <Phone className="w-4 h-4 mb-0.5" />
+                      {uiLang === 'fr' ? 'Appel' : 'اتصال'}
+                    </a>
+                    <a
+                      href={buildWhatsAppUrl(
+                        ticket.clientPhone,
+                        `${ticket.ticketNumber} — ${ticket.clientName} (${ticket.deviceType})`,
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex flex-col items-center justify-center py-2 text-[10px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg min-h-[44px]"
+                    >
+                      <MessageCircle className="w-4 h-4 mb-0.5" />
+                      WA
+                    </a>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          {/* Desktop Table */}
+          <div className="hidden md:block bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
                   <th className="py-2.5 ps-4 pe-2 w-10 text-start">
@@ -508,6 +638,7 @@ export function TicketListView({
             </table>
           </div>
         </div>
+        </>
       )}
 
       {pendingDelete && (
