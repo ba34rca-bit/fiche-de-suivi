@@ -103,12 +103,15 @@ export async function exportStickerToPng(opts: {
 
   ctx.textAlign = 'right';
   ctx.fillStyle = isIndustrial || isThermal ? '#FFFFFF' : accent;
-  ctx.font = `700 ${Math.round(headerH * 0.29)}px ui-monospace, monospace`;
-  ctx.fillText(ticket.ticketNumber, w - padX, headerH * 0.5);
+  ctx.font = `700 ${Math.round(headerH * 0.23)}px system-ui, -apple-system, sans-serif`;
+  ctx.fillText('BON DE REÇU', w - padX, headerH * 0.34);
+  ctx.fillStyle = isIndustrial || isThermal ? '#E2E8F0' : ink;
+  ctx.font = `700 ${Math.round(headerH * 0.25)}px ui-monospace, monospace`;
+  ctx.fillText(ticket.ticketNumber, w - padX, headerH * 0.68);
 
   const bodyTop = headerH + 14;
   const bodyH = h - bodyTop - 16;
-  const qrSize = Math.min(Math.round(bodyH * 0.82), Math.round(w * 0.31));
+  const qrSize = Math.min(Math.round(bodyH * 0.78), Math.round(w * 0.29));
   const qrX = w - padX - qrSize;
   const qrY = bodyTop + Math.round((bodyH - qrSize) / 2);
 
@@ -119,47 +122,53 @@ export async function exportStickerToPng(opts: {
 
   const maxTextW = qrX - padX - 24;
   ctx.textAlign = 'left';
-  let y = bodyTop + Math.round(bodyH * 0.14);
+  let y = bodyTop + Math.round(bodyH * 0.13);
   ctx.fillStyle = ink;
-  ctx.font = `700 ${Math.round(h * 0.072)}px system-ui, sans-serif`;
+  ctx.font = `700 ${Math.round(h * 0.068)}px system-ui, sans-serif`;
   ctx.fillText(ticket.clientName || '—', padX, y, maxTextW);
 
-  y += Math.round(h * 0.092);
+  y += Math.round(h * 0.088);
   ctx.fillStyle = muted;
-  ctx.font = `600 ${Math.round(h * 0.052)}px ui-monospace, monospace`;
+  ctx.font = `600 ${Math.round(h * 0.05)}px ui-monospace, monospace`;
   ctx.fillText(ticket.clientPhone || '', padX, y, maxTextW);
 
-  y += Math.round(h * 0.11);
+  y += Math.round(h * 0.105);
   ctx.fillStyle = ink;
-  ctx.font = `600 ${Math.round(h * 0.058)}px system-ui, sans-serif`;
+  ctx.font = `600 ${Math.round(h * 0.055)}px system-ui, sans-serif`;
   const dev = [ticket.deviceType, ticket.deviceBrand, ticket.capacity, ticket.refrigerantGas]
     .filter(Boolean)
     .join(' · ');
   ctx.fillText(dev, padX, y, maxTextW);
 
   if (ticket.serialNumber) {
-    y += Math.round(h * 0.082);
-    ctx.fillStyle = muted;
-    ctx.font = `500 ${Math.round(h * 0.045)}px ui-monospace, monospace`;
+    y += Math.round(h * 0.078);
+    ctx.fillStyle = ink;
+    ctx.font = `600 ${Math.round(h * 0.046)}px ui-monospace, monospace`;
     ctx.fillText(`S/N: ${ticket.serialNumber}`, padX, y, maxTextW);
   }
 
-  const work = (ticket.servicePerformed || ticket.reportedIssue || '').slice(0, 48);
+  const work = (ticket.reportedIssue || ticket.servicePerformed || '').slice(0, 52);
   if (work) {
-    y += Math.round(h * 0.092);
+    y += Math.round(h * 0.088);
     ctx.fillStyle = muted;
-    ctx.font = `400 ${Math.round(h * 0.048)}px system-ui, sans-serif`;
+    ctx.font = `400 ${Math.round(h * 0.046)}px system-ui, sans-serif`;
     ctx.fillText(work, padX, y, maxTextW);
   }
 
-  if (ticket.estimatedCost > 0) {
-    const balance = Math.max(0, ticket.estimatedCost - ticket.depositPaid);
-    y += Math.round(h * 0.11);
-    ctx.fillStyle = ink;
-    ctx.font = `700 ${Math.round(h * 0.058)}px ui-monospace, monospace`;
-    ctx.fillText(`Reste: ${formatMoney(balance, ticket.currency)}`, padX, y, maxTextW);
+  const balance = Math.max(0, ticket.estimatedCost - ticket.depositPaid);
+  y += Math.round(h * 0.108);
+  ctx.fillStyle = ink;
+  ctx.font = `700 ${Math.round(h * 0.05)}px ui-monospace, monospace`;
+  const financeLine = `Total: ${formatMoney(ticket.estimatedCost, ticket.currency)} · Avance: ${formatMoney(ticket.depositPaid, ticket.currency)} · Reste: ${formatMoney(balance, ticket.currency)}`;
+  ctx.fillText(financeLine, padX, y, maxTextW);
+
+  if (ticket.warrantyDays > 0) {
+    y += Math.round(h * 0.075);
+    ctx.fillStyle = muted;
+    ctx.font = `500 ${Math.round(h * 0.042)}px system-ui, sans-serif`;
+    ctx.fillText(`Garantie: ${ticket.warrantyDays} jours`, padX, y, maxTextW);
   }
 
   const safeRef = (ticket.ticketNumber || 'fiche').replace(/[^a-zA-Z0-9_-]/g, '_');
-  triggerDownload(canvas.toDataURL('image/png'), `${safeRef}-${sizeKey}.png`);
+  triggerDownload(canvas.toDataURL('image/png'), `bon-recu-${safeRef}-${sizeKey}.png`);
 }

@@ -124,7 +124,7 @@ export function TicketEditorView({
   return (
     <div className="space-y-4">
       {/* Header Bar */}
-      <div className="no-print flex flex-wrap items-center justify-between gap-3">
+      <div className="no-print relative z-20 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -775,16 +775,43 @@ export function TicketEditorView({
           </fieldset>
         </form>
 
-        {/* Live Sticky Sticker Preview (Printable Zone) */}
-        <div className="xl:col-span-5 xl:sticky xl:top-20 print-surface">
-          <div className="no-print mb-2 flex items-center justify-between text-xs text-slate-600">
-            <span className="font-semibold">{t.livePreviewLabel}</span>
-            <span dir="ltr" className="font-mono">
-              {STICKER_SIZE_META[form.stickerSize].dims}
-            </span>
+        {/* Live Sticky Bon de Reçu Preview (Printable Zone) */}
+        <div className="xl:col-span-5 xl:sticky xl:top-20 z-10 print-surface">
+          <div className="no-print mb-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+            <span className="font-semibold text-slate-900">{t.livePreviewLabel}</span>
+            <div className="flex items-center gap-1 p-0.5 bg-slate-200/70 rounded-lg">
+              {([
+                { key: '80x50', label: '80×50' },
+                { key: '100x70', label: '100×70' },
+                { key: '100x150', label: 'A6' },
+                { key: 'a5', label: 'A5' },
+              ] as const).map((preset) => (
+                <button
+                  key={preset.key}
+                  type="button"
+                  onClick={() => setForm({ ...form, stickerSize: preset.key })}
+                  className={`px-2 py-0.5 rounded-md font-mono text-[10.5px] transition-colors whitespace-nowrap ${
+                    form.stickerSize === preset.key
+                      ? 'bg-white text-slate-950 font-semibold shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
           </div>
-          <div className="sticker-mat print-surface border border-slate-200 rounded-2xl p-6 flex items-center justify-center">
+          <div className="sticker-mat print-surface border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col items-center justify-center gap-3">
             <DeviceSticker ticket={form} business={business} />
+            <div className="no-print text-[11px] font-mono text-slate-500 flex items-center gap-2">
+              <span dir="ltr">{STICKER_SIZE_META[form.stickerSize].dims}</span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {uiLang === 'ar'
+                  ? STICKER_SIZE_META[form.stickerSize].labelAr
+                  : STICKER_SIZE_META[form.stickerSize].labelFr}
+              </span>
+            </div>
           </div>
         </div>
       </div>

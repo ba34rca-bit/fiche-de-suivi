@@ -47,7 +47,9 @@ export function PrintPreviewModal({
   const [size, setSize] = useState<StickerSize>(ticket.stickerSize);
   const [theme, setTheme] = useState<StickerTheme>(ticket.stickerTheme);
   const [lang, setLang] = useState<StickerLang>(ticket.stickerLang);
-  const [paperMode, setPaperMode] = useState<'thermal' | 'a4'>('thermal');
+  const [paperMode, setPaperMode] = useState<'thermal' | 'a4'>(
+    ticket.stickerSize === 'a5' || ticket.stickerSize === '100x150' ? 'a4' : 'thermal',
+  );
   const [copies, setCopies] = useState<1 | 2 | 3 | 4>(savedPrefs.defaultCopies);
   const [marginMm, setMarginMm] = useState<number>(Math.min(savedPrefs.printMarginMm, 4));
   const [showCutLine, setShowCutLine] = useState<boolean>(savedPrefs.showCutLine);
@@ -178,7 +180,7 @@ export function PrintPreviewModal({
                   paperMode === 'thermal' ? 'bg-white text-slate-950 shadow-2xs' : 'text-slate-600'
                 }`}
               >
-                {isFr ? 'Étiquette exacte' : 'ملصق حراري'}
+                {isFr ? 'Format exact' : 'مقاس دقيق'}
               </button>
               <button
                 type="button"
@@ -275,11 +277,11 @@ export function PrintPreviewModal({
         <div className="no-print px-4 sm:px-5 py-2 bg-amber-50/70 border-b border-amber-200/70 text-[11px] text-amber-900">
           {effectivePaperMode === 'thermal'
             ? isFr
-              ? `Format exact ${dims.w}×${dims.h} mm (1 page par étiquette). Dans la fenêtre d’impression, choisissez « Marges : Aucune » et cochez « Graphiques d’arrière-plan ».`
-              : `مقاس حراري دقيق ${dims.w}×${dims.h} مم (صفحة واحدة لكل ملصق). في نافذة الطباعة اختر «الهوامش: بدون / Aucune» وفعّل «رسومات الخلفية».`
+              ? `Bon de Reçu exact ${dims.w}×${dims.h} mm (1 page par reçu). Dans l’impression, choisissez « Marges : Aucune » et cochez « Graphiques d’arrière-plan ».`
+              : `وصل استلام دقيق ${dims.w}×${dims.h} مم (صفحة واحدة لكل وصل). في نافذة الطباعة اختر «الهوامش: بدون / Aucune» وفعّل «رسومات الخلفية».`
             : isFr
-              ? 'Mode feuille A4 : idéal pour imprimante classique ou export PDF sur 1 page A4.'
-              : 'وضع ورقة A4: مناسب للطابعة العادية أو حفظ الملصق كملف PDF في صفحة A4 واحدة.'}
+              ? 'Mode feuille A4 : idéal pour imprimer ou enregistrer le Bon de Reçu client en PDF sur 1 page A4.'
+              : 'وضع ورقة A4: مناسب لطباعة وصل استلام الزبون أو حفظه كملف PDF في صفحة A4 واحدة.'}
         </div>
 
         {/* Printable sticker canvas */}
