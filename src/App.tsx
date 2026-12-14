@@ -27,6 +27,7 @@ import {
   LogOut,
   MoreHorizontal,
   Package,
+  PenLine,
   Plus,
   QrCode,
   Search,
@@ -37,6 +38,7 @@ import {
 } from 'lucide-react';
 import { AgendaView } from './components/AgendaView';
 import { BatchPrintView } from './components/BatchPrintView';
+import { BlankLabelsView } from './components/BlankLabelsView';
 import { BusinessProfileView } from './components/BusinessProfileView';
 import { type ClientPrefill, ClientsView } from './components/ClientsView';
 import { ContractsView } from './components/ContractsView';
@@ -136,6 +138,7 @@ function WorkspaceApp() {
   const [toast, setToast] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [publicTrackToken, setPublicTrackToken] = useState<string | null>(null);
+  const [standaloneLabelsMode, setStandaloneLabelsMode] = useState(false);
 
   const pendingDeepLinkRef = useRef<string | null>(null);
   const quickLookupInputRef = useRef<HTMLInputElement | null>(null);
@@ -148,12 +151,15 @@ function WorkspaceApp() {
     setTimeout(() => setToast(null), 2800);
   }, []);
 
-  // Capture ?fiche=REF and ?track=TOKEN deep links on initial load
+  // Capture ?fiche=REF, ?track=TOKEN and ?mode=labels deep links on initial load
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const trackParam = params.get('track');
     if (trackParam) {
       setPublicTrackToken(trackParam.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128));
+    }
+    if (params.get('mode') === 'labels') {
+      setStandaloneLabelsMode(true);
     }
     const ficheParam = params.get('fiche');
     if (ficheParam) {
@@ -1082,6 +1088,22 @@ function WorkspaceApp() {
     );
   }
 
+  // Standalone blank pen-fillable labels route (accessible WITHOUT login!)
+  if (standaloneLabelsMode && !user) {
+    return (
+      <BlankLabelsView
+        uiLang={uiLang}
+        standalone
+        onBack={() => {
+          const url = new URL(window.location.href);
+          url.searchParams.delete('mode');
+          window.history.replaceState({}, '', url.toString());
+          setStandaloneLabelsMode(false);
+        }}
+      />
+    );
+  }
+
   if (!authReady) {
     return (
       <div className="min-h-screen bg-[#F4F5F7] flex items-center justify-center">
@@ -1097,6 +1119,7 @@ function WorkspaceApp() {
           uiLang={uiLang}
           onToggleUiLang={setUiLang}
           onSignIn={handleSignIn}
+          onOpenBlankLabels={() => setStandaloneLabelsMode(true)}
           signingIn={signingIn}
           authError={authError}
         />
@@ -1114,6 +1137,11 @@ function WorkspaceApp() {
     {
       title: uiLang === 'fr' ? 'Opérations' : 'العمليات اليومية',
       items: [
+        {
+          key: 'blank_labels',
+          label: uiLang === 'fr' ? 'Étiquettes (Stylo)' : 'ملصقات بالقلم',
+          icon: PenLine,
+        },
         { key: 'tickets', label: t.menuTickets, icon: ClipboardList },
         { key: 'agenda', label: uiLang === 'fr' ? 'Agenda GPS' : 'الأجندة والمواعيد', icon: CalendarDays },
         { key: 'scanner', label: t.menuScanner, icon: QrCode },
@@ -1148,8 +1176,8 @@ function WorkspaceApp() {
   const allNavItems = navGroups.flatMap((g) => g.items);
 
   const mobileTabs: { key: WorkspaceView | 'more'; label: string; icon: typeof ClipboardList }[] = [
+    { key: 'blank_labels', label: uiLang === 'fr' ? 'Stylo' : 'بالقلم', icon: PenLine },
     { key: 'tickets', label: uiLang === 'fr' ? 'Fiches' : 'الأرشيف', icon: ClipboardList },
-    { key: 'agenda', label: uiLang === 'fr' ? 'Agenda' : 'المواعيد', icon: CalendarDays },
     { key: 'scanner', label: uiLang === 'fr' ? 'Scanner' : 'مسح', icon: QrCode },
     { key: 'quotes', label: uiLang === 'fr' ? 'Devis' : 'الأسعار', icon: FileSpreadsheet },
     { key: 'more', label: uiLang === 'fr' ? 'Plus' : 'المزيد', icon: MoreHorizontal },
@@ -1366,6 +1394,13 @@ function WorkspaceApp() {
             printModalTicket || detailTicket ? 'no-print' : 'print-surface'
           }`}
         >
+          {view === 'blank_labels' && (
+            <BlankLabelsView
+              uiLang={uiLang}
+              business={effectiveBusiness}
+            />
+          )}
+
           {view === 'tickets' && (
             <TicketListView
               tickets={tickets}

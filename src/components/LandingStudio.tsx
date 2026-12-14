@@ -15,6 +15,7 @@ interface LandingStudioProps {
   uiLang: UiLang;
   onToggleUiLang: (lang: UiLang) => void;
   onSignIn: () => Promise<void>;
+  onOpenBlankLabels?: () => void;
   signingIn: boolean;
   authError: string;
 }
@@ -23,6 +24,7 @@ export function LandingStudio({
   uiLang,
   onToggleUiLang,
   onSignIn,
+  onOpenBlankLabels,
   signingIn,
   authError,
 }: LandingStudioProps) {
@@ -127,10 +129,20 @@ export function LandingStudio({
               <button
                 type="button"
                 onClick={() => scrollToSection('preview')}
-                className="px-5 py-3 text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
+                className="px-5 py-3 text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition-colors whitespace-nowrap"
               >
                 {t.heroSecondaryCta}
               </button>
+              {onOpenBlankLabels && (
+                <button
+                  type="button"
+                  onClick={onOpenBlankLabels}
+                  className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-slate-900 bg-white border-2 border-slate-900 rounded-xl hover:bg-slate-100 transition-colors whitespace-nowrap"
+                >
+                  <Printer className="w-4 h-4" />
+                  {uiLang === 'ar' ? 'ملصقات فارغة للكتابة بالقلم' : 'Étiquettes vierges (stylo)'}
+                </button>
+              )}
               <PWAInstallButton uiLang={uiLang} compact />
             </div>
           </div>

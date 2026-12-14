@@ -288,6 +288,7 @@ export interface PublicTicketSnapshotRecord extends PublicTicketSnapshotData {
 }
 
 export type WorkspaceView =
+  | 'blank_labels'
   | 'tickets'
   | 'agenda'
   | 'quotes'
