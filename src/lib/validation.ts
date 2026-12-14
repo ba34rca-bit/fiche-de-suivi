@@ -493,6 +493,9 @@ export function sanitizePublicSnapshotPayload(
         : '',
     warrantyDays: Math.round(clampNum(Number(input.warrantyDays), 0, FIELD_LIMITS.warrantyDaysMax)),
     serviceSummary: clampStr(input.serviceSummary, 240),
+    estimatedCost: Number(clampNum(Number(input.estimatedCost ?? 0), 0, FIELD_LIMITS.costMax).toFixed(2)),
+    depositPaid: Number(clampNum(Number(input.depositPaid ?? 0), 0, FIELD_LIMITS.costMax).toFixed(2)),
+    currency: input.currency && ALLOWED_CURRENCIES.includes(input.currency) ? input.currency : 'MAD',
     publicEnabled: Boolean(input.publicEnabled),
   };
 }

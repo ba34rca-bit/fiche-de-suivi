@@ -3,7 +3,7 @@ import { doc, getDoc } from 'firebase/firestore';
 import { Check, Globe, MessageCircle, Phone, ShieldCheck, Wrench } from 'lucide-react';
 import { db } from '../lib/firebase';
 import { getStatusLabel } from '../lib/i18n';
-import { buildWhatsAppUrl } from '../lib/validation';
+import { buildWhatsAppUrl, formatMoney } from '../lib/validation';
 import type { PublicTicketSnapshotData, TicketStatus, UiLang } from '../types';
 
 interface PublicTrackingViewProps {
@@ -220,6 +220,58 @@ export function PublicTrackingView({
                   {snapshot.serviceSummary}
                 </div>
               )}
+
+              {/* Service price summary */}
+              {Number(snapshot.estimatedCost ?? 0) > 0 && (() => {
+                const total = Number(snapshot.estimatedCost ?? 0);
+                const paid = Number(snapshot.depositPaid ?? 0);
+                const remaining = Math.max(0, total - paid);
+                const cur = snapshot.currency || 'MAD';
+                return (
+                  <div className="pt-4 border-t border-slate-100">
+                    <div className="text-[10px] uppercase tracking-wider font-semibold text-slate-400 mb-2">
+                      {isFr ? 'Tarif du service' : 'ثمن الخدمة'}
+                    </div>
+                    <div className="grid grid-cols-3 divide-x rtl:divide-x-reverse divide-slate-200 border border-slate-200 rounded-xl bg-slate-50/70 overflow-hidden">
+                      <div className="px-3 py-2.5">
+                        <span className="block text-[10px] text-slate-500">
+                          {isFr ? 'Total' : 'المجموع'}
+                        </span>
+                        <span
+                          dir="ltr"
+                          className="block text-xs sm:text-sm font-mono font-bold text-slate-950 tabular-nums mt-0.5 rtl:text-right"
+                        >
+                          {formatMoney(total, cur)}
+                        </span>
+                      </div>
+                      <div className="px-3 py-2.5">
+                        <span className="block text-[10px] text-slate-500">
+                          {isFr ? 'Payé' : 'المدفوع'}
+                        </span>
+                        <span
+                          dir="ltr"
+                          className="block text-xs sm:text-sm font-mono font-semibold text-slate-800 tabular-nums mt-0.5 rtl:text-right"
+                        >
+                          {formatMoney(paid, cur)}
+                        </span>
+                      </div>
+                      <div className="px-3 py-2.5">
+                        <span className="block text-[10px] text-slate-500">
+                          {isFr ? 'Reste' : 'الباقي'}
+                        </span>
+                        <span
+                          dir="ltr"
+                          className={`block text-xs sm:text-sm font-mono font-bold tabular-nums mt-0.5 rtl:text-right ${
+                            remaining > 0 ? 'text-slate-950' : 'text-emerald-700'
+                          }`}
+                        >
+                          {remaining > 0 ? formatMoney(remaining, cur) : isFr ? 'Réglé' : 'خالص'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {snapshot.companyPhone && (
                 <div className="grid grid-cols-2 gap-2.5 pt-2">

@@ -278,6 +278,9 @@ export interface PublicTicketSnapshotData {
   nextMaintenanceDate: string;
   warrantyDays: number;
   serviceSummary: string;
+  estimatedCost?: number;
+  depositPaid?: number;
+  currency?: CurrencyCode;
   publicEnabled: boolean;
 }
 

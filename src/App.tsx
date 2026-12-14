@@ -604,6 +604,34 @@ function WorkspaceApp() {
           ...updatable,
           updatedAt: serverTimestamp(),
         });
+        const existingSnap = publicSnapshots.find((s) => s.ticketId === editingRecord.id);
+        if (existingSnap && existingSnap.publicEnabled) {
+          const synced = sanitizePublicSnapshotPayload({
+            ownerId: uid,
+            ticketId: editingRecord.id,
+            ticketNumber: clean.ticketNumber,
+            companyName: effectiveBusiness.companyName,
+            companyPhone: effectiveBusiness.phone,
+            accentColor: effectiveBusiness.accentColor,
+            deviceType: clean.deviceType,
+            deviceBrand: clean.deviceBrand,
+            status: clean.status,
+            receivedDate: clean.receivedDate,
+            dueDate: clean.dueDate,
+            nextMaintenanceDate: clean.nextMaintenanceDate,
+            warrantyDays: clean.warrantyDays,
+            serviceSummary: clean.servicePerformed || clean.reportedIssue,
+            estimatedCost: clean.estimatedCost,
+            depositPaid: clean.depositPaid,
+            currency: clean.currency,
+            publicEnabled: true,
+          });
+          const { ownerId: _so, ticketId: _st, ...syncUpdatable } = synced;
+          await updateDoc(doc(db, 'publicTickets', existingSnap.token), {
+            ...syncUpdatable,
+            updatedAt: serverTimestamp(),
+          });
+        }
         showToast(t.savedSuccess);
         if (printAfter) {
           setTimeout(() => window.print(), 120);
@@ -658,6 +686,9 @@ function WorkspaceApp() {
       if (existingSnap && existingSnap.publicEnabled) {
         await updateDoc(doc(db, 'publicTickets', existingSnap.token), {
           status: nextStatus,
+          estimatedCost: ticket.estimatedCost,
+          depositPaid: ticket.depositPaid,
+          currency: ticket.currency,
           updatedAt: serverTimestamp(),
         });
       }
@@ -728,6 +759,15 @@ function WorkspaceApp() {
         depositPaid: ticket.estimatedCost,
         updatedAt: serverTimestamp(),
       });
+      const existingSnap = publicSnapshots.find((s) => s.ticketId === ticket.id);
+      if (existingSnap && existingSnap.publicEnabled) {
+        await updateDoc(doc(db, 'publicTickets', existingSnap.token), {
+          estimatedCost: ticket.estimatedCost,
+          depositPaid: ticket.estimatedCost,
+          currency: ticket.currency,
+          updatedAt: serverTimestamp(),
+        });
+      }
       showToast(uiLang === 'fr' ? 'Solde encaissé' : 'تم تحصيل الباقي بنجاح');
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `tickets/${ticket.id}`);
@@ -1010,6 +1050,9 @@ function WorkspaceApp() {
       nextMaintenanceDate: ticket.nextMaintenanceDate,
       warrantyDays: ticket.warrantyDays,
       serviceSummary: ticket.servicePerformed || ticket.reportedIssue,
+      estimatedCost: ticket.estimatedCost,
+      depositPaid: ticket.depositPaid,
+      currency: ticket.currency,
       publicEnabled: true,
     });
     try {

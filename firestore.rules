@@ -442,7 +442,8 @@ service cloud.firestore {
           'ownerId', 'ticketId', 'ticketNumber', 'companyName', 'companyPhone',
           'accentColor', 'deviceType', 'deviceBrand', 'status',
           'receivedDate', 'dueDate', 'nextMaintenanceDate', 'warrantyDays',
-          'serviceSummary', 'publicEnabled', 'createdAt', 'updatedAt'
+          'serviceSummary', 'estimatedCost', 'depositPaid', 'currency',
+          'publicEnabled', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
@@ -463,6 +464,9 @@ service cloud.firestore {
         && (data.nextMaintenanceDate == '' || data.nextMaintenanceDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
         && (data.warrantyDays is number && data.warrantyDays >= 0 && data.warrantyDays <= 3650)
         && isBoundedString(data.serviceSummary, 0, 240)
+        && (!('estimatedCost' in data) || (data.estimatedCost is number && data.estimatedCost >= 0 && data.estimatedCost <= 10000000))
+        && (!('depositPaid' in data) || (data.depositPaid is number && data.depositPaid >= 0 && data.depositPaid <= 10000000))
+        && (!('currency' in data) || isValidCurrency(data.currency))
         && data.publicEnabled is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -781,7 +785,8 @@ service cloud.firestore {
           'ticketNumber', 'companyName', 'companyPhone', 'accentColor',
           'deviceType', 'deviceBrand', 'status',
           'receivedDate', 'dueDate', 'nextMaintenanceDate', 'warrantyDays',
-          'serviceSummary', 'publicEnabled', 'updatedAt'
+          'serviceSummary', 'estimatedCost', 'depositPaid', 'currency',
+          'publicEnabled', 'updatedAt'
         ]);
       allow delete: if isVerified()
         && isValidId(token)
