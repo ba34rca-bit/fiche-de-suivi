@@ -359,11 +359,18 @@ export function AgendaView({
             className="bg-white border border-slate-200 rounded-2xl w-full max-w-xl max-h-[94vh] flex flex-col overflow-hidden shadow-xl"
           >
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-              <h2 className="text-sm font-bold text-slate-950">
-                {editingId
-                  ? isFr ? 'Modifier le rendez-vous' : 'تعديل الموعد'
-                  : isFr ? 'Nouveau rendez-vous' : 'موعد جديد'}
-              </h2>
+              <div>
+                <h2 className="text-sm font-bold text-slate-950">
+                  {editingId
+                    ? isFr ? 'Modifier le rendez-vous' : 'تعديل الموعد'
+                    : isFr ? 'Nouveau rendez-vous' : 'موعد جديد'}
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  {isFr
+                    ? 'Collez un lien Google Maps ou une adresse pour naviguer en 1 clic le jour J.'
+                    : 'أضف العنوان أو رابط خرائط Google لفتح المسار مباشرة من الهاتف يوم الموعد.'}
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setDraft(null)}

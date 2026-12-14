@@ -347,11 +347,18 @@ export function InventoryView({
             className="bg-white border border-slate-200 rounded-2xl w-full max-w-xl overflow-hidden shadow-xl"
           >
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-              <h2 className="text-sm font-bold text-slate-950">
-                {editingId
-                  ? isFr ? 'Modifier l’article' : 'تعديل الصنف'
-                  : isFr ? 'Nouvel article de stock' : 'إضافة صنف جديد'}
-              </h2>
+              <div>
+                <h2 className="text-sm font-bold text-slate-950">
+                  {editingId
+                    ? isFr ? 'Modifier l’article' : 'تعديل الصنف'
+                    : isFr ? 'Nouvel article de stock' : 'إضافة صنف جديد'}
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  {isFr
+                    ? 'Les articles ajoutés sont directement importables dans vos Devis avec leur prix de vente.'
+                    : 'الأصناف المسجّلة هنا تصبح متاحة مباشرة للإدراج في عروض الأسعار (Devis) بسعر البيع.'}
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setDraft(null)}
@@ -466,6 +473,9 @@ export function InventoryView({
                     onChange={(e) => setDraft({ ...draft, salePrice: Number(e.target.value) || 0 })}
                     className="w-full px-2.5 py-2 font-mono border border-slate-200 rounded-lg"
                   />
+                  <span className="block text-[10px] text-slate-400 mt-0.5">
+                    {isFr ? 'Repris dans les Devis.' : 'يُستعمل في Devis.'}
+                  </span>
                 </label>
               </div>
 

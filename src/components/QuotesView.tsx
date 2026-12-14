@@ -3,9 +3,12 @@ import {
   ArrowRightLeft,
   Copy,
   FileText,
+  Info,
   MessageCircle,
+  Package,
   Plus,
   Search,
+  Sparkles,
   SquarePen,
   Trash2,
   X,
@@ -24,6 +27,7 @@ import type {
   BusinessProfileData,
   CurrencyCode,
   EquipmentCategory,
+  InventoryItemRecord,
   QuoteData,
   QuoteItem,
   QuoteRecord,
@@ -32,35 +36,77 @@ import type {
 } from '../types';
 import { QuoteReportModal } from './QuoteReportModal';
 
+export interface ExistingClientSuggestion {
+  name: string;
+  phone: string;
+  address: string;
+}
+
 interface QuotesViewProps {
   quotes: QuoteRecord[];
   business: BusinessProfileData;
   ownerId: string;
   currency: CurrencyCode;
   uiLang: UiLang;
+  inventory?: InventoryItemRecord[];
+  existingClients?: ExistingClientSuggestion[];
   onSaveQuote: (data: QuoteData, existingId?: string) => Promise<void>;
   onDeleteQuote: (quote: QuoteRecord) => Promise<void>;
   onConvertQuoteToTicket: (quote: QuoteRecord) => Promise<void>;
 }
 
 const QUOTE_STATUS_LABEL: Record<QuoteStatus, { fr: string; ar: string; cls: string }> = {
-  draft: { fr: 'Brouillon', ar: 'مسودة', cls: 'text-slate-600' },
-  sent: { fr: 'Envoyé', ar: 'مُرسَل', cls: 'text-blue-700' },
-  accepted: { fr: 'Accepté', ar: 'مقبول', cls: 'text-emerald-700' },
-  rejected: { fr: 'Refusé', ar: 'مرفوض', cls: 'text-red-700' },
-  converted: { fr: 'Converti', ar: 'محوّل لتذكرة', cls: 'text-slate-900 font-bold' },
+  draft: { fr: 'Brouillon', ar: 'مسودة', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
+  sent: { fr: 'Envoyé', ar: 'مُرسَل', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
+  accepted: { fr: 'Accepté', ar: 'مقبول', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  rejected: { fr: 'Refusé', ar: 'مرفوض', cls: 'bg-rose-50 text-rose-700 border-rose-200' },
+  converted: { fr: 'Converti', ar: 'محوّل لتذكرة', cls: 'bg-slate-900 text-white border-slate-900' },
 };
 
+const HVAC_SERVICE_PRESETS: { fr: string; ar: string }[] = [
+  { fr: 'Déplacement & Diagnostic technique', ar: 'تنقّل وتشخيص العطل' },
+  { fr: 'Entretien & Nettoyage complet Split', ar: 'صيانة وتنظيف شامل للمكيف' },
+  { fr: 'Installation Climatiseur Split (pose + mise en service)', ar: 'تركيب مكيف سبليت وتشغيل' },
+  { fr: 'Recharge gaz frigorigène R32', ar: 'تعبئة غاز التبريد R32' },
+  { fr: 'Recharge gaz frigorigène R410A', ar: 'تعبئة غاز التبريد R410A' },
+  { fr: 'Détection de fuite & Soudure cuivre', ar: 'كشف تسرب الغاز وتلحيم النحاس' },
+  { fr: 'Remplacement condensateur / carte électronique', ar: 'تغيير مكثف / لوحة إلكترونية' },
+  { fr: 'Remplacement compresseur + tirage au vide', ar: 'تغيير الضاغط + شفط الهواء' },
+];
+
+const PAYMENT_TERMS = [
+  { fr: 'Paiement : Espèces', ar: 'الدفع: نقداً' },
+  { fr: 'Paiement : Virement bancaire', ar: 'الدفع: تحويل بنكي' },
+  { fr: 'Paiement : Chèque', ar: 'الدفع: شيك' },
+];
+
+const DELAY_TERMS = [
+  { fr: 'Délai : 48h', ar: 'مدة الإنجاز: 48 ساعة' },
+  { fr: 'Délai : 3 à 5 jours', ar: 'مدة الإنجاز: 3 إلى 5 أيام' },
+  { fr: 'Délai : 1 semaine', ar: 'مدة الإنجاز: أسبوع واحد' },
+];
+
+const WARRANTY_TERMS = [
+  { fr: 'Garantie : 3 mois', ar: 'الضمان: 3 أشهر' },
+  { fr: 'Garantie : 6 mois', ar: 'الضمان: 6 أشهر' },
+  { fr: 'Garantie : 12 mois', ar: 'الضمان: 12 شهراً' },
+];
+
+function addDaysIso(baseIso: string, days: number): string {
+  const d = baseIso ? new Date(`${baseIso}T12:00:00`) : new Date();
+  if (Number.isNaN(d.getTime())) return baseIso;
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
 function createEmptyQuoteDraft(ownerId: string, currency: CurrencyCode): QuoteData {
-  const today = new Date();
-  const valid = new Date(today);
-  valid.setDate(valid.getDate() + 15);
+  const today = new Date().toISOString().slice(0, 10);
   return {
     ownerId,
     quoteNumber: generateFallbackTicketNumber('DEV'),
     status: 'draft',
-    issueDate: today.toISOString().slice(0, 10),
-    validUntil: valid.toISOString().slice(0, 10),
+    issueDate: today,
+    validUntil: addDaysIso(today, 15),
     clientName: '',
     clientPhone: '',
     clientAddress: '',
@@ -83,6 +129,8 @@ export function QuotesView({
   ownerId,
   currency,
   uiLang,
+  inventory = [],
+  existingClients = [],
   onSaveQuote,
   onDeleteQuote,
   onConvertQuoteToTicket,
@@ -94,6 +142,11 @@ export function QuotesView({
   const [draft, setDraft] = useState<QuoteData | null>(null);
   const [saving, setSaving] = useState(false);
   const [pdfQuote, setPdfQuote] = useState<QuoteRecord | null>(null);
+
+  // Rich Devis builder options (UI-level helpers mapped cleanly to existing Firestore fields)
+  const [discountMode, setDiscountMode] = useState<'amount' | 'percent'>('amount');
+  const [discountPercent, setDiscountPercent] = useState<number>(0);
+  const [acomptePct, setAcomptePct] = useState<number>(0);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -126,12 +179,19 @@ export function QuotesView({
 
   const openNew = () => {
     setEditingId(null);
+    setDiscountMode('amount');
+    setDiscountPercent(0);
+    setAcomptePct(0);
     setDraft(createEmptyQuoteDraft(ownerId, currency));
   };
 
   const openEdit = (q: QuoteRecord) => {
     const { id, createdAt: _c, updatedAt: _u, ...rest } = q;
     setEditingId(id);
+    setDiscountMode('amount');
+    setDiscountPercent(0);
+    const match = (rest.notes || '').match(/(?:Acompte|تسبيق)[^0-9]{0,10}(\d{1,3})\s*%/i);
+    setAcomptePct(match ? Math.min(100, Number(match[1])) : 0);
     setDraft({
       ...rest,
       items: rest.items.length > 0 ? rest.items.map((it) => ({ ...it })) : [{ label: '', qty: 1, unitPrice: 0 }],
@@ -140,15 +200,37 @@ export function QuotesView({
 
   const duplicateQuote = (q: QuoteRecord) => {
     const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = q;
+    const today = new Date().toISOString().slice(0, 10);
     setEditingId(null);
+    setDiscountMode('amount');
+    setDiscountPercent(0);
+    setAcomptePct(0);
     setDraft({
       ...rest,
       quoteNumber: generateFallbackTicketNumber('DEV'),
       status: 'draft',
-      issueDate: new Date().toISOString().slice(0, 10),
+      issueDate: today,
+      validUntil: addDaysIso(today, 15),
       convertedTicketNumber: '',
       items: rest.items.map((it) => ({ ...it })),
     });
+  };
+
+  const applyClientSuggestion = (clientName: string) => {
+    if (!draft) return;
+    const found = existingClients.find(
+      (c) => c.name.toLowerCase() === clientName.trim().toLowerCase(),
+    );
+    if (found) {
+      setDraft({
+        ...draft,
+        clientName: found.name,
+        clientPhone: found.phone || draft.clientPhone,
+        clientAddress: found.address || draft.clientAddress,
+      });
+    } else {
+      setDraft({ ...draft, clientName });
+    }
   };
 
   const updateItem = (idx: number, patch: Partial<QuoteItem>) => {
@@ -157,9 +239,27 @@ export function QuotesView({
     setDraft({ ...draft, items: next });
   };
 
-  const addItem = () => {
+  const addItem = (preset?: Partial<QuoteItem>) => {
     if (!draft || draft.items.length >= 20) return;
-    setDraft({ ...draft, items: [...draft.items, { label: '', qty: 1, unitPrice: 0 }] });
+    // If the last row is completely empty and we're inserting a preset, fill it cleanly
+    const lastIdx = draft.items.length - 1;
+    if (preset && lastIdx >= 0 && !draft.items[lastIdx].label.trim() && draft.items[lastIdx].unitPrice === 0) {
+      const next = [...draft.items];
+      next[lastIdx] = {
+        label: preset.label ?? '',
+        qty: preset.qty ?? 1,
+        unitPrice: preset.unitPrice ?? 0,
+      };
+      setDraft({ ...draft, items: next });
+      return;
+    }
+    setDraft({
+      ...draft,
+      items: [
+        ...draft.items,
+        { label: preset?.label ?? '', qty: preset?.qty ?? 1, unitPrice: preset?.unitPrice ?? 0 },
+      ],
+    });
   };
 
   const removeItem = (idx: number) => {
@@ -168,21 +268,59 @@ export function QuotesView({
     setDraft({ ...draft, items: next.length > 0 ? next : [{ label: '', qty: 1, unitPrice: 0 }] });
   };
 
+  const appendNoteLine = (line: string, replacePrefix?: string) => {
+    if (!draft) return;
+    const lines = (draft.notes || '')
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const filteredLines = replacePrefix
+      ? lines.filter((l) => !l.toLowerCase().startsWith(replacePrefix.toLowerCase()))
+      : lines.filter((l) => l !== line);
+    filteredLines.push(line);
+    setDraft({ ...draft, notes: filteredLines.join('\n') });
+  };
+
+  const applyAcompte = (pct: number) => {
+    setAcomptePct(pct);
+    if (!draft) return;
+    const lines = (draft.notes || '')
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l && !/(?:Acompte|تسبيق)\s*:/i.test(l));
+    if (pct > 0) {
+      lines.unshift(isFr ? `Acompte: ${pct}% à la commande` : `تسبيق: ${pct}% عند تأكيد الطلب`);
+    }
+    setDraft({ ...draft, notes: lines.join('\n') });
+  };
+
   const draftTotals = useMemo(() => {
-    if (!draft) return { subtotal: 0, taxAmount: 0, total: 0 };
+    if (!draft) return { subtotal: 0, discountAmount: 0, netHt: 0, taxAmount: 0, total: 0, acompteAmount: 0, remaining: 0 };
     const subtotal = draft.items.reduce(
       (sum, it) => sum + (Number(it.qty) || 0) * (Number(it.unitPrice) || 0),
       0,
     );
-    const taxable = Math.max(0, subtotal - (Number(draft.discount) || 0));
-    const taxAmount = taxable * ((Number(draft.taxRate) || 0) / 100);
-    return { subtotal, taxAmount, total: taxable + taxAmount };
-  }, [draft]);
+    const rawDiscount =
+      discountMode === 'percent'
+        ? subtotal * (Math.min(100, Math.max(0, Number(discountPercent) || 0)) / 100)
+        : Math.max(0, Number(draft.discount) || 0);
+    const discountAmount = Math.min(subtotal, Number(rawDiscount.toFixed(2)));
+    const netHt = Math.max(0, subtotal - discountAmount);
+    const taxAmount = netHt * ((Number(draft.taxRate) || 0) / 100);
+    const total = netHt + taxAmount;
+    const acompteAmount = acomptePct > 0 ? total * (acomptePct / 100) : 0;
+    const remaining = Math.max(0, total - acompteAmount);
+    return { subtotal, discountAmount, netHt, taxAmount, total, acompteAmount, remaining };
+  }, [draft, discountMode, discountPercent, acomptePct]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!draft || !draft.clientName.trim()) return;
-    const clean = sanitizeQuotePayload({ ...draft, ownerId });
+    const clean = sanitizeQuotePayload({
+      ...draft,
+      ownerId,
+      discount: draftTotals.discountAmount,
+    });
     setSaving(true);
     try {
       await onSaveQuote(clean, editingId ?? undefined);
@@ -193,25 +331,31 @@ export function QuotesView({
     }
   };
 
+  const handleInlineStatusChange = async (q: QuoteRecord, nextStatus: QuoteStatus) => {
+    if (q.status === nextStatus) return;
+    const { id, createdAt: _c, updatedAt: _u, ...rest } = q;
+    await onSaveQuote(sanitizeQuotePayload({ ...rest, status: nextStatus, ownerId }), id);
+  };
+
   return (
     <div className="space-y-5">
       <div className={pdfQuote ? 'no-print space-y-5' : 'space-y-5'}>
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="text-xl font-bold tracking-tight text-slate-950">
+            <h1 className="font-display text-2xl font-bold tracking-tight text-slate-950">
               {isFr ? 'Devis & Propositions' : 'عروض الأسعار (Devis)'}
             </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-sm text-slate-500 mt-1">
               {isFr
-                ? 'Créez des devis PDF professionnels et convertissez-les en fiche de suivi en un clic.'
-                : 'أنشئ عروض أسعار PDF احترافية وحوّلها إلى تذكرة عمل بضغطة زر.'}
+                ? 'Créez des devis complets (stock, prestations, remise %, acompte, TVA, conditions) et convertissez-les en fiche de suivi.'
+                : 'أنشئ عروض أسعار احترافية مع خيارات كاملة (مخزون، خدمات جاهزة، خصم، تسبيق، ضريبة وشروط) وحوّلها لتذكرة عمل.'}
             </p>
           </div>
           <button
             type="button"
             onClick={openNew}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 shadow-xs whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             {isFr ? 'Nouveau devis' : 'عرض سعر جديد'}
@@ -219,28 +363,28 @@ export function QuotesView({
         </div>
 
         {/* KPIs */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="bg-white border border-slate-200/80 rounded-2xl p-4">
-            <div className="text-xs text-slate-500">{isFr ? 'Total devis' : 'إجمالي العروض'}</div>
+        <div className="bg-white border border-slate-200/90 rounded-2xl grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-slate-200/80 rtl:divide-x-reverse overflow-hidden shadow-2xs">
+          <div className="p-4 sm:p-5">
+            <div className="text-xs font-medium text-slate-500">{isFr ? 'Total devis' : 'إجمالي العروض'}</div>
             <div className="font-mono text-2xl font-bold text-slate-950 tabular-nums mt-1">
               {kpis.totalCount}
             </div>
           </div>
-          <div className="bg-white border border-slate-200/80 rounded-2xl p-4">
-            <div className="text-xs text-slate-500">{isFr ? 'En attente' : 'قيد الانتظار'}</div>
+          <div className="p-4 sm:p-5">
+            <div className="text-xs font-medium text-slate-500">{isFr ? 'En attente' : 'قيد الانتظار'}</div>
             <div dir="ltr" className="font-mono text-xl font-bold text-slate-950 tabular-nums mt-1 rtl:text-right">
               {formatMoney(kpis.pendingTotal, currency)}
             </div>
           </div>
-          <div className="bg-white border border-slate-200/80 rounded-2xl p-4">
-            <div className="text-xs text-slate-500">{isFr ? 'Acceptés / Signés' : 'مقبولة'}</div>
+          <div className="p-4 sm:p-5">
+            <div className="text-xs font-medium text-slate-500">{isFr ? 'Acceptés / Signés' : 'مقبولة / مؤكّدة'}</div>
             <div dir="ltr" className="font-mono text-xl font-bold text-emerald-700 tabular-nums mt-1 rtl:text-right">
               {formatMoney(kpis.acceptedTotal, currency)}
             </div>
           </div>
-          <div className="bg-white border border-slate-200/80 rounded-2xl p-4">
-            <div className="text-xs text-slate-500">{isFr ? 'Convertis en fiches' : 'محوّلة لتذاكر'}</div>
-            <div className="font-mono text-2xl font-bold text-slate-950 tabular-nums mt-1">
+          <div className="p-4 sm:p-5 bg-slate-900 text-white">
+            <div className="text-xs font-medium text-slate-300">{isFr ? 'Convertis en fiches' : 'محوّلة لتذاكر'}</div>
+            <div className="font-mono text-2xl font-bold tabular-nums mt-1">
               {kpis.convertedCount}
             </div>
           </div>
@@ -254,16 +398,16 @@ export function QuotesView({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder={isFr ? 'Rechercher devis, client, téléphone...' : 'بحث برقم العرض أو الزبون...'}
-              className="w-full ps-9 pe-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-slate-900"
+              placeholder={isFr ? 'Rechercher devis, client, téléphone...' : 'بحث برقم العرض أو اسم الزبون أو الهاتف...'}
+              className="w-full ps-9 pe-3 py-2.5 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-slate-900"
             />
           </div>
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as QuoteStatus | 'all')}
-            className="px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl"
+            className="px-3 py-2.5 text-xs font-medium bg-white border border-slate-200 rounded-xl"
           >
-            <option value="all">{isFr ? 'Tous statuts' : 'كل الحالات'}</option>
+            <option value="all">{isFr ? 'Tous les statuts' : 'كل الحالات'}</option>
             {ALLOWED_QUOTE_STATUSES.map((st) => (
               <option key={st} value={st}>
                 {isFr ? QUOTE_STATUS_LABEL[st].fr : QUOTE_STATUS_LABEL[st].ar}
@@ -288,7 +432,7 @@ export function QuotesView({
             </button>
           </div>
         ) : (
-          <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden">
+          <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-2xs">
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead className="bg-slate-50/80 border-b border-slate-200 text-slate-500">
@@ -323,8 +467,8 @@ export function QuotesView({
                             {q.clientPhone || '—'}
                           </div>
                         </td>
-                        <td className="py-3 px-3 max-w-[200px]">
-                          <div className="truncate text-slate-700">
+                        <td className="py-3 px-3 max-w-[220px]">
+                          <div className="truncate text-slate-700 font-medium">
                             {q.deviceSummary || `${q.items.length} ${isFr ? 'ligne(s)' : 'بنود'}`}
                           </div>
                           {q.convertedTicketNumber && (
@@ -334,9 +478,18 @@ export function QuotesView({
                           )}
                         </td>
                         <td className="py-3 px-3 whitespace-nowrap">
-                          <span className={`font-semibold ${QUOTE_STATUS_LABEL[q.status].cls}`}>
-                            {isFr ? QUOTE_STATUS_LABEL[q.status].fr : QUOTE_STATUS_LABEL[q.status].ar}
-                          </span>
+                          <select
+                            value={q.status}
+                            onChange={(e) => handleInlineStatusChange(q, e.target.value as QuoteStatus)}
+                            aria-label={isFr ? 'Changer le statut' : 'تغيير الحالة'}
+                            className={`px-2 py-1 text-[11px] font-semibold border rounded-lg cursor-pointer focus:outline-none ${QUOTE_STATUS_LABEL[q.status].cls}`}
+                          >
+                            {ALLOWED_QUOTE_STATUSES.map((st) => (
+                              <option key={st} value={st} className="bg-white text-slate-900">
+                                {isFr ? QUOTE_STATUS_LABEL[st].fr : QUOTE_STATUS_LABEL[st].ar}
+                              </option>
+                            ))}
+                          </select>
                         </td>
                         <td dir="ltr" className="py-3 px-3 text-end font-mono font-bold text-slate-950 tabular-nums whitespace-nowrap">
                           {formatMoney(q.total, q.currency)}
@@ -365,7 +518,7 @@ export function QuotesView({
                                 type="button"
                                 onClick={() => onConvertQuoteToTicket(q)}
                                 title={isFr ? 'Convertir en Fiche' : 'تحويل لتذكرة عمل'}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800"
                               >
                                 <ArrowRightLeft className="w-3 h-3" />
                                 {isFr ? 'Fiche' : 'تذكرة'}
@@ -407,271 +560,609 @@ export function QuotesView({
         )}
       </div>
 
-      {/* Create / Edit Modal */}
+      {/* Create / Edit Full-Featured Devis Modal */}
       {draft && (
-        <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3 sm:p-5 overflow-y-auto">
+        <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-2 sm:p-5 overflow-y-auto">
           <form
             onSubmit={handleSave}
-            className="bg-white border border-slate-200 rounded-2xl w-full max-w-3xl max-h-[94vh] flex flex-col overflow-hidden shadow-xl"
+            className="bg-white border border-slate-200 rounded-2xl w-full max-w-4xl max-h-[95vh] flex flex-col overflow-hidden shadow-2xl"
           >
-            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-              <h2 className="text-sm sm:text-base font-bold text-slate-950">
-                {editingId
-                  ? isFr ? 'Modifier le devis' : 'تعديل عرض السعر'
-                  : isFr ? 'Nouveau devis' : 'عرض سعر جديد'}
-              </h2>
+            <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold text-slate-950">
+                  {editingId
+                    ? isFr ? 'Modifier le devis' : 'تعديل عرض السعر'
+                    : isFr ? 'Nouveau devis commercial' : 'إنشاء عرض سعر جديد (Devis)'}
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  {isFr
+                    ? 'Remplissez les champs requis (*). Les calculs HT, remise, TVA, TTC et acompte sont automatiques.'
+                    : 'املأ الحقول الإلزامية (*). يتم حساب المجموع، الخصم، الضريبة والتسبيق تلقائياً.'}
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setDraft(null)}
-                className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg"
+                className="p-2 text-slate-500 hover:bg-slate-200/70 rounded-xl"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <label className="block">
-                  <span className="block font-medium text-slate-600 mb-1">{isFr ? 'N° Devis' : 'رقم العرض'}</span>
-                  <input
-                    type="text"
-                    dir="ltr"
-                    required
-                    value={draft.quoteNumber}
-                    onChange={(e) => setDraft({ ...draft, quoteNumber: e.target.value.toUpperCase() })}
-                    className="w-full px-2.5 py-2 font-mono border border-slate-200 rounded-lg"
-                  />
-                </label>
-                <label className="block">
-                  <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Statut' : 'الحالة'}</span>
-                  <select
-                    value={draft.status}
-                    onChange={(e) => setDraft({ ...draft, status: e.target.value as QuoteStatus })}
-                    className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-lg"
-                  >
-                    {ALLOWED_QUOTE_STATUSES.map((st) => (
-                      <option key={st} value={st}>
-                        {isFr ? QUOTE_STATUS_LABEL[st].fr : QUOTE_STATUS_LABEL[st].ar}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="block">
-                  <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Date' : 'التاريخ'}</span>
-                  <input
-                    type="date"
-                    dir="ltr"
-                    required
-                    value={draft.issueDate}
-                    onChange={(e) => setDraft({ ...draft, issueDate: e.target.value })}
-                    className="w-full px-2.5 py-2 font-mono border border-slate-200 rounded-lg"
-                  />
-                </label>
-                <label className="block">
-                  <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Valable jusqu’au' : 'صالح حتى'}</span>
-                  <input
-                    type="date"
-                    dir="ltr"
-                    value={draft.validUntil}
-                    onChange={(e) => setDraft({ ...draft, validUntil: e.target.value })}
-                    className="w-full px-2.5 py-2 font-mono border border-slate-200 rounded-lg"
-                  />
-                </label>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <label className="block">
-                  <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Client *' : 'اسم الزبون *'}</span>
-                  <input
-                    type="text"
-                    required
-                    value={draft.clientName}
-                    onChange={(e) => setDraft({ ...draft, clientName: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg"
-                  />
-                </label>
-                <label className="block">
-                  <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Téléphone' : 'الهاتف'}</span>
-                  <input
-                    type="text"
-                    dir="ltr"
-                    value={draft.clientPhone}
-                    onChange={(e) => setDraft({ ...draft, clientPhone: e.target.value })}
-                    className="w-full px-3 py-2 font-mono border border-slate-200 rounded-lg"
-                  />
-                </label>
-                <label className="block">
-                  <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Catégorie' : 'الفئة'}</span>
-                  <select
-                    value={draft.equipmentCategory}
-                    onChange={(e) =>
-                      setDraft({ ...draft, equipmentCategory: e.target.value as EquipmentCategory })
-                    }
-                    className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-lg"
-                  >
-                    {CATEGORY_OPTIONS.map((c) => (
-                      <option key={c.key} value={c.key}>
-                        {isFr ? c.fr : c.ar}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="block">
-                  <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Objet / Appareil' : 'الموضوع / الجهاز'}</span>
-                  <input
-                    type="text"
-                    value={draft.deviceSummary}
-                    onChange={(e) => setDraft({ ...draft, deviceSummary: e.target.value })}
-                    placeholder={isFr ? 'Ex: Installation 2 splits Samsung 12000 BTU' : 'مثال: تركيب مكيفين سامسونج...'}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg"
-                  />
-                </label>
-                <label className="block">
-                  <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Adresse' : 'العنوان'}</span>
-                  <input
-                    type="text"
-                    value={draft.clientAddress}
-                    onChange={(e) => setDraft({ ...draft, clientAddress: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg"
-                  />
-                </label>
-              </div>
-
-              {/* Line items */}
-              <div className="space-y-2 pt-2 border-t border-slate-200">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-900">
-                    {isFr ? 'Lignes du devis' : 'بنود العرض'}
+            <div className="flex-1 overflow-y-auto p-6 space-y-6 text-xs">
+              {/* Section 1: Référence & Validité */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    {isFr ? '1. Référence & Validité' : '1. المرجع ومدة الصلاحية'}
                   </span>
-                  <button
-                    type="button"
-                    onClick={addItem}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 font-semibold text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200"
-                  >
-                    <Plus className="w-3 h-3" />
-                    {isFr ? 'Ajouter une ligne' : 'إضافة بند'}
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] text-slate-400">
+                      {isFr ? 'Validité rapide :' : 'صلاحية سريعة:'}
+                    </span>
+                    {[7, 15, 30].map((days) => (
+                      <button
+                        key={days}
+                        type="button"
+                        onClick={() =>
+                          setDraft({ ...draft, validUntil: addDaysIso(draft.issueDate, days) })
+                        }
+                        className="px-2 py-1 text-[10px] font-semibold bg-slate-100 text-slate-700 rounded-md hover:bg-slate-200"
+                      >
+                        +{days}{isFr ? 'j' : 'ي'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <label className="block">
+                    <span className="block font-semibold text-slate-700 mb-1">
+                      {isFr ? 'N° Devis *' : 'رقم العرض *'}
+                    </span>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      required
+                      value={draft.quoteNumber}
+                      onChange={(e) => setDraft({ ...draft, quoteNumber: e.target.value.toUpperCase() })}
+                      className="w-full px-3 py-2 font-mono bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="block font-semibold text-slate-700 mb-1">
+                      {isFr ? 'Statut' : 'الحالة'}
+                    </span>
+                    <select
+                      value={draft.status}
+                      onChange={(e) => setDraft({ ...draft, status: e.target.value as QuoteStatus })}
+                      className="w-full px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
+                    >
+                      {ALLOWED_QUOTE_STATUSES.map((st) => (
+                        <option key={st} value={st}>
+                          {isFr ? QUOTE_STATUS_LABEL[st].fr : QUOTE_STATUS_LABEL[st].ar}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="block font-semibold text-slate-700 mb-1">
+                      {isFr ? 'Date d’émission *' : 'تاريخ الإصدار *'}
+                    </span>
+                    <input
+                      type="date"
+                      dir="ltr"
+                      required
+                      value={draft.issueDate}
+                      onChange={(e) => setDraft({ ...draft, issueDate: e.target.value })}
+                      className="w-full px-2.5 py-2 font-mono bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="block font-semibold text-slate-700 mb-1">
+                      {isFr ? 'Valable jusqu’au' : 'صالح حتى'}
+                    </span>
+                    <input
+                      type="date"
+                      dir="ltr"
+                      value={draft.validUntil}
+                      onChange={(e) => setDraft({ ...draft, validUntil: e.target.value })}
+                      className="w-full px-2.5 py-2 font-mono bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* Section 2: Client & Équipement */}
+              <div className="space-y-3 pt-4 border-t border-slate-200">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    {isFr ? '2. Client & Objet du devis' : '2. بيانات الزبون والموضوع'}
+                  </span>
+                  {existingClients.length > 0 && (
+                    <select
+                      value=""
+                      onChange={(e) => {
+                        if (e.target.value) applyClientSuggestion(e.target.value);
+                      }}
+                      className="px-2.5 py-1 text-[11px] font-medium bg-slate-100 text-slate-700 rounded-lg hover:bg-slate-200 cursor-pointer"
+                    >
+                      <option value="">
+                        {isFr ? 'Choisir un client existant...' : 'اختيار زبون مسجّل...'}
+                      </option>
+                      {existingClients.map((c) => (
+                        <option key={`${c.name}-${c.phone}`} value={c.name}>
+                          {c.name} {c.phone ? `(${c.phone})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
 
-                {draft.items.map((item, idx) => (
-                  <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <label className="block">
+                    <span className="block font-semibold text-slate-700 mb-1">
+                      {isFr ? 'Client / Société *' : 'اسم الزبون / الشركة *'}
+                    </span>
                     <input
                       type="text"
                       required
-                      value={item.label}
-                      onChange={(e) => updateItem(idx, { label: e.target.value })}
-                      placeholder={isFr ? 'Prestation ou pièce...' : 'وصف الخدمة أو القطعة...'}
-                      className="col-span-6 px-2.5 py-2 border border-slate-200 rounded-lg"
+                      list="devis-client-suggestions"
+                      value={draft.clientName}
+                      onChange={(e) => applyClientSuggestion(e.target.value)}
+                      placeholder={isFr ? 'Nom complet ou raison sociale' : 'الاسم الكامل أو اسم الشركة'}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
                     />
+                    <datalist id="devis-client-suggestions">
+                      {existingClients.map((c) => (
+                        <option key={`${c.name}-${c.phone}`} value={c.name} />
+                      ))}
+                    </datalist>
+                  </label>
+                  <label className="block">
+                    <span className="block font-semibold text-slate-700 mb-1">
+                      {isFr ? 'Téléphone / WhatsApp' : 'رقم الهاتف / واتساب'}
+                    </span>
                     <input
-                      type="number"
-                      min={0}
-                      step="0.5"
+                      type="text"
                       dir="ltr"
-                      value={item.qty}
-                      onChange={(e) => updateItem(idx, { qty: Number(e.target.value) || 0 })}
-                      className="col-span-2 px-2 py-2 font-mono border border-slate-200 rounded-lg"
-                      placeholder="Qté"
+                      value={draft.clientPhone}
+                      onChange={(e) => setDraft({ ...draft, clientPhone: e.target.value })}
+                      placeholder="Ex: 06 12 34 56 78"
+                      className="w-full px-3 py-2 font-mono bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
                     />
-                    <input
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      dir="ltr"
-                      value={item.unitPrice}
-                      onChange={(e) => updateItem(idx, { unitPrice: Number(e.target.value) || 0 })}
-                      className="col-span-3 px-2 py-2 font-mono border border-slate-200 rounded-lg"
-                      placeholder="Prix"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => removeItem(idx)}
-                      className="col-span-1 flex items-center justify-center p-2 text-slate-400 hover:text-red-700"
+                  </label>
+                  <label className="block">
+                    <span className="block font-semibold text-slate-700 mb-1">
+                      {isFr ? 'Catégorie d’équipement' : 'فئة الجهاز'}
+                    </span>
+                    <select
+                      value={draft.equipmentCategory}
+                      onChange={(e) =>
+                        setDraft({ ...draft, equipmentCategory: e.target.value as EquipmentCategory })
+                      }
+                      className="w-full px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))}
-              </div>
+                      {CATEGORY_OPTIONS.map((c) => (
+                        <option key={c.key} value={c.key}>
+                          {isFr ? c.fr : c.ar}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
 
-              {/* Totals inputs */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-200">
-                <label className="block">
-                  <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Remise' : 'خصم'}</span>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    dir="ltr"
-                    value={draft.discount}
-                    onChange={(e) => setDraft({ ...draft, discount: Number(e.target.value) || 0 })}
-                    className="w-full px-2.5 py-2 font-mono border border-slate-200 rounded-lg"
-                  />
-                </label>
-                <label className="block">
-                  <span className="block font-medium text-slate-600 mb-1">{isFr ? 'TVA (%)' : 'الضريبة (%)'}</span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    step="0.5"
-                    dir="ltr"
-                    value={draft.taxRate}
-                    onChange={(e) => setDraft({ ...draft, taxRate: Number(e.target.value) || 0 })}
-                    className="w-full px-2.5 py-2 font-mono border border-slate-200 rounded-lg"
-                  />
-                </label>
-                <label className="block">
-                  <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Devise' : 'العملة'}</span>
-                  <select
-                    value={draft.currency}
-                    onChange={(e) => setDraft({ ...draft, currency: e.target.value as CurrencyCode })}
-                    className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-lg font-mono"
-                  >
-                    {ALLOWED_CURRENCIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <div className="flex flex-col justify-end text-end">
-                  <span className="text-[11px] text-slate-500">{isFr ? 'Total TTC' : 'المجموع النهائي'}</span>
-                  <span dir="ltr" className="font-mono text-lg font-bold text-slate-950 tabular-nums">
-                    {formatMoney(draftTotals.total, draft.currency)}
-                  </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="block">
+                    <span className="block font-semibold text-slate-700 mb-1">
+                      {isFr ? 'Objet / Appareil concerné' : 'الموضوع / نوع الجهاز'}
+                    </span>
+                    <input
+                      type="text"
+                      value={draft.deviceSummary}
+                      onChange={(e) => setDraft({ ...draft, deviceSummary: e.target.value })}
+                      placeholder={isFr ? 'Ex: Installation 2 splits Samsung 12000 BTU' : 'مثال: تركيب مكيفين سامسونج 12000 وحدة'}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
+                    />
+                    <span className="block text-[10px] text-slate-400 mt-0.5">
+                      {isFr ? 'Apparaît en titre principal sur le PDF.' : 'يظهر كعنوان رئيسي في أعلى عرض السعر PDF.'}
+                    </span>
+                  </label>
+                  <label className="block">
+                    <span className="block font-semibold text-slate-700 mb-1">
+                      {isFr ? 'Adresse d’intervention' : 'عنوان التدخل / الزبون'}
+                    </span>
+                    <input
+                      type="text"
+                      value={draft.clientAddress}
+                      onChange={(e) => setDraft({ ...draft, clientAddress: e.target.value })}
+                      placeholder={isFr ? 'Quartier, rue, ville...' : 'الحي، الشارع، المدينة...'}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
+                    />
+                  </label>
                 </div>
               </div>
 
-              <label className="block">
-                <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Conditions / Notes' : 'شروط وملاحظات'}</span>
+              {/* Section 3: Line Items + Stock Picker + HVAC Service Presets */}
+              <div className="space-y-3 pt-4 border-t border-slate-200">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    {isFr ? '3. Lignes du devis (prestations & pièces)' : '3. بنود العرض (الخدمات وقطع الغيار)'}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <select
+                      value=""
+                      onChange={(e) => {
+                        const preset = HVAC_SERVICE_PRESETS[Number(e.target.value)];
+                        if (preset) addItem({ label: isFr ? preset.fr : preset.ar, qty: 1, unitPrice: 0 });
+                      }}
+                      className="px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200 cursor-pointer"
+                    >
+                      <option value="">
+                        {isFr ? '+ Service HVAC rapide...' : '+ خدمة جاهزة...'}
+                      </option>
+                      {HVAC_SERVICE_PRESETS.map((p, idx) => (
+                        <option key={idx} value={idx}>
+                          {isFr ? p.fr : p.ar}
+                        </option>
+                      ))}
+                    </select>
+
+                    {inventory.length > 0 && (
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          const item = inventory.find((it) => it.id === e.target.value);
+                          if (item) {
+                            addItem({
+                              label: item.name + (item.sku ? ` (${item.sku})` : ''),
+                              qty: 1,
+                              unitPrice: item.salePrice || 0,
+                            });
+                          }
+                        }}
+                        className="px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200 cursor-pointer"
+                      >
+                        <option value="">
+                          {isFr ? '+ Importer du stock...' : '+ إضافة من المخزون...'}
+                        </option>
+                        {inventory.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.name} — {formatMoney(item.salePrice, item.currency)} ({item.quantity})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => addItem()}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800"
+                    >
+                      <Plus className="w-3 h-3" />
+                      {isFr ? 'Ligne' : 'بند جديد'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Column headers */}
+                <div className="hidden sm:grid grid-cols-12 gap-2 px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  <div className="col-span-5">{isFr ? 'Désignation / Description' : 'البيان (وصف الخدمة أو القطعة)'}</div>
+                  <div className="col-span-2 text-center">{isFr ? 'Qté' : 'الكمية'}</div>
+                  <div className="col-span-2 text-end">{isFr ? 'P.U. HT' : 'سعر الوحدة'}</div>
+                  <div className="col-span-2 text-end">{isFr ? 'Total HT' : 'الإجمالي'}</div>
+                  <div className="col-span-1" />
+                </div>
+
+                <div className="space-y-2">
+                  {draft.items.map((item, idx) => {
+                    const lineTotal = (Number(item.qty) || 0) * (Number(item.unitPrice) || 0);
+                    return (
+                      <div key={idx} className="grid grid-cols-12 gap-2 items-center bg-slate-50/70 p-2 rounded-xl border border-slate-200/70">
+                        <input
+                          type="text"
+                          required
+                          value={item.label}
+                          onChange={(e) => updateItem(idx, { label: e.target.value })}
+                          placeholder={isFr ? 'Ex: Recharge gaz R32, main d’œuvre...' : 'مثال: تعبئة غاز R32، يد عاملة...'}
+                          className="col-span-12 sm:col-span-5 px-2.5 py-2 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-slate-900"
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.5"
+                          dir="ltr"
+                          value={item.qty}
+                          onChange={(e) => updateItem(idx, { qty: Number(e.target.value) || 0 })}
+                          className="col-span-4 sm:col-span-2 px-2 py-2 font-mono text-center bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-slate-900"
+                          placeholder={isFr ? 'Qté' : 'كمية'}
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          dir="ltr"
+                          value={item.unitPrice}
+                          onChange={(e) => updateItem(idx, { unitPrice: Number(e.target.value) || 0 })}
+                          className="col-span-4 sm:col-span-2 px-2 py-2 font-mono text-end bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-slate-900"
+                          placeholder="0.00"
+                        />
+                        <div dir="ltr" className="col-span-3 sm:col-span-2 text-end font-mono font-bold text-slate-900 tabular-nums text-[11px] truncate">
+                          {formatMoney(lineTotal, draft.currency)}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => removeItem(idx)}
+                          aria-label={isFr ? 'Supprimer la ligne' : 'حذف البند'}
+                          className="col-span-1 flex items-center justify-center p-1.5 text-slate-400 hover:text-red-700 hover:bg-red-50 rounded-lg"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                  {inventory.length > 0 ? (
+                    <>
+                      <Package className="w-3.5 h-3.5" />
+                      <span>
+                        {isFr
+                          ? 'Astuce : importez directement vos articles du stock avec leur prix de vente.'
+                          : 'نصيحة: يمكنك إضافة القطع والغاز مباشرة من المخزون بسعر البيع المسجل.'}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>
+                        {isFr
+                          ? 'Astuce : utilisez « + Service HVAC rapide » pour insérer des prestations en 1 clic.'
+                          : 'نصيحة: استعمل « + خدمة جاهزة » لإدراج خدمات التبريد والتكييف بضغطة واحدة.'}
+                      </span>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Section 4: Remise (% ou montant), TVA, Acompte & Totaux */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-4 border-t border-slate-200">
+                <div className="lg:col-span-7 space-y-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    <div className="block">
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="font-semibold text-slate-700">{isFr ? 'Remise' : 'الخصم'}</span>
+                        <div className="inline-flex rounded-md border border-slate-200 overflow-hidden text-[10px] font-bold">
+                          <button
+                            type="button"
+                            onClick={() => setDiscountMode('amount')}
+                            className={`px-1.5 py-0.5 ${discountMode === 'amount' ? 'bg-slate-900 text-white' : 'bg-white text-slate-500'}`}
+                          >
+                            {draft.currency}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDiscountMode('percent')}
+                            className={`px-1.5 py-0.5 ${discountMode === 'percent' ? 'bg-slate-900 text-white' : 'bg-white text-slate-500'}`}
+                          >
+                            %
+                          </button>
+                        </div>
+                      </div>
+                      {discountMode === 'amount' ? (
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          dir="ltr"
+                          value={draft.discount}
+                          onChange={(e) => setDraft({ ...draft, discount: Number(e.target.value) || 0 })}
+                          className="w-full px-2.5 py-2 font-mono bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
+                        />
+                      ) : (
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          step="0.5"
+                          dir="ltr"
+                          value={discountPercent}
+                          onChange={(e) => setDiscountPercent(Number(e.target.value) || 0)}
+                          className="w-full px-2.5 py-2 font-mono bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
+                          placeholder="%"
+                        />
+                      )}
+                    </div>
+
+                    <label className="block">
+                      <span className="block font-semibold text-slate-700 mb-1">
+                        {isFr ? 'TVA (%)' : 'الضريبة (%)'}
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        step="0.5"
+                        dir="ltr"
+                        value={draft.taxRate}
+                        onChange={(e) => setDraft({ ...draft, taxRate: Number(e.target.value) || 0 })}
+                        className="w-full px-2.5 py-2 font-mono bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
+                      />
+                    </label>
+
+                    <label className="block col-span-2 sm:col-span-1">
+                      <span className="block font-semibold text-slate-700 mb-1">
+                        {isFr ? 'Devise' : 'العملة'}
+                      </span>
+                      <select
+                        value={draft.currency}
+                        onChange={(e) => setDraft({ ...draft, currency: e.target.value as CurrencyCode })}
+                        className="w-full px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono focus:bg-white focus:outline-none focus:border-slate-900"
+                      >
+                        {ALLOWED_CURRENCIES.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+
+                  {/* Acompte % quick selector */}
+                  <div className="space-y-1.5">
+                    <span className="block font-semibold text-slate-700">
+                      {isFr ? 'Acompte demandé à la commande' : 'التسبيق المطلوب عند التأكيد'}
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[0, 30, 50, 100].map((pct) => (
+                        <button
+                          key={pct}
+                          type="button"
+                          onClick={() => applyAcompte(pct)}
+                          className={`px-3 py-1.5 text-[11px] font-semibold rounded-lg border transition-colors ${
+                            acomptePct === pct
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          {pct === 0 ? (isFr ? 'Aucun' : 'بدون') : `${pct}%`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Live Summary Card */}
+                <div className="lg:col-span-5 bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-1.5">
+                  <div className="flex justify-between text-slate-600">
+                    <span>{isFr ? 'Sous-total HT' : 'المجموع قبل الخصم'}</span>
+                    <span dir="ltr" className="font-mono tabular-nums">
+                      {formatMoney(draftTotals.subtotal, draft.currency)}
+                    </span>
+                  </div>
+                  {draftTotals.discountAmount > 0 && (
+                    <div className="flex justify-between text-emerald-700">
+                      <span>{isFr ? 'Remise' : 'الخصم'}</span>
+                      <span dir="ltr" className="font-mono tabular-nums">
+                        −{formatMoney(draftTotals.discountAmount, draft.currency)}
+                      </span>
+                    </div>
+                  )}
+                  {draft.taxRate > 0 && (
+                    <div className="flex justify-between text-slate-600">
+                      <span>{isFr ? `TVA (${draft.taxRate}%)` : `الضريبة (${draft.taxRate}%)`}</span>
+                      <span dir="ltr" className="font-mono tabular-nums">
+                        {formatMoney(draftTotals.taxAmount, draft.currency)}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex justify-between items-baseline pt-2 mt-1 border-t border-slate-300 font-bold text-slate-950">
+                    <span>{isFr ? 'Total TTC' : 'المجموع النهائي'}</span>
+                    <span dir="ltr" className="font-mono text-lg tabular-nums">
+                      {formatMoney(draftTotals.total, draft.currency)}
+                    </span>
+                  </div>
+                  {acomptePct > 0 && (
+                    <div className="pt-1.5 border-t border-slate-200/80 text-[11px] space-y-0.5 text-slate-600">
+                      <div className="flex justify-between font-semibold">
+                        <span>{isFr ? `Acompte (${acomptePct}%)` : `التسبيق (${acomptePct}%)`}</span>
+                        <span dir="ltr" className="font-mono tabular-nums">
+                          {formatMoney(draftTotals.acompteAmount, draft.currency)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>{isFr ? 'Reste à payer' : 'الباقي عند التسليم'}</span>
+                        <span dir="ltr" className="font-mono tabular-nums">
+                          {formatMoney(draftTotals.remaining, draft.currency)}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Section 5: Conditions builder & Notes */}
+              <div className="space-y-2.5 pt-4 border-t border-slate-200">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-700">
+                    {isFr ? 'Conditions commerciales & Notes (affichées sur le PDF)' : 'الشروط التجارية والملاحظات (تظهر في ملف PDF)'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {PAYMENT_TERMS.map((item) => (
+                    <button
+                      key={item.fr}
+                      type="button"
+                      onClick={() =>
+                        appendNoteLine(isFr ? item.fr : item.ar, isFr ? 'Paiement' : 'الدفع')
+                      }
+                      className="px-2.5 py-1 text-[11px] font-medium bg-slate-100 text-slate-700 rounded-lg hover:bg-slate-200"
+                    >
+                      + {isFr ? item.fr : item.ar}
+                    </button>
+                  ))}
+                  {DELAY_TERMS.map((item) => (
+                    <button
+                      key={item.fr}
+                      type="button"
+                      onClick={() =>
+                        appendNoteLine(isFr ? item.fr : item.ar, isFr ? 'Délai' : 'مدة الإنجاز')
+                      }
+                      className="px-2.5 py-1 text-[11px] font-medium bg-slate-100 text-slate-700 rounded-lg hover:bg-slate-200"
+                    >
+                      + {isFr ? item.fr : item.ar}
+                    </button>
+                  ))}
+                  {WARRANTY_TERMS.map((item) => (
+                    <button
+                      key={item.fr}
+                      type="button"
+                      onClick={() =>
+                        appendNoteLine(isFr ? item.fr : item.ar, isFr ? 'Garantie' : 'الضمان')
+                      }
+                      className="px-2.5 py-1 text-[11px] font-medium bg-slate-100 text-slate-700 rounded-lg hover:bg-slate-200"
+                    >
+                      + {isFr ? item.fr : item.ar}
+                    </button>
+                  ))}
+                </div>
                 <textarea
-                  rows={2}
+                  rows={3}
                   value={draft.notes}
                   onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
-                  placeholder={isFr ? 'Ex: Acompte 50% à la commande, garantie 6 mois...' : 'مثال: تسبيق 50% عند التأكيد، ضمان 6 أشهر...'}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg"
+                  placeholder={
+                    isFr
+                      ? 'Ex: Acompte 50% à la commande. Garantie 6 mois pièces & main d’œuvre...'
+                      : 'مثال: تسبيق 50% عند التأكيد، ضمان 6 أشهر على القطع واليد العاملة...'
+                  }
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
                 />
-              </label>
+                <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                  <Info className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {isFr
+                      ? 'Cliquez sur les boutons ci-dessus pour ajouter rapidement paiement, délai et garantie.'
+                      : 'اضغط على الأزرار أعلاه لإدراج شروط الدفع، مدة الإنجاز والضمان تلقائياً.'}
+                  </span>
+                </div>
+              </div>
             </div>
 
-            <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
+            <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setDraft(null)}
-                className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50"
+                className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50"
               >
                 {isFr ? 'Annuler' : 'إلغاء'}
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="px-5 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-60"
+                className="px-5 py-2 text-xs font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 disabled:opacity-60"
               >
-                {saving ? (isFr ? 'Enregistrement...' : 'جارٍ الحفظ...') : isFr ? 'Enregistrer le devis' : 'حفظ عرض السعر'}
+                {saving
+                  ? isFr ? 'Enregistrement...' : 'جارٍ الحفظ...'
+                  : isFr ? 'Enregistrer le devis' : 'حفظ عرض السعر'}
               </button>
             </div>
           </form>

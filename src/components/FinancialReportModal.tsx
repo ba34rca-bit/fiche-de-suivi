@@ -23,7 +23,7 @@ export interface MonthlyBreakdownRow {
 }
 
 interface FinancialReportModalProps {
-  periodMode: 'month' | 'year';
+  periodMode: 'month' | 'year' | 'all';
   periodLabel: string;
   periodFileSlug: string;
   business: BusinessProfileData;
@@ -65,6 +65,19 @@ export function FinancialReportModal({
     printWithDocumentTitle(`Rapport-Financier-${periodFileSlug}`);
   };
 
+  const reportTitle =
+    periodMode === 'year'
+      ? isFr
+        ? 'Bilan annuel'
+        : 'التقرير المالي السنوي'
+      : periodMode === 'all'
+        ? isFr
+          ? 'Bilan global cumulé'
+          : 'التقرير المالي الشامل'
+        : isFr
+          ? 'Bilan mensuel'
+          : 'التقرير المالي الشهري';
+
   return (
     <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-2 sm:p-6 overflow-y-auto print-surface">
       <div className="w-full max-w-[900px] bg-white rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[96vh] print-surface">
@@ -72,7 +85,7 @@ export function FinancialReportModal({
         <div className="no-print px-5 py-3.5 bg-slate-50 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold text-slate-900">
-              {isFr ? 'Rapport financier PDF' : 'التقرير المالي بصيغة PDF'}
+              {isFr ? 'Rapport financier PDF' : 'التقرير المالي بصيغة PDF'} · {reportTitle}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">{periodLabel}</p>
           </div>
@@ -80,7 +93,7 @@ export function FinancialReportModal({
             <button
               type="button"
               onClick={handleDownloadPdf}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 transition-colors whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" />
               {isFr ? 'Télécharger PDF' : 'تحميل / طباعة PDF'}
@@ -88,7 +101,7 @@ export function FinancialReportModal({
             <button
               type="button"
               onClick={onClose}
-              className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-200/60 rounded-lg transition-colors"
+              className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-200/60 rounded-xl transition-colors"
               aria-label="Close"
             >
               <X className="w-4 h-4" />
@@ -128,14 +141,8 @@ export function FinancialReportModal({
               </div>
 
               <div className="text-end space-y-1 shrink-0">
-                <div className="text-xs font-semibold" style={{ color: accent }}>
-                  {periodMode === 'year'
-                    ? isFr
-                      ? 'Bilan annuel'
-                      : 'التقرير المالي السنوي'
-                    : isFr
-                      ? 'Bilan mensuel'
-                      : 'التقرير المالي الشهري'}
+                <div className="text-xs font-semibold uppercase tracking-[0.12em]" style={{ color: accent }}>
+                  {reportTitle}
                 </div>
                 <div className="text-lg font-bold text-slate-950">{periodLabel}</div>
                 <div className="text-xs font-mono text-slate-500 tabular-nums">
@@ -211,7 +218,7 @@ export function FinancialReportModal({
                     {monthlyRows.map((row) => (
                       <tr key={row.monthIndex}>
                         <td className="py-2 font-sans font-medium text-slate-900">
-                          {isFr ? row.labelFr : row.labelAr}
+                          {String(row.monthIndex + 1).padStart(2, '0')} · {isFr ? row.labelFr : row.labelAr}
                         </td>
                         <td className="py-2 px-2 text-end text-slate-500">{row.ticketCount}</td>
                         <td dir="ltr" className="py-2 px-2 text-end text-emerald-700">

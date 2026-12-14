@@ -391,11 +391,18 @@ export function ContractsView({
             className="bg-white border border-slate-200 rounded-2xl w-full max-w-2xl max-h-[94vh] flex flex-col overflow-hidden shadow-xl"
           >
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-              <h2 className="text-sm font-bold text-slate-950">
-                {editingId
-                  ? isFr ? 'Modifier le contrat' : 'تعديل العقد'
-                  : isFr ? 'Nouveau contrat d’entretien' : 'عقد صيانة جديد'}
-              </h2>
+              <div>
+                <h2 className="text-sm font-bold text-slate-950">
+                  {editingId
+                    ? isFr ? 'Modifier le contrat' : 'تعديل العقد'
+                    : isFr ? 'Nouveau contrat d’entretien' : 'عقد صيانة جديد'}
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  {isFr
+                    ? 'Planifiez vos visites périodiques : chaque visite validée calcule automatiquement la suivante.'
+                    : 'نظّم زيارات الصيانة الدورية: عند تسجيل كل زيارة يُحسب تاريخ الزيارة القادمة تلقائياً.'}
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setDraft(null)}
@@ -549,6 +556,9 @@ export function ContractsView({
                     onChange={(e) => setDraft({ ...draft, nextVisitDate: e.target.value })}
                     className="w-full px-2 py-2 font-mono border border-slate-200 rounded-lg"
                   />
+                  <span className="block text-[10px] text-slate-400 mt-0.5">
+                    {isFr ? 'Avance auto selon fréquence.' : 'يتجدد تلقائياً حسب الدورية.'}
+                  </span>
                 </label>
               </div>
 

@@ -1,12 +1,15 @@
 import { type FormEvent, useMemo, useState } from 'react';
 import {
+  CalendarRange,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Download,
   FileText,
   Plus,
+  SquarePen,
   Trash2,
+  X,
 } from 'lucide-react';
 import { ALLOWED_EXPENSE_CATEGORIES, formatMoney } from '../lib/validation';
 import type {
@@ -28,6 +31,7 @@ interface FinancesViewProps {
   currency: CurrencyCode;
   uiLang: UiLang;
   onAddExpense: (data: ExpenseEntryData) => Promise<void>;
+  onUpdateExpense: (expenseId: string, data: ExpenseEntryData) => Promise<void>;
   onDeleteExpense: (expenseId: string) => Promise<void>;
   onCollectBalance: (ticket: ServiceTicketRecord) => Promise<void>;
   onViewTicket: (ticket: ServiceTicketRecord) => void;
@@ -80,19 +84,24 @@ export function FinancesView({
   currency,
   uiLang,
   onAddExpense,
+  onUpdateExpense,
   onDeleteExpense,
   onCollectBalance,
   onViewTicket,
 }: FinancesViewProps) {
   const isFr = uiLang === 'fr';
   const now = new Date();
-  const [periodMode, setPeriodMode] = useState<'month' | 'year'>('month');
-  const [selectedYear, setSelectedYear] = useState<number>(now.getFullYear());
-  const [selectedMonth, setSelectedMonth] = useState<number>(now.getMonth()); // 0..11
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth();
+
+  const [periodMode, setPeriodMode] = useState<'month' | 'year' | 'all'>('month');
+  const [selectedYear, setSelectedYear] = useState<number>(currentYear);
+  const [selectedMonth, setSelectedMonth] = useState<number>(currentMonth); // 0..11
   const [activeTab, setActiveTab] = useState<'overview' | 'income' | 'expenses'>('overview');
   const [showReportModal, setShowReportModal] = useState(false);
 
-  // Add Expense form state
+  // Add / Edit Expense form state
+  const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
   const [expDate, setExpDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [expCategory, setExpCategory] = useState<ExpenseCategory>('gaz');
   const [expLabel, setExpLabel] = useState('');
@@ -101,38 +110,60 @@ export function FinancesView({
   const [savingExpense, setSavingExpense] = useState(false);
   const [collectingId, setCollectingId] = useState<string | null>(null);
 
+  // Build available years dynamically from existing data + sensible range
+  const availableYears = useMemo(() => {
+    const set = new Set<number>([currentYear - 2, currentYear - 1, currentYear, currentYear + 1, selectedYear]);
+    for (const t of tickets) {
+      const y = Number((t.receivedDate || '').slice(0, 4));
+      if (y >= 2000 && y <= 2100) set.add(y);
+    }
+    for (const ex of expenses) {
+      const y = Number((ex.date || '').slice(0, 4));
+      if (y >= 2000 && y <= 2100) set.add(y);
+    }
+    return Array.from(set).sort((a, b) => b - a);
+  }, [tickets, expenses, currentYear, selectedYear]);
+
   const periodPrefix =
-    periodMode === 'year'
-      ? `${selectedYear}-`
-      : `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}`;
+    periodMode === 'all'
+      ? ''
+      : periodMode === 'year'
+        ? `${selectedYear}-`
+        : `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}`;
 
   const periodLabel =
-    periodMode === 'year'
+    periodMode === 'all'
       ? isFr
-        ? `Année ${selectedYear}`
-        : `سنة ${selectedYear}`
-      : isFr
-        ? `${MONTH_NAMES_FR[selectedMonth]} ${selectedYear}`
-        : `${MONTH_NAMES_AR[selectedMonth]} ${selectedYear}`;
+        ? 'Toutes les périodes'
+        : 'كل الفترات (شامل)'
+      : periodMode === 'year'
+        ? isFr
+          ? `Année ${selectedYear}`
+          : `سنة ${selectedYear}`
+        : isFr
+          ? `${MONTH_NAMES_FR[selectedMonth]} ${selectedYear}`
+          : `${MONTH_NAMES_AR[selectedMonth]} ${selectedYear}`;
 
   const periodFileSlug =
-    periodMode === 'year'
-      ? `${selectedYear}`
-      : `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}`;
+    periodMode === 'all'
+      ? 'global'
+      : periodMode === 'year'
+        ? `${selectedYear}`
+        : `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}`;
 
   const periodTickets = useMemo(
     () =>
       tickets
-        .filter((t) => (t.receivedDate || '').startsWith(periodPrefix))
-        .sort((a, b) => b.receivedDate.localeCompare(a.receivedDate)),
+        .filter((t) => (periodPrefix ? (t.receivedDate || '').startsWith(periodPrefix) : true))
+        .sort((a, b) => (b.receivedDate || '').localeCompare(a.receivedDate || '')),
     [tickets, periodPrefix],
   );
 
   const periodExpenses = useMemo(
     () =>
       expenses
-        .filter((e) => (e.date || '').startsWith(periodPrefix))
-        .sort((a, b) => b.date.localeCompare(a.date)),
+        .filter((e) => (periodPrefix ? (e.date || '').startsWith(periodPrefix) : true))
+        .sort((a, b) => (b.date || '').localeCompare(a.date || '')),
     [expenses, periodPrefix],
   );
 
@@ -206,13 +237,32 @@ export function FinancesView({
     [expensesByCategory],
   );
 
+  const resetExpenseForm = () => {
+    setEditingExpenseId(null);
+    setExpDate(new Date().toISOString().slice(0, 10));
+    setExpCategory('gaz');
+    setExpLabel('');
+    setExpAmount('');
+    setExpNote('');
+  };
+
+  const startEditExpense = (ex: ExpenseEntryRecord) => {
+    setEditingExpenseId(ex.id);
+    setExpDate(ex.date);
+    setExpCategory(ex.category);
+    setExpLabel(ex.label);
+    setExpAmount(String(ex.amount));
+    setExpNote(ex.note || '');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleSubmitExpense = async (e: FormEvent) => {
     e.preventDefault();
     const numericAmount = Number(expAmount);
     if (!expLabel.trim() || !Number.isFinite(numericAmount) || numericAmount <= 0) return;
     setSavingExpense(true);
     try {
-      await onAddExpense({
+      const payload: ExpenseEntryData = {
         ownerId,
         date: expDate,
         category: expCategory,
@@ -220,10 +270,13 @@ export function FinancesView({
         amount: numericAmount,
         currency,
         note: expNote.trim(),
-      });
-      setExpLabel('');
-      setExpAmount('');
-      setExpNote('');
+      };
+      if (editingExpenseId) {
+        await onUpdateExpense(editingExpenseId, payload);
+      } else {
+        await onAddExpense(payload);
+      }
+      resetExpenseForm();
     } finally {
       setSavingExpense(false);
     }
@@ -282,7 +335,7 @@ export function FinancesView({
   const shiftPeriod = (delta: number) => {
     if (periodMode === 'year') {
       setSelectedYear((y) => y + delta);
-    } else {
+    } else if (periodMode === 'month') {
       const d = new Date(selectedYear, selectedMonth + delta, 1);
       setSelectedYear(d.getFullYear());
       setSelectedMonth(d.getMonth());
@@ -292,572 +345,713 @@ export function FinancesView({
   return (
     <div className={showReportModal ? 'print-surface' : 'space-y-6'}>
       <div className={showReportModal ? 'no-print space-y-6' : 'space-y-6'}>
-      {/* Header & Period Switcher */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-950">
-            {isFr ? 'Finances & Caisse' : 'الحسابات والمداخيل'}
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            {isFr
-              ? 'Suivez vos encaissements, restes clients, dépenses et bilans mensuels ou annuels.'
-              : 'تتبّع المداخيل والباقي عند الزبائن والمخروج وحساب صافي الربح الشهري والسنوي.'}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center p-1 bg-slate-200/75 rounded-lg">
+        {/* Header */}
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div>
+            <h1 className="font-display text-2xl font-bold tracking-tight text-slate-950">
+              {isFr ? 'Finances & Caisse' : 'الحسابات والصندوق (Caisse)'}
+            </h1>
+            <p className="text-sm text-slate-500 mt-1">
+              {isFr
+                ? 'Choisissez un mois, une année ou la période globale pour consulter et télécharger vos bilans PDF / CSV.'
+                : 'اختر الشهر أو السنة أو كل الفترات لعرض المداخيل والمخروج وتحميل التقرير بصيغة PDF أو Excel (CSV).'}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setPeriodMode('month')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                periodMode === 'month'
-                  ? 'bg-white text-slate-950 font-semibold shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+              onClick={handleExportCsv}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition-colors whitespace-nowrap"
             >
-              {isFr ? 'Mensuel' : 'شهري'}
+              <Download className="w-3.5 h-3.5" />
+              {isFr ? `CSV (${periodFileSlug})` : `تصدير CSV`}
             </button>
             <button
               type="button"
-              onClick={() => setPeriodMode('year')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                periodMode === 'year'
-                  ? 'bg-white text-slate-950 font-semibold shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+              onClick={() => setShowReportModal(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 shadow-xs transition-colors whitespace-nowrap"
             >
-              {isFr ? 'Annuel' : 'سنوي'}
+              <FileText className="w-3.5 h-3.5" />
+              {isFr ? `PDF · ${periodLabel}` : `تحميل PDF · ${periodLabel}`}
             </button>
           </div>
-
-          <div className="inline-flex items-center bg-white border border-slate-200 rounded-lg">
-            <button
-              type="button"
-              onClick={() => shiftPeriod(-1)}
-              className="p-2 text-slate-600 hover:text-slate-950 hover:bg-slate-50 rounded-s-lg transition-colors"
-              aria-label="Previous period"
-            >
-              {isFr ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-            </button>
-            <span className="px-3 text-xs font-semibold text-slate-900 whitespace-nowrap min-w-[110px] text-center tabular-nums">
-              {periodLabel}
-            </span>
-            <button
-              type="button"
-              onClick={() => shiftPeriod(1)}
-              className="p-2 text-slate-600 hover:text-slate-950 hover:bg-slate-50 rounded-e-lg transition-colors"
-              aria-label="Next period"
-            >
-              {isFr ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5" />
-            CSV
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowReportModal(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap"
-          >
-            <FileText className="w-3.5 h-3.5" />
-            {isFr ? 'Rapport PDF' : 'تحميل التقرير PDF'}
-          </button>
-        </div>
-      </div>
-
-      {/* Executive 4-Column KPI Strip (Single Elevation, Hairline Dividers) */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-slate-200/80 rtl:divide-x-reverse overflow-hidden">
-        <div className="p-5">
-          <div className="text-xs font-medium text-slate-500">
-            {isFr ? 'Revenus encaissés' : 'المداخيل المحصّلة'}
-          </div>
-          <div
-            dir="ltr"
-            className="font-mono text-2xl font-bold text-emerald-700 tabular-nums mt-1.5 rtl:text-right"
-          >
-            {formatMoney(totals.collected, currency)}
-          </div>
-          <div dir="ltr" className="text-xs font-mono text-slate-400 tabular-nums mt-1 rtl:text-right">
-            {isFr ? 'Facturé :' : 'المفوتر:'} {formatMoney(totals.billed, currency)}
-          </div>
         </div>
 
-        <div className="p-5">
-          <div className="text-xs font-medium text-slate-500">
-            {isFr ? 'Reste à percevoir' : 'الباقي عند الزبائن'}
-          </div>
-          <div
-            dir="ltr"
-            className="font-mono text-2xl font-bold text-amber-700 tabular-nums mt-1.5 rtl:text-right"
-          >
-            {formatMoney(totals.balance, currency)}
-          </div>
-          <div className="text-xs text-slate-400 mt-1 tabular-nums">
-            {totals.unpaidCount} {isFr ? 'fiche(s) en attente' : 'ملف غير مدفوع بالكامل'}
-          </div>
-        </div>
-
-        <div className="p-5">
-          <div className="text-xs font-medium text-slate-500">
-            {isFr ? 'Dépenses (sorties)' : 'المخروج والمصاريف'}
-          </div>
-          <div
-            dir="ltr"
-            className="font-mono text-2xl font-bold text-rose-700 tabular-nums mt-1.5 rtl:text-right"
-          >
-            {formatMoney(totals.expenses, currency)}
-          </div>
-          <div className="text-xs text-slate-400 mt-1 tabular-nums">
-            {periodExpenses.length} {isFr ? 'opération(s)' : 'عملية مسجلة'}
-          </div>
-        </div>
-
-        <div className="p-5 bg-slate-900 text-white">
-          <div className="text-xs font-medium text-slate-300">
-            {isFr ? 'Bénéfice net (caisse)' : 'الصافي (المداخيل − المخروج)'}
-          </div>
-          <div
-            dir="ltr"
-            className={`font-mono text-2xl font-bold tabular-nums mt-1.5 rtl:text-right ${
-              totals.net < 0 ? 'text-rose-300' : 'text-white'
-            }`}
-          >
-            {formatMoney(totals.net, currency)}
-          </div>
-          <div className="text-xs text-slate-400 mt-1 tabular-nums">
-            {periodTickets.length} {isFr ? 'intervention(s)' : 'ملف في الفترة'}
-          </div>
-        </div>
-      </div>
-
-      {/* Add Expense Inline Strip */}
-      <form
-        onSubmit={handleSubmitExpense}
-        className="bg-white border border-slate-200/90 rounded-2xl p-5 space-y-3"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-slate-900">
-            {isFr ? 'Ajouter une dépense (sortie de caisse)' : 'إضافة مصروف جديد (المخروج)'}
-          </h2>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5">
-          <input
-            type="date"
-            value={expDate}
-            onChange={(e) => setExpDate(e.target.value)}
-            required
-            className="lg:col-span-2 px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-slate-900"
-          />
-          <select
-            value={expCategory}
-            onChange={(e) => setExpCategory(e.target.value as ExpenseCategory)}
-            className="lg:col-span-2 px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-slate-900"
-          >
-            {ALLOWED_EXPENSE_CATEGORIES.map((cat) => (
-              <option key={cat} value={cat}>
-                {isFr ? EXPENSE_CATEGORY_LABELS[cat].fr : EXPENSE_CATEGORY_LABELS[cat].ar}
-              </option>
-            ))}
-          </select>
-          <input
-            type="text"
-            maxLength={100}
-            required
-            value={expLabel}
-            onChange={(e) => setExpLabel(e.target.value)}
-            placeholder={
-              isFr ? 'Ex : Bouteille R32 10kg, condensateur...' : 'مثال: قارورة غاز R32، مكثف، وقود...'
-            }
-            className="lg:col-span-3 px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-slate-900"
-          />
-          <input
-            type="number"
-            min={0.01}
-            step="any"
-            dir="ltr"
-            required
-            value={expAmount}
-            onChange={(e) => setExpAmount(e.target.value)}
-            placeholder={`${isFr ? 'Montant' : 'المبلغ'} (${currency})`}
-            className="lg:col-span-2 px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-slate-900"
-          />
-          <input
-            type="text"
-            maxLength={200}
-            value={expNote}
-            onChange={(e) => setExpNote(e.target.value)}
-            placeholder={isFr ? 'Note (optionnel)' : 'ملاحظة (اختياري)'}
-            className="lg:col-span-2 px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-slate-900"
-          />
-          <button
-            type="submit"
-            disabled={savingExpense || !expLabel.trim() || !expAmount}
-            className="lg:col-span-1 inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50 transition-colors whitespace-nowrap"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            {isFr ? 'Ajouter' : 'إضافة'}
-          </button>
-        </div>
-      </form>
-
-      {/* Clean Underline Tabs */}
-      <div className="border-b border-slate-200 flex items-center gap-6 overflow-x-auto">
-        {(
-          [
-            { key: 'overview', label: isFr ? 'Synthèse & Graphique' : 'الملخص والرسم البياني' },
-            {
-              key: 'income',
-              label: isFr
-                ? `Recettes & Restes (${periodTickets.length})`
-                : `المداخيل والباقي (${periodTickets.length})`,
-            },
-            {
-              key: 'expenses',
-              label: isFr
-                ? `Dépenses (${periodExpenses.length})`
-                : `المخروج (${periodExpenses.length})`,
-            },
-          ] as const
-        ).map((tab) => {
-          const active = activeTab === tab.key;
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setActiveTab(tab.key)}
-              className={`pb-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
-                active
-                  ? 'border-slate-900 text-slate-950 font-semibold'
-                  : 'border-transparent text-slate-500 hover:text-slate-900'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Tab 1: Overview & Cashflow Chart */}
-      {activeTab === 'overview' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <section className="lg:col-span-8 bg-white border border-slate-200/90 rounded-2xl p-6 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-slate-900">
-                {isFr
-                  ? `Évolution mensuelle ${selectedYear}`
-                  : `تطوّر المداخيل والمخروج خلال سنة ${selectedYear}`}
-              </h3>
-              <div className="flex items-center gap-4 text-xs text-slate-500">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-xs bg-emerald-600" />
-                  {isFr ? 'Encaissé' : 'المداخيل'}
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-xs bg-rose-500" />
-                  {isFr ? 'Dépenses' : 'المخروج'}
-                </span>
-              </div>
+        {/* Dedicated Period Picker Control Bar (Month / Year / All + Direct Dropdowns) */}
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-2xs">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500">
+              <CalendarRange className="w-4 h-4 text-slate-400" />
+              <span>{isFr ? 'Période du bilan :' : 'فترة الحسابات:'}</span>
             </div>
 
-            <div className="grid grid-cols-12 gap-1.5 sm:gap-2 items-end h-48 pt-2">
-              {monthlyRows.map((row) => {
-                const incHeight = Math.max(row.collected > 0 ? 4 : 0, Math.round((row.collected / maxBarValue) * 100));
-                const expHeight = Math.max(row.expenses > 0 ? 4 : 0, Math.round((row.expenses / maxBarValue) * 100));
-                const isSelectedMonth = periodMode === 'month' && row.monthIndex === selectedMonth;
-                return (
-                  <button
-                    key={row.monthIndex}
-                    type="button"
-                    onClick={() => {
-                      setPeriodMode('month');
-                      setSelectedMonth(row.monthIndex);
-                    }}
-                    className={`h-full flex flex-col justify-end items-center gap-1 rounded-lg px-0.5 pt-1 transition-colors ${
-                      isSelectedMonth ? 'bg-slate-100' : 'hover:bg-slate-50'
-                    }`}
-                    title={`${isFr ? row.labelFr : row.labelAr} — ${formatMoney(row.net, currency)}`}
+            <div className="inline-flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200/60">
+              {(
+                [
+                  { key: 'month', fr: 'Mensuel', ar: 'شهري' },
+                  { key: 'year', fr: 'Annuel', ar: 'سنوي' },
+                  { key: 'all', fr: 'Tout', ar: 'الكل' },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.key}
+                  type="button"
+                  onClick={() => setPeriodMode(m.key)}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
+                    periodMode === m.key
+                      ? 'bg-white text-slate-950 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {isFr ? m.fr : m.ar}
+                </button>
+              ))}
+            </div>
+
+            {periodMode !== 'all' && (
+              <div className="flex flex-wrap items-center gap-2">
+                {periodMode === 'month' && (
+                  <label className="inline-flex items-center gap-1.5">
+                    <span className="sr-only">{isFr ? 'Mois' : 'الشهر'}</span>
+                    <select
+                      value={selectedMonth}
+                      onChange={(e) => setSelectedMonth(Number(e.target.value))}
+                      aria-label={isFr ? 'Sélectionner le mois' : 'اختر الشهر'}
+                      className="px-3 py-2 text-xs font-semibold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900 cursor-pointer"
+                    >
+                      {MONTH_NAMES_FR.map((frName, idx) => (
+                        <option key={idx} value={idx}>
+                          {String(idx + 1).padStart(2, '0')} — {isFr ? frName : MONTH_NAMES_AR[idx]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+
+                <label className="inline-flex items-center gap-1.5">
+                  <span className="sr-only">{isFr ? 'Année' : 'السنة'}</span>
+                  <select
+                    value={selectedYear}
+                    onChange={(e) => setSelectedYear(Number(e.target.value))}
+                    aria-label={isFr ? 'Sélectionner l’année' : 'اختر السنة'}
+                    className="px-3 py-2 text-xs font-mono font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900 cursor-pointer"
                   >
-                    <div className="w-full flex-1 flex items-end justify-center gap-0.5 sm:gap-1">
-                      <div
-                        className="w-1.5 sm:w-2.5 bg-emerald-600 rounded-t-xs transition-all"
-                        style={{ height: `${incHeight}%` }}
-                      />
-                      <div
-                        className="w-1.5 sm:w-2.5 bg-rose-500 rounded-t-xs transition-all"
-                        style={{ height: `${expHeight}%` }}
-                      />
-                    </div>
-                    <span
-                      className={`text-[10px] font-mono tabular-nums pb-1 ${
-                        isSelectedMonth ? 'font-bold text-slate-950' : 'text-slate-400'
-                      }`}
-                    >
-                      {String(row.monthIndex + 1).padStart(2, '0')}
-                    </span>
+                    {availableYears.map((y) => (
+                      <option key={y} value={y}>
+                        {y}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <div className="inline-flex items-center bg-slate-50 border border-slate-200 rounded-xl overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => shiftPeriod(-1)}
+                    className="p-2 text-slate-600 hover:text-slate-950 hover:bg-slate-100 transition-colors"
+                    aria-label={isFr ? 'Période précédente' : 'الفترة السابقة'}
+                  >
+                    {isFr ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
                   </button>
-                );
-              })}
-            </div>
-
-            <div className="overflow-x-auto border-t border-slate-100 pt-4">
-              <table className="w-full text-xs border-collapse">
-                <thead>
-                  <tr className="text-slate-500 font-medium border-b border-slate-200">
-                    <th className="py-2 text-start">{isFr ? 'Mois' : 'الشهر'}</th>
-                    <th className="py-2 px-2 text-end">{isFr ? 'Encaissé' : 'المداخيل'}</th>
-                    <th className="py-2 px-2 text-end">{isFr ? 'Reste' : 'الباقي'}</th>
-                    <th className="py-2 px-2 text-end">{isFr ? 'Dépenses' : 'المخروج'}</th>
-                    <th className="py-2 ps-2 text-end">{isFr ? 'Net' : 'الصافي'}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 font-mono tabular-nums">
-                  {monthlyRows.map((row) => (
-                    <tr
-                      key={row.monthIndex}
-                      className={
-                        periodMode === 'month' && row.monthIndex === selectedMonth
-                          ? 'bg-slate-50 font-semibold'
-                          : 'hover:bg-slate-50/60'
-                      }
-                    >
-                      <td className="py-2 font-sans text-slate-900">
-                        {isFr ? row.labelFr : row.labelAr}
-                      </td>
-                      <td dir="ltr" className="py-2 px-2 text-end text-emerald-700">
-                        {formatMoney(row.collected, currency)}
-                      </td>
-                      <td dir="ltr" className="py-2 px-2 text-end text-amber-700">
-                        {formatMoney(row.balance, currency)}
-                      </td>
-                      <td dir="ltr" className="py-2 px-2 text-end text-rose-700">
-                        {formatMoney(row.expenses, currency)}
-                      </td>
-                      <td
-                        dir="ltr"
-                        className={`py-2 ps-2 text-end font-semibold ${
-                          row.net < 0 ? 'text-rose-700' : 'text-slate-900'
-                        }`}
-                      >
-                        {formatMoney(row.net, currency)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <section className="lg:col-span-4 bg-white border border-slate-200/90 rounded-2xl p-6 space-y-5">
-            <h3 className="text-sm font-bold text-slate-900">
-              {isFr ? 'Dépenses par catégorie' : 'توزيع المخروج حسب الصنف'}
-            </h3>
-
-            {expensesByCategory.length === 0 ? (
-              <p className="text-xs text-slate-500 leading-relaxed">
-                {isFr
-                  ? 'Aucune dépense enregistrée sur cette période. Utilisez le formulaire ci-dessus pour suivre le gaz, les pièces et le transport.'
-                  : 'لا توجد مصاريف مسجلة في هذه الفترة. استعمل النموذج أعلاه لتسجيل الغاز وقطع الغيار والوقود.'}
-              </p>
-            ) : (
-              <div className="space-y-4">
-                {expensesByCategory.map((row) => (
-                  <div key={row.cat} className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-slate-700">
-                        {isFr
-                          ? EXPENSE_CATEGORY_LABELS[row.cat].fr
-                          : EXPENSE_CATEGORY_LABELS[row.cat].ar}
-                      </span>
-                      <span dir="ltr" className="font-mono font-semibold text-slate-900 tabular-nums">
-                        {formatMoney(row.total, currency)}
-                      </span>
-                    </div>
-                    <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-rose-600 rounded-full"
-                        style={{ width: `${Math.round((row.total / maxExpCatValue) * 100)}%` }}
-                      />
-                    </div>
-                  </div>
-                ))}
+                  <button
+                    type="button"
+                    onClick={() => shiftPeriod(1)}
+                    className="p-2 text-slate-600 hover:text-slate-950 hover:bg-slate-100 border-s border-slate-200 transition-colors"
+                    aria-label={isFr ? 'Période suivante' : 'الفترة التالية'}
+                  >
+                    {isFr ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
             )}
+          </div>
 
-            <div className="pt-5 border-t border-slate-100 space-y-2 text-xs">
-              <div className="flex items-center justify-between text-slate-600">
-                <span>{isFr ? 'Taux d’encaissement' : 'نسبة التحصيل'}</span>
-                <span dir="ltr" className="font-mono font-semibold text-slate-900 tabular-nums">
-                  {totals.billed > 0 ? `${Math.round((totals.collected / totals.billed) * 100)}%` : '—'}
-                </span>
-              </div>
-              <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-emerald-600 rounded-full"
-                  style={{
-                    width: `${totals.billed > 0 ? Math.min(100, Math.round((totals.collected / totals.billed) * 100)) : 0}%`,
-                  }}
-                />
-              </div>
-            </div>
-          </section>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setPeriodMode('month');
+                setSelectedYear(currentYear);
+                setSelectedMonth(currentMonth);
+              }}
+              className="px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200/80 rounded-lg transition-colors"
+            >
+              {isFr ? 'Ce mois' : 'هذا الشهر'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPeriodMode('year');
+                setSelectedYear(currentYear);
+              }}
+              className="px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200/80 rounded-lg transition-colors"
+            >
+              {isFr ? `Année ${currentYear}` : `سنة ${currentYear}`}
+            </button>
+          </div>
         </div>
-      )}
 
-      {/* Tab 2: Income & Balances */}
-      {activeTab === 'income' && (
-        <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden">
-          {periodTickets.length === 0 ? (
-            <div className="p-10 text-center text-sm text-slate-500">
-              {isFr ? 'Aucune intervention enregistrée sur cette période.' : 'لا توجد ملفات خلال هذه الفترة.'}
+        {/* Executive 4-Column KPI Strip */}
+        <div className="bg-white border border-slate-200/90 rounded-2xl grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-slate-200/80 rtl:divide-x-reverse overflow-hidden shadow-2xs">
+          <div className="p-5">
+            <div className="text-xs font-medium text-slate-500">
+              {isFr ? 'Revenus encaissés' : 'المداخيل المحصّلة'}
             </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                    <th className="py-3 px-4 text-start">{isFr ? 'Réf. / Date' : 'المرجع / التاريخ'}</th>
-                    <th className="py-3 px-3 text-start">{isFr ? 'Client' : 'الزبون'}</th>
-                    <th className="py-3 px-3 text-end">{isFr ? 'Total' : 'الإجمالي'}</th>
-                    <th className="py-3 px-3 text-end">{isFr ? 'Encaissé' : 'المدفوع'}</th>
-                    <th className="py-3 px-3 text-end">{isFr ? 'Reste' : 'الباقي'}</th>
-                    <th className="py-3 px-4 text-end">{isFr ? 'Action' : 'إجراء'}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {periodTickets.map((t) => {
-                    const paid = Math.min(t.estimatedCost || 0, t.depositPaid || 0);
-                    const rest = Math.max(0, (t.estimatedCost || 0) - (t.depositPaid || 0));
-                    const locked = t.status === 'delivered';
-                    return (
-                      <tr key={t.id} className="hover:bg-slate-50/60">
-                        <td className="py-3 px-4 whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => onViewTicket(t)}
-                            dir="ltr"
-                            className="font-mono text-xs font-bold text-slate-900 hover:text-blue-700 hover:underline tabular-nums"
-                          >
-                            {t.ticketNumber}
-                          </button>
-                          <div className="text-[11px] font-mono text-slate-400 tabular-nums">
-                            {t.receivedDate}
-                          </div>
-                        </td>
-                        <td className="py-3 px-3">
-                          <div className="font-medium text-slate-900">{t.clientName}</div>
-                          <div className="text-xs text-slate-500">{t.deviceType}</div>
-                        </td>
-                        <td dir="ltr" className="py-3 px-3 font-mono text-xs text-end tabular-nums whitespace-nowrap">
-                          {formatMoney(t.estimatedCost, t.currency)}
-                        </td>
-                        <td dir="ltr" className="py-3 px-3 font-mono text-xs font-semibold text-emerald-700 text-end tabular-nums whitespace-nowrap">
-                          {formatMoney(paid, t.currency)}
-                        </td>
-                        <td
-                          dir="ltr"
-                          className={`py-3 px-3 font-mono text-xs font-semibold text-end tabular-nums whitespace-nowrap ${
-                            rest > 0 ? 'text-amber-700' : 'text-slate-400'
+            <div
+              dir="ltr"
+              className="font-mono text-2xl font-bold text-emerald-700 tabular-nums mt-1.5 rtl:text-right"
+            >
+              {formatMoney(totals.collected, currency)}
+            </div>
+            <div dir="ltr" className="text-xs font-mono text-slate-400 tabular-nums mt-1 rtl:text-right">
+              {isFr ? 'Facturé :' : 'المفوتر:'} {formatMoney(totals.billed, currency)}
+            </div>
+          </div>
+
+          <div className="p-5">
+            <div className="text-xs font-medium text-slate-500">
+              {isFr ? 'Reste à percevoir' : 'الباقي عند الزبائن'}
+            </div>
+            <div
+              dir="ltr"
+              className="font-mono text-2xl font-bold text-amber-700 tabular-nums mt-1.5 rtl:text-right"
+            >
+              {formatMoney(totals.balance, currency)}
+            </div>
+            <div className="text-xs text-slate-400 mt-1 tabular-nums">
+              {totals.unpaidCount} {isFr ? 'fiche(s) en attente' : 'ملف غير مدفوع بالكامل'}
+            </div>
+          </div>
+
+          <div className="p-5">
+            <div className="text-xs font-medium text-slate-500">
+              {isFr ? 'Dépenses (sorties)' : 'المخروج والمصاريف'}
+            </div>
+            <div
+              dir="ltr"
+              className="font-mono text-2xl font-bold text-rose-700 tabular-nums mt-1.5 rtl:text-right"
+            >
+              {formatMoney(totals.expenses, currency)}
+            </div>
+            <div className="text-xs text-slate-400 mt-1 tabular-nums">
+              {periodExpenses.length} {isFr ? 'opération(s)' : 'عملية مسجلة'}
+            </div>
+          </div>
+
+          <div className="p-5 bg-slate-900 text-white">
+            <div className="text-xs font-medium text-slate-300">
+              {isFr ? 'Bénéfice net (caisse)' : 'الصافي (المداخيل − المخروج)'}
+            </div>
+            <div
+              dir="ltr"
+              className={`font-mono text-2xl font-bold tabular-nums mt-1.5 rtl:text-right ${
+                totals.net < 0 ? 'text-rose-300' : 'text-white'
+              }`}
+            >
+              {formatMoney(totals.net, currency)}
+            </div>
+            <div className="text-xs text-slate-400 mt-1 tabular-nums">
+              {periodTickets.length} {isFr ? 'intervention(s)' : 'ملف في الفترة'}
+            </div>
+          </div>
+        </div>
+
+        {/* Add / Edit Expense Form with Explicit Labels & Helper Hints */}
+        <form
+          onSubmit={handleSubmitExpense}
+          className={`bg-white border rounded-2xl p-5 space-y-4 transition-colors ${
+            editingExpenseId ? 'border-slate-900 ring-1 ring-slate-900/10' : 'border-slate-200/90'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                {editingExpenseId
+                  ? isFr
+                    ? 'Modifier la dépense sélectionnée'
+                    : 'تعديل المصروف المحدد'
+                  : isFr
+                    ? 'Enregistrer une dépense (sortie de caisse)'
+                    : 'إضافة مصروف جديد (المخروج)'}
+              </h2>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                {isFr
+                  ? 'Gaz, pièces détachées, carburant, outillage... automatiquement déduits du bénéfice net.'
+                  : 'سجّل الغاز، قطع الغيار، الوقود أو المعدات لتُخصم تلقائياً من الصافي الشهري والسنوي.'}
+              </p>
+            </div>
+            {editingExpenseId && (
+              <button
+                type="button"
+                onClick={resetExpenseForm}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-600 bg-slate-100 rounded-lg hover:bg-slate-200"
+              >
+                <X className="w-3.5 h-3.5" />
+                {isFr ? 'Annuler' : 'إلغاء التعديل'}
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-start">
+            <label className="lg:col-span-2 block">
+              <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                {isFr ? 'Date *' : 'التاريخ *'}
+              </span>
+              <input
+                type="date"
+                value={expDate}
+                onChange={(e) => setExpDate(e.target.value)}
+                required
+                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
+              />
+            </label>
+
+            <label className="lg:col-span-2 block">
+              <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                {isFr ? 'Catégorie *' : 'الصنف *'}
+              </span>
+              <select
+                value={expCategory}
+                onChange={(e) => setExpCategory(e.target.value as ExpenseCategory)}
+                className="w-full px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
+              >
+                {ALLOWED_EXPENSE_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {isFr ? EXPENSE_CATEGORY_LABELS[cat].fr : EXPENSE_CATEGORY_LABELS[cat].ar}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="lg:col-span-3 block">
+              <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                {isFr ? 'Libellé / Description *' : 'بيان المصروف *'}
+              </span>
+              <input
+                type="text"
+                maxLength={100}
+                required
+                value={expLabel}
+                onChange={(e) => setExpLabel(e.target.value)}
+                placeholder={
+                  isFr ? 'Ex : Bouteille R32 10kg, condensateur...' : 'مثال: قارورة غاز R32، مكثف، وقود...'
+                }
+                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
+              />
+            </label>
+
+            <label className="lg:col-span-2 block">
+              <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                {isFr ? `Montant (${currency}) *` : `المبلغ (${currency}) *`}
+              </span>
+              <input
+                type="number"
+                min={0.01}
+                step="any"
+                dir="ltr"
+                required
+                value={expAmount}
+                onChange={(e) => setExpAmount(e.target.value)}
+                placeholder="0.00"
+                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
+              />
+            </label>
+
+            <label className="lg:col-span-2 block">
+              <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                {isFr ? 'Fournisseur / Note' : 'المورّد / ملاحظة'}
+              </span>
+              <input
+                type="text"
+                maxLength={200}
+                value={expNote}
+                onChange={(e) => setExpNote(e.target.value)}
+                placeholder={isFr ? 'Optionnel (ex: facture n°)' : 'اختياري (مثال: اسم المورّد)'}
+                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
+              />
+            </label>
+
+            <div className="lg:col-span-1 pt-[21px]">
+              <button
+                type="submit"
+                disabled={savingExpense || !expLabel.trim() || !expAmount}
+                className="w-full inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 disabled:opacity-50 transition-colors whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                {editingExpenseId ? (isFr ? 'MAJ' : 'حفظ') : isFr ? 'Ajouter' : 'إضافة'}
+              </button>
+            </div>
+          </div>
+        </form>
+
+        {/* Clean Underline Tabs */}
+        <div className="border-b border-slate-200 flex items-center gap-6 overflow-x-auto">
+          {(
+            [
+              { key: 'overview', label: isFr ? 'Synthèse & Graphique' : 'الملخص والرسم البياني' },
+              {
+                key: 'income',
+                label: isFr
+                  ? `Recettes & Restes (${periodTickets.length})`
+                  : `المداخيل والباقي (${periodTickets.length})`,
+              },
+              {
+                key: 'expenses',
+                label: isFr
+                  ? `Dépenses (${periodExpenses.length})`
+                  : `المخروج (${periodExpenses.length})`,
+              },
+            ] as const
+          ).map((tab) => {
+            const active = activeTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setActiveTab(tab.key)}
+                className={`pb-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                  active
+                    ? 'border-slate-900 text-slate-950 font-semibold'
+                    : 'border-transparent text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Tab 1: Overview & Cashflow Chart */}
+        {activeTab === 'overview' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <section className="lg:col-span-8 bg-white border border-slate-200/90 rounded-2xl p-6 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    {isFr
+                      ? `Évolution mensuelle ${selectedYear}`
+                      : `تطوّر المداخيل والمخروج خلال سنة ${selectedYear}`}
+                  </h3>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    {isFr
+                      ? 'Cliquez sur un mois pour afficher ses détails.'
+                      : 'اضغط على أي شهر لعرض تفاصيله وتحميل تقريره.'}
+                  </p>
+                </div>
+                <div className="flex items-center gap-4 text-xs text-slate-500">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-emerald-600" />
+                    {isFr ? 'Encaissé' : 'المداخيل'}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-rose-500" />
+                    {isFr ? 'Dépenses' : 'المخروج'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-12 gap-1.5 sm:gap-2 items-end h-48 pt-2">
+                {monthlyRows.map((row) => {
+                  const incHeight = Math.max(row.collected > 0 ? 4 : 0, Math.round((row.collected / maxBarValue) * 100));
+                  const expHeight = Math.max(row.expenses > 0 ? 4 : 0, Math.round((row.expenses / maxBarValue) * 100));
+                  const isSelectedMonth = periodMode === 'month' && row.monthIndex === selectedMonth;
+                  return (
+                    <button
+                      key={row.monthIndex}
+                      type="button"
+                      onClick={() => {
+                        setPeriodMode('month');
+                        setSelectedMonth(row.monthIndex);
+                      }}
+                      className={`h-full flex flex-col justify-end items-center gap-1 rounded-lg px-0.5 pt-1 transition-colors ${
+                        isSelectedMonth ? 'bg-slate-100 ring-1 ring-slate-200' : 'hover:bg-slate-50'
+                      }`}
+                      title={`${isFr ? row.labelFr : row.labelAr} — ${formatMoney(row.net, currency)}`}
+                    >
+                      <div className="w-full flex-1 flex items-end justify-center gap-0.5 sm:gap-1">
+                        <div
+                          className="w-1.5 sm:w-2.5 bg-emerald-600 rounded-t-xs transition-all"
+                          style={{ height: `${incHeight}%` }}
+                        />
+                        <div
+                          className="w-1.5 sm:w-2.5 bg-rose-500 rounded-t-xs transition-all"
+                          style={{ height: `${expHeight}%` }}
+                        />
+                      </div>
+                      <span
+                        className={`text-[10px] font-mono tabular-nums pb-1 ${
+                          isSelectedMonth ? 'font-bold text-slate-950' : 'text-slate-400'
+                        }`}
+                      >
+                        {String(row.monthIndex + 1).padStart(2, '0')}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="overflow-x-auto border-t border-slate-100 pt-4">
+                <table className="w-full text-xs border-collapse">
+                  <thead>
+                    <tr className="text-slate-500 font-medium border-b border-slate-200">
+                      <th className="py-2 text-start">{isFr ? 'Mois' : 'الشهر'}</th>
+                      <th className="py-2 px-2 text-end">{isFr ? 'Encaissé' : 'المداخيل'}</th>
+                      <th className="py-2 px-2 text-end">{isFr ? 'Reste' : 'الباقي'}</th>
+                      <th className="py-2 px-2 text-end">{isFr ? 'Dépenses' : 'المخروج'}</th>
+                      <th className="py-2 ps-2 text-end">{isFr ? 'Net' : 'الصافي'}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 font-mono tabular-nums">
+                    {monthlyRows.map((row) => {
+                      const isRowActive = periodMode === 'month' && row.monthIndex === selectedMonth;
+                      return (
+                        <tr
+                          key={row.monthIndex}
+                          onClick={() => {
+                            setPeriodMode('month');
+                            setSelectedMonth(row.monthIndex);
+                          }}
+                          className={`cursor-pointer transition-colors ${
+                            isRowActive ? 'bg-slate-100/80 font-semibold' : 'hover:bg-slate-50/70'
                           }`}
                         >
-                          {formatMoney(rest, t.currency)}
-                        </td>
-                        <td className="py-3 px-4 text-end whitespace-nowrap">
-                          {rest === 0 ? (
-                            <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              {isFr ? 'Soldé' : 'مدفوع'}
-                            </span>
-                          ) : locked ? (
-                            <span className="text-xs text-slate-400">
-                              {isFr ? 'Clôturé' : 'مغلق'}
-                            </span>
-                          ) : (
+                          <td className="py-2 font-sans text-slate-900">
+                            {isFr ? row.labelFr : row.labelAr}
+                          </td>
+                          <td dir="ltr" className="py-2 px-2 text-end text-emerald-700">
+                            {formatMoney(row.collected, currency)}
+                          </td>
+                          <td dir="ltr" className="py-2 px-2 text-end text-amber-700">
+                            {formatMoney(row.balance, currency)}
+                          </td>
+                          <td dir="ltr" className="py-2 px-2 text-end text-rose-700">
+                            {formatMoney(row.expenses, currency)}
+                          </td>
+                          <td
+                            dir="ltr"
+                            className={`py-2 ps-2 text-end font-semibold ${
+                              row.net < 0 ? 'text-rose-700' : 'text-slate-900'
+                            }`}
+                          >
+                            {formatMoney(row.net, currency)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section className="lg:col-span-4 bg-white border border-slate-200/90 rounded-2xl p-6 space-y-5">
+              <h3 className="text-sm font-bold text-slate-900">
+                {isFr ? 'Dépenses par catégorie' : 'توزيع المخروج حسب الصنف'}
+              </h3>
+
+              {expensesByCategory.length === 0 ? (
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  {isFr
+                    ? 'Aucune dépense enregistrée sur cette période. Utilisez le formulaire ci-dessus pour suivre le gaz, les pièces et le transport.'
+                    : 'لا توجد مصاريف مسجلة في هذه الفترة. استعمل النموذج أعلاه لتسجيل الغاز وقطع الغيار والوقود.'}
+                </p>
+              ) : (
+                <div className="space-y-4">
+                  {expensesByCategory.map((row) => (
+                    <div key={row.cat} className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-medium text-slate-700">
+                          {isFr
+                            ? EXPENSE_CATEGORY_LABELS[row.cat].fr
+                            : EXPENSE_CATEGORY_LABELS[row.cat].ar}
+                        </span>
+                        <span dir="ltr" className="font-mono font-semibold text-slate-900 tabular-nums">
+                          {formatMoney(row.total, currency)}
+                        </span>
+                      </div>
+                      <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-rose-600 rounded-full"
+                          style={{ width: `${Math.round((row.total / maxExpCatValue) * 100)}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="pt-5 border-t border-slate-100 space-y-2 text-xs">
+                <div className="flex items-center justify-between text-slate-600">
+                  <span>{isFr ? 'Taux d’encaissement' : 'نسبة التحصيل'}</span>
+                  <span dir="ltr" className="font-mono font-semibold text-slate-900 tabular-nums">
+                    {totals.billed > 0 ? `${Math.round((totals.collected / totals.billed) * 100)}%` : '—'}
+                  </span>
+                </div>
+                <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-600 rounded-full"
+                    style={{
+                      width: `${totals.billed > 0 ? Math.min(100, Math.round((totals.collected / totals.billed) * 100)) : 0}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {/* Tab 2: Income & Balances */}
+        {activeTab === 'income' && (
+          <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden">
+            {periodTickets.length === 0 ? (
+              <div className="p-10 text-center text-sm text-slate-500">
+                {isFr ? 'Aucune intervention enregistrée sur cette période.' : 'لا توجد ملفات خلال هذه الفترة.'}
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                      <th className="py-3 px-4 text-start">{isFr ? 'Réf. / Date' : 'المرجع / التاريخ'}</th>
+                      <th className="py-3 px-3 text-start">{isFr ? 'Client' : 'الزبون'}</th>
+                      <th className="py-3 px-3 text-end">{isFr ? 'Total' : 'الإجمالي'}</th>
+                      <th className="py-3 px-3 text-end">{isFr ? 'Encaissé' : 'المدفوع'}</th>
+                      <th className="py-3 px-3 text-end">{isFr ? 'Reste' : 'الباقي'}</th>
+                      <th className="py-3 px-4 text-end">{isFr ? 'Action' : 'إجراء'}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {periodTickets.map((t) => {
+                      const paid = Math.min(t.estimatedCost || 0, t.depositPaid || 0);
+                      const rest = Math.max(0, (t.estimatedCost || 0) - (t.depositPaid || 0));
+                      return (
+                        <tr key={t.id} className="hover:bg-slate-50/60">
+                          <td className="py-3 px-4 whitespace-nowrap">
                             <button
                               type="button"
-                              disabled={collectingId === t.id}
-                              onClick={() => handleCollect(t)}
-                              className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 rounded-lg hover:bg-emerald-800 disabled:opacity-50 transition-colors"
+                              onClick={() => onViewTicket(t)}
+                              dir="ltr"
+                              className="font-mono text-xs font-bold text-slate-900 hover:underline tabular-nums"
                             >
-                              {collectingId === t.id
-                                ? '...'
-                                : isFr
-                                  ? 'Encaisser'
-                                  : 'تحصيل الباقي'}
+                              {t.ticketNumber}
                             </button>
-                          )}
+                            <div className="text-[11px] font-mono text-slate-400 tabular-nums">
+                              {t.receivedDate}
+                            </div>
+                          </td>
+                          <td className="py-3 px-3">
+                            <div className="font-medium text-slate-900">{t.clientName}</div>
+                            <div className="text-xs text-slate-500">{t.deviceType}</div>
+                          </td>
+                          <td dir="ltr" className="py-3 px-3 font-mono text-xs text-end tabular-nums whitespace-nowrap">
+                            {formatMoney(t.estimatedCost, t.currency)}
+                          </td>
+                          <td dir="ltr" className="py-3 px-3 font-mono text-xs font-semibold text-emerald-700 text-end tabular-nums whitespace-nowrap">
+                            {formatMoney(paid, t.currency)}
+                          </td>
+                          <td
+                            dir="ltr"
+                            className={`py-3 px-3 font-mono text-xs font-semibold text-end tabular-nums whitespace-nowrap ${
+                              rest > 0 ? 'text-amber-700' : 'text-slate-400'
+                            }`}
+                          >
+                            {formatMoney(rest, t.currency)}
+                          </td>
+                          <td className="py-3 px-4 text-end whitespace-nowrap">
+                            {rest === 0 ? (
+                              <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                {isFr ? 'Soldé' : 'مدفوع'}
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={collectingId === t.id}
+                                onClick={() => handleCollect(t)}
+                                className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 rounded-lg hover:bg-emerald-800 disabled:opacity-50 transition-colors"
+                              >
+                                {collectingId === t.id
+                                  ? '...'
+                                  : isFr
+                                    ? 'Encaisser'
+                                    : 'تحصيل الباقي'}
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Tab 3: Expenses List */}
+        {activeTab === 'expenses' && (
+          <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden">
+            {periodExpenses.length === 0 ? (
+              <div className="p-10 text-center text-sm text-slate-500">
+                {isFr ? 'Aucune dépense sur cette période.' : 'لا توجد مصاريف مسجلة في هذه الفترة.'}
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                      <th className="py-3 px-4 text-start">{isFr ? 'Date' : 'التاريخ'}</th>
+                      <th className="py-3 px-3 text-start">{isFr ? 'Catégorie' : 'الصنف'}</th>
+                      <th className="py-3 px-3 text-start">{isFr ? 'Libellé' : 'البيان'}</th>
+                      <th className="py-3 px-3 text-end">{isFr ? 'Montant' : 'المبلغ'}</th>
+                      <th className="py-3 px-4 text-end">{isFr ? 'Actions' : 'إجراءات'}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {periodExpenses.map((ex) => (
+                      <tr key={ex.id} className="hover:bg-slate-50/60">
+                        <td className="py-3 px-4 font-mono text-xs text-slate-500 tabular-nums whitespace-nowrap">
+                          {ex.date}
+                        </td>
+                        <td className="py-3 px-3 text-xs text-slate-700 whitespace-nowrap">
+                          {isFr ? EXPENSE_CATEGORY_LABELS[ex.category].fr : EXPENSE_CATEGORY_LABELS[ex.category].ar}
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="font-medium text-slate-900">{ex.label}</div>
+                          {ex.note && <div className="text-xs text-slate-500">{ex.note}</div>}
+                        </td>
+                        <td dir="ltr" className="py-3 px-3 font-mono text-xs font-bold text-rose-700 text-end tabular-nums whitespace-nowrap">
+                          {formatMoney(ex.amount, ex.currency)}
+                        </td>
+                        <td className="py-3 px-4 text-end whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => startEditExpense(ex)}
+                              aria-label={isFr ? 'Modifier' : 'تعديل'}
+                              title={isFr ? 'Modifier' : 'تعديل'}
+                              className="p-1.5 text-slate-500 hover:text-slate-950 hover:bg-slate-100 rounded-lg transition-colors"
+                            >
+                              <SquarePen className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onDeleteExpense(ex.id)}
+                              aria-label={isFr ? 'Supprimer' : 'حذف'}
+                              title={isFr ? 'Supprimer' : 'حذف'}
+                              className="p-1.5 text-slate-400 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
                         </td>
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Tab 3: Expenses List */}
-      {activeTab === 'expenses' && (
-        <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden">
-          {periodExpenses.length === 0 ? (
-            <div className="p-10 text-center text-sm text-slate-500">
-              {isFr ? 'Aucune dépense sur cette période.' : 'لا توجد مصاريف مسجلة في هذه الفترة.'}
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                    <th className="py-3 px-4 text-start">{isFr ? 'Date' : 'التاريخ'}</th>
-                    <th className="py-3 px-3 text-start">{isFr ? 'Catégorie' : 'الصنف'}</th>
-                    <th className="py-3 px-3 text-start">{isFr ? 'Libellé' : 'البيان'}</th>
-                    <th className="py-3 px-3 text-end">{isFr ? 'Montant' : 'المبلغ'}</th>
-                    <th className="py-3 px-4 text-end">{isFr ? 'Action' : 'حذف'}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {periodExpenses.map((ex) => (
-                    <tr key={ex.id} className="hover:bg-slate-50/60">
-                      <td className="py-3 px-4 font-mono text-xs text-slate-500 tabular-nums whitespace-nowrap">
-                        {ex.date}
-                      </td>
-                      <td className="py-3 px-3 text-xs text-slate-700 whitespace-nowrap">
-                        {isFr ? EXPENSE_CATEGORY_LABELS[ex.category].fr : EXPENSE_CATEGORY_LABELS[ex.category].ar}
-                      </td>
-                      <td className="py-3 px-3">
-                        <div className="font-medium text-slate-900">{ex.label}</div>
-                        {ex.note && <div className="text-xs text-slate-500">{ex.note}</div>}
-                      </td>
-                      <td dir="ltr" className="py-3 px-3 font-mono text-xs font-bold text-rose-700 text-end tabular-nums whitespace-nowrap">
-                        {formatMoney(ex.amount, ex.currency)}
-                      </td>
-                      <td className="py-3 px-4 text-end">
-                        <button
-                          type="button"
-                          onClick={() => onDeleteExpense(ex.id)}
-                          aria-label={isFr ? 'Supprimer' : 'حذف'}
-                          className="p-1.5 text-slate-400 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {showReportModal && (

@@ -30,6 +30,7 @@ import {
   Plus,
   QrCode,
   Search,
+  Snowflake,
   Users,
   Wallet,
   X,
@@ -637,6 +638,21 @@ function WorkspaceApp() {
     }
   };
 
+  const handleUpdateExpense = async (expenseId: string, data: ExpenseEntryData) => {
+    if (!uid) return;
+    const clean = sanitizeExpensePayload({ ...data, ownerId: uid });
+    const { ownerId: _o, ...updatable } = clean;
+    try {
+      await updateDoc(doc(db, 'expenses', expenseId), {
+        ...updatable,
+        updatedAt: serverTimestamp(),
+      });
+      showToast(t.savedSuccess);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `expenses/${expenseId}`);
+    }
+  };
+
   const handleDeleteExpense = async (expenseId: string) => {
     try {
       await deleteDoc(doc(db, 'expenses', expenseId));
@@ -1035,6 +1051,20 @@ function WorkspaceApp() {
     [tickets, selectedIds],
   );
 
+  const existingClients = useMemo(() => {
+    const map = new Map<string, { name: string; phone: string; address: string }>();
+    for (const tk of tickets) {
+      const key = (tk.clientName || '').trim().toLowerCase();
+      if (!key || map.has(key)) continue;
+      map.set(key, {
+        name: tk.clientName.trim(),
+        phone: (tk.clientPhone || '').trim(),
+        address: (tk.clientAddress || '').trim(),
+      });
+    }
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [tickets]);
+
   // Public client status tracking route (accessible without login!)
   if (publicTrackToken) {
     return (
@@ -1138,10 +1168,18 @@ function WorkspaceApp() {
     <div dir={isRtl ? 'rtl' : 'ltr'} className="min-h-screen bg-[#F4F5F7] flex">
       {/* Desktop Sidebar */}
       <aside className="no-print hidden md:flex w-64 shrink-0 bg-white border-e border-slate-200/80 flex-col sticky top-0 h-screen">
-        <div className="h-16 px-6 border-b border-slate-100 flex items-center justify-between">
-          <span className="font-display font-bold text-lg tracking-tight text-slate-950 whitespace-nowrap">
-            {t.brandName}
-          </span>
+        <div className="h-16 px-5 border-b border-slate-100 flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0 shadow-xs">
+            <Snowflake className="w-4.5 h-4.5" />
+          </div>
+          <div className="min-w-0">
+            <div className="font-display font-bold text-sm tracking-tight text-slate-950 truncate">
+              {t.brandName}
+            </div>
+            <div className="text-[10px] font-medium text-slate-400 truncate">
+              {uiLang === 'fr' ? 'Froid & Climatisation' : 'التبريد والتكييف'}
+            </div>
+          </div>
         </div>
 
         <nav className="flex-1 overflow-y-auto p-3.5 space-y-5">
@@ -1231,7 +1269,7 @@ function WorkspaceApp() {
                   value={quickLookup}
                   onChange={(e) => setQuickLookup(e.target.value)}
                   placeholder={`${t.quickLookupPlaceholder} (Ctrl+K)`}
-                  className="w-full ps-8 pe-2.5 py-1.5 text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-blue-600"
+                  className="w-full ps-8 pe-2.5 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-slate-900 transition-colors"
                 />
               </div>
               <button
@@ -1384,6 +1422,8 @@ function WorkspaceApp() {
               ownerId={uid}
               currency={effectiveBusiness.defaultCurrency}
               uiLang={uiLang}
+              inventory={inventory}
+              existingClients={existingClients}
               onSaveQuote={handleSaveQuote}
               onDeleteQuote={handleDeleteQuote}
               onConvertQuoteToTicket={handleConvertQuoteToTicket}
@@ -1433,6 +1473,7 @@ function WorkspaceApp() {
               currency={effectiveBusiness.defaultCurrency}
               uiLang={uiLang}
               onAddExpense={handleAddExpense}
+              onUpdateExpense={handleUpdateExpense}
               onDeleteExpense={handleDeleteExpense}
               onCollectBalance={handleCollectBalance}
               onViewTicket={(ticket) => setDetailTicket(ticket)}
