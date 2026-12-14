@@ -78,9 +78,19 @@ export function DeviceSticker({
 
   const outerBorderClass = showCutLine
     ? isThermal
-      ? 'border border-dashed border-black p-[5px] rounded-[4px]'
-      : 'border border-dashed border-slate-400/80 p-[5px] rounded-[11px] bg-white/80 print:border-slate-500 print:rounded-none'
+      ? 'border border-dashed border-black p-[3px] rounded-[4px] print:p-[2px]'
+      : 'border border-dashed border-slate-400/80 p-[4px] rounded-[10px] bg-white/80 print:border-slate-500 print:rounded-none print:p-[2px]'
     : '';
+
+  const printSizeGuardClass = isSmallLabel
+    ? 'print:max-h-[38mm]'
+    : size === '80x50'
+      ? 'print:max-h-[48mm]'
+      : isMedium
+        ? 'print:max-h-[68mm]'
+        : size === '100x150'
+          ? 'print:max-h-[148mm]'
+          : 'print:max-h-[206mm]';
 
   const headerStyle =
     isIndustrial
@@ -97,19 +107,21 @@ export function DeviceSticker({
   return (
     <div
       dir={isRtl ? 'rtl' : 'ltr'}
-      className={`sticker-card-print inline-block ${containerWidthClass} ${outerBorderClass} ${
+      className={`sticker-card-print inline-block box-border ${containerWidthClass} ${printSizeGuardClass} ${outerBorderClass} ${
         isThermal ? 'text-black' : 'text-slate-900'
-      } select-text`}
+      } select-text overflow-hidden`}
     >
       <div
         className={`bg-white border ${
-          isThermal ? 'border-[1.5px] border-black rounded-[3px]' : 'border-slate-900/20 rounded-[8px] shadow-[0_6px_20px_-10px_rgba(15,23,42,0.18)] print:shadow-none print:rounded-[3px]'
+          isThermal
+            ? 'border-[1.25px] border-black rounded-[2px]'
+            : 'border-slate-900/20 rounded-[8px] shadow-[0_6px_20px_-10px_rgba(15,23,42,0.18)] print:shadow-none print:rounded-[2px]'
         } overflow-hidden flex flex-col`}
       >
         {/* Header Band — Company Identity & Ticket Reference */}
         <div
           style={headerStyle}
-          className={`${isSmallLabel ? 'px-2 py-1.5' : isMini ? 'px-2.5 py-2' : 'px-3.5 py-2.5'} flex items-start justify-between gap-2`}
+          className={`${isSmallLabel ? 'px-1.5 py-1' : isMini ? 'px-2 py-1.5' : 'px-3.5 py-2.5'} flex items-center justify-between gap-1.5`}
         >
           <div className="flex items-center gap-1.5 min-w-0 flex-1">
             <BrandEmblem
@@ -119,11 +131,11 @@ export function DeviceSticker({
               accentColor={accent}
               monochrome={isThermal}
               inverted={isIndustrial || isThermal}
-              size={isSmallLabel ? 'xs' : isMini ? 'sm' : 'md'}
+              size={isSmallLabel ? 'xxs' : isMini ? 'xs' : 'md'}
             />
             <div className="min-w-0 flex-1">
               <div
-                className={`${isMicro ? 'text-[10px]' : isSlim ? 'text-[11px]' : isMini ? 'text-xs' : 'text-sm'} font-bold leading-tight truncate`}
+                className={`${isMicro ? 'text-[8.5px]' : isSlim ? 'text-[9.5px]' : isMini ? 'text-[11px]' : 'text-sm'} font-bold leading-none truncate`}
               >
                 {companyName}
               </div>
@@ -137,7 +149,7 @@ export function DeviceSticker({
                 </div>
               )}
               <div
-                className={`${isSmallLabel ? 'text-[9px] font-semibold' : 'text-[10px]'} leading-snug mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums font-mono ${
+                className={`${isSmallLabel ? 'text-[7.5px] font-semibold mt-0.5 leading-none' : 'text-[10px] leading-snug mt-0.5'} flex flex-wrap items-center gap-x-1 gap-y-0 tabular-nums font-mono ${
                   isIndustrial || isThermal ? 'text-slate-200' : mutedText
                 }`}
               >
@@ -197,7 +209,7 @@ export function DeviceSticker({
 
         {/* Status & Key Dates Bar */}
         <div
-          className={`${isSmallLabel ? 'px-2 py-0.5 text-[8.5px]' : isMini ? 'px-2.5 py-1 text-[10px]' : 'px-3.5 py-1.5 text-[11px]'} border-b ${sectionBorder} ${subtleBg} flex flex-wrap items-center justify-between gap-1.5`}
+          className={`${isSmallLabel ? 'px-1.5 py-[2px] text-[7px] leading-tight' : isMini ? 'px-2 py-0.5 text-[9px]' : 'px-3.5 py-1.5 text-[11px]'} border-b ${sectionBorder} ${subtleBg} flex items-center justify-between gap-1`}
         >
           <div className="flex items-center gap-1 font-semibold truncate" style={!isThermal ? { color: accent } : undefined}>
             <span>{statusText}</span>
@@ -207,7 +219,7 @@ export function DeviceSticker({
               </span>
             )}
           </div>
-          <div className={`flex items-center gap-1 font-mono tabular-nums ${isSmallLabel ? 'text-[8px]' : 'text-[10px]'} ${mutedText}`}>
+          <div className={`flex items-center gap-1 font-mono tabular-nums shrink-0 ${isSmallLabel ? 'text-[6.8px]' : 'text-[9.5px]'} ${mutedText}`}>
             <span>
               {isSmallLabel ? '' : `${labels.received}: `}
               <strong className={strongText}>{ticket.receivedDate}</strong>
@@ -231,42 +243,42 @@ export function DeviceSticker({
           </div>
         </div>
 
-        {/* Ultra-Compact HVAC Unit Sticker (60x40 / 70x40) */}
+        {/* Ultra-Compact HVAC Unit Sticker (60x40 / 70x40) — calibrated strictly to 40mm height */}
         {isSmallLabel ? (
-          <div className={`${isMicro ? 'p-1.5 gap-1.5' : 'p-2 gap-2'} flex items-center justify-between`}>
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="flex items-baseline justify-between gap-1.5">
-                <span className={`${isMicro ? 'text-[10px]' : 'text-[11px]'} font-bold leading-tight truncate`}>
+          <div className={`${isMicro ? 'p-1 gap-1' : 'px-1.5 py-1 gap-1.5'} flex items-center justify-between`}>
+            <div className="min-w-0 flex-1 space-y-[2px]">
+              <div className="flex items-baseline justify-between gap-1">
+                <span className={`${isMicro ? 'text-[8px]' : 'text-[8.5px]'} font-bold leading-tight truncate`}>
                   {ticket.clientName || '—'}
                 </span>
                 <span
                   dir="ltr"
-                  className={`${isMicro ? 'text-[8.5px]' : 'text-[9.5px]'} font-mono tabular-nums shrink-0 ${strongText}`}
+                  className={`${isMicro ? 'text-[7px]' : 'text-[7.5px]'} font-mono tabular-nums shrink-0 ${strongText}`}
                 >
                   {ticket.clientPhone || '—'}
                 </span>
               </div>
 
-              <div className={`pt-0.5 border-t ${sectionBorder}`}>
-                <div className={`${isMicro ? 'text-[9px]' : 'text-[10px]'} font-semibold leading-tight truncate`}>
+              <div className={`pt-[2px] border-t ${sectionBorder}`}>
+                <div className={`${isMicro ? 'text-[7.5px]' : 'text-[8px]'} font-semibold leading-tight truncate`}>
                   {deviceLabel || '—'}
                 </div>
                 {ticket.serialNumber && (
                   <div
                     dir="ltr"
-                    className={`text-[8px] font-mono truncate ${mutedText} ${isRtl ? 'text-right' : 'text-left'}`}
+                    className={`text-[6.8px] leading-tight font-mono truncate ${mutedText} ${isRtl ? 'text-right' : 'text-left'}`}
                   >
                     S/N: {ticket.serialNumber}
                   </div>
                 )}
               </div>
 
-              <div className={`${isMicro ? 'text-[8.5px]' : 'text-[9.5px]'} leading-snug line-clamp-1 ${mutedText}`}>
+              <div className={`${isMicro ? 'text-[7px]' : 'text-[7.5px]'} leading-tight line-clamp-1 ${mutedText}`}>
                 {ticket.servicePerformed || ticket.reportedIssue || '—'}
               </div>
 
               {ticket.estimatedCost > 0 && (
-                <div className={`pt-0.5 border-t ${sectionBorder} flex items-center justify-between text-[8.5px] font-mono tabular-nums`}>
+                <div className={`pt-[2px] border-t ${sectionBorder} flex items-center justify-between text-[7.5px] leading-tight font-mono tabular-nums`}>
                   <span className={mutedText}>{labels.balance}</span>
                   <strong className={strongText}>{formatMoney(balance, ticket.currency)}</strong>
                 </div>
@@ -274,10 +286,10 @@ export function DeviceSticker({
             </div>
 
             <div className="shrink-0 flex flex-col items-center">
-              <div className={`p-0.5 border ${sectionBorder} bg-white`}>
+              <div className={`p-[2px] border ${sectionBorder} bg-white`}>
                 <QRCodeSVG
                   value={qrPayload}
-                  size={isMicro ? 46 : 54}
+                  size={isMicro ? 40 : 44}
                   level="M"
                   fgColor="#000000"
                   bgColor="#FFFFFF"
@@ -286,46 +298,46 @@ export function DeviceSticker({
             </div>
           </div>
         ) : isMini ? (
-          <div className="p-2.5 flex items-start justify-between gap-2.5">
-            <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="p-2 flex items-start justify-between gap-2">
+            <div className="min-w-0 flex-1 space-y-1">
               <div>
-                <div className={`text-[9px] ${mutedText}`}>{labels.client}</div>
-                <div className="text-xs font-semibold leading-tight truncate">
+                <div className={`text-[8.5px] ${mutedText}`}>{labels.client}</div>
+                <div className="text-[11px] font-semibold leading-tight truncate">
                   {ticket.clientName || '—'}
                 </div>
-                <div dir="ltr" className={`text-[10px] font-mono tabular-nums ${isRtl ? 'text-right' : 'text-left'}`}>
+                <div dir="ltr" className={`text-[9.5px] font-mono tabular-nums ${isRtl ? 'text-right' : 'text-left'}`}>
                   {ticket.clientPhone || '—'}
                 </div>
               </div>
-              <div className={`pt-1 border-t ${sectionBorder}`}>
-                <div className="text-[11px] font-medium leading-tight truncate">
+              <div className={`pt-0.5 border-t ${sectionBorder}`}>
+                <div className="text-[10px] font-medium leading-tight truncate">
                   {deviceLabel || '—'}
                 </div>
                 {ticket.serialNumber && (
-                  <div dir="ltr" className={`text-[9px] font-mono truncate ${mutedText} ${isRtl ? 'text-right' : 'text-left'}`}>
+                  <div dir="ltr" className={`text-[8.5px] font-mono truncate ${mutedText} ${isRtl ? 'text-right' : 'text-left'}`}>
                     S/N: {ticket.serialNumber}
                   </div>
                 )}
               </div>
-              <div className={`text-[10px] leading-snug line-clamp-2 ${mutedText}`}>
+              <div className={`text-[9.5px] leading-tight line-clamp-2 ${mutedText}`}>
                 {ticket.reportedIssue || '—'}
               </div>
-              <div className={`pt-1 border-t ${sectionBorder} flex items-center justify-between text-[10px] font-mono tabular-nums`}>
+              <div className={`pt-0.5 border-t ${sectionBorder} flex items-center justify-between text-[9.5px] font-mono tabular-nums`}>
                 <span>{labels.balance}:</span>
                 <strong className={strongText}>{formatMoney(balance, ticket.currency)}</strong>
               </div>
             </div>
-            <div className="shrink-0 flex flex-col items-center gap-1">
-              <div className={`p-1 border ${sectionBorder} bg-white`}>
+            <div className="shrink-0 flex flex-col items-center gap-0.5">
+              <div className={`p-0.5 border ${sectionBorder} bg-white`}>
                 <QRCodeSVG
                   value={qrPayload}
-                  size={66}
+                  size={58}
                   level="M"
                   fgColor="#000000"
                   bgColor="#FFFFFF"
                 />
               </div>
-              <span className={`text-[8px] ${mutedText}`}>{labels.scanHint}</span>
+              <span className={`text-[7.5px] ${mutedText}`}>{labels.scanHint}</span>
             </div>
           </div>
         ) : (
@@ -497,8 +509,8 @@ export function DeviceSticker({
         {/* Footer — Legal / Warranty Terms */}
         <div
           className={`border-t ${sectionBorder} ${subtleBg} ${
-            isMini ? 'px-2.5 py-1 text-[8px]' : 'px-3.5 py-2 text-[9px]'
-          } leading-snug ${mutedText} flex items-center justify-between gap-2`}
+            isSmallLabel ? 'px-1.5 py-[2px] text-[6.3px]' : isMini ? 'px-2 py-0.5 text-[7.5px]' : 'px-3.5 py-2 text-[9px]'
+          } leading-tight ${mutedText} flex items-center justify-between gap-2`}
         >
           <span className="truncate">
             {business.warrantyNote || (lang === 'fr' ? 'Conserver cette étiquette lors du retrait.' : 'يرجى الاحتفاظ بهذا الملصق عند الاستلام.')}

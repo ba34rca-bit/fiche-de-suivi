@@ -19,7 +19,7 @@ interface BrandEmblemProps {
   accentColor: string;
   monochrome?: boolean;
   inverted?: boolean;
-  size?: 'xs' | 'sm' | 'md' | 'lg';
+  size?: 'xxs' | 'xs' | 'sm' | 'md' | 'lg';
 }
 
 const ICONS: Record<BrandMarkKey, typeof Wrench> = {
@@ -47,21 +47,25 @@ export function BrandEmblem({
   const Icon = ICONS[mark] ?? Wrench;
 
   const boxClass =
-    size === 'xs'
-      ? 'w-6 h-6 rounded'
-      : size === 'sm'
-        ? 'w-7 h-7 rounded-md'
-        : size === 'lg'
-          ? 'w-11 h-11 rounded-lg'
-          : 'w-9 h-9 rounded-md';
+    size === 'xxs'
+      ? 'w-5 h-5 rounded-[3px]'
+      : size === 'xs'
+        ? 'w-6 h-6 rounded'
+        : size === 'sm'
+          ? 'w-7 h-7 rounded-md'
+          : size === 'lg'
+            ? 'w-11 h-11 rounded-lg'
+            : 'w-9 h-9 rounded-md';
   const iconClass =
-    size === 'xs'
-      ? 'w-3.5 h-3.5'
-      : size === 'sm'
-        ? 'w-4 h-4'
-        : size === 'lg'
-          ? 'w-6 h-6'
-          : 'w-5 h-5';
+    size === 'xxs'
+      ? 'w-3 h-3'
+      : size === 'xs'
+        ? 'w-3.5 h-3.5'
+        : size === 'sm'
+          ? 'w-4 h-4'
+          : size === 'lg'
+            ? 'w-6 h-6'
+            : 'w-5 h-5';
 
   const shouldShowImg = Boolean(logoUrl && logoUrl.startsWith('https://') && !imgFailed);
 

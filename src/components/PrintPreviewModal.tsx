@@ -23,13 +23,13 @@ interface PrintPreviewModalProps {
   onEdit: (ticket: ServiceTicketRecord) => void;
 }
 
-const EXACT_PAGE_MM: Record<StickerSize, string> = {
-  '60x40': '60mm 40mm',
-  '70x40': '70mm 40mm',
-  '80x50': '80mm 50mm',
-  '100x70': '100mm 70mm',
-  '100x150': '100mm 150mm',
-  a5: '148mm 210mm',
+const EXACT_PAGE_DIMS: Record<StickerSize, { w: number; h: number }> = {
+  '60x40': { w: 60, h: 40 },
+  '70x40': { w: 70, h: 40 },
+  '80x50': { w: 80, h: 50 },
+  '100x70': { w: 100, h: 70 },
+  '100x150': { w: 100, h: 150 },
+  a5: { w: 148, h: 210 },
 };
 
 export function PrintPreviewModal({
@@ -47,8 +47,9 @@ export function PrintPreviewModal({
   const [size, setSize] = useState<StickerSize>(ticket.stickerSize);
   const [theme, setTheme] = useState<StickerTheme>(ticket.stickerTheme);
   const [lang, setLang] = useState<StickerLang>(ticket.stickerLang);
+  const [paperMode, setPaperMode] = useState<'thermal' | 'a4'>('thermal');
   const [copies, setCopies] = useState<1 | 2 | 3 | 4>(savedPrefs.defaultCopies);
-  const [marginMm, setMarginMm] = useState<number>(savedPrefs.printMarginMm);
+  const [marginMm, setMarginMm] = useState<number>(Math.min(savedPrefs.printMarginMm, 4));
   const [showCutLine, setShowCutLine] = useState<boolean>(savedPrefs.showCutLine);
   const [exporting, setExporting] = useState(false);
 
@@ -82,17 +83,39 @@ export function PrintPreviewModal({
     }
   };
 
+  const dims = EXACT_PAGE_DIMS[size];
+  const safeThermalPad = dims.h <= 40 ? Math.min(marginMm, 2) : Math.min(marginMm, 3);
+
+  // In Thermal Exact mode: @page margin is 0, and each sticker slot has exact W×H mm with padding inside it!
+  // This mathematically guarantees 1 sticker = EXACTLY 1 single page, never split across 2 pages.
   const exactPageRule =
-    copies === 1
-      ? `@media print { @page { size: ${EXACT_PAGE_MM[size]}; margin: ${marginMm}mm; } }`
-      : `@media print { @page { size: A4; margin: ${Math.max(4, marginMm)}mm; } }`;
+    paperMode === 'thermal'
+      ? `@media print {
+          @page { size: ${dims.w}mm ${dims.h}mm; margin: 0mm !important; }
+          .sticker-print-slot-exact {
+            width: ${dims.w}mm !important;
+            height: ${dims.h}mm !important;
+            max-height: ${dims.h}mm !important;
+            padding: ${safeThermalPad}mm !important;
+          }
+          .sticker-print-slot-exact .sticker-card-print {
+            width: 100% !important;
+            max-width: 100% !important;
+            max-height: 100% !important;
+          }
+        }`
+      : `@media print {
+          @page { size: A4 portrait; margin: ${Math.max(5, marginMm)}mm; }
+        }`;
+
+  const effectivePaperMode = paperMode;
 
   const copyIndexes = Array.from({ length: copies }, (_, idx) => idx);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3 sm:p-4 overflow-y-auto print-surface">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-3 sm:p-4 overflow-y-auto print-surface">
       <style>{exactPageRule}</style>
-      <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-4xl overflow-hidden flex flex-col max-h-[94vh] print-surface">
+      <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-4xl overflow-hidden flex flex-col max-h-[94vh] print-surface shadow-2xl">
         {/* Top Action Bar */}
         <div className="no-print px-4 sm:px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
@@ -111,7 +134,7 @@ export function PrintPreviewModal({
               type="button"
               disabled={exporting}
               onClick={handleDownloadPng}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200 disabled:opacity-50 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 rounded-xl hover:bg-slate-200 disabled:opacity-50 whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" />
               {isFr ? 'Télécharger PNG' : 'تحميل PNG'}
@@ -119,7 +142,7 @@ export function PrintPreviewModal({
             <button
               type="button"
               onClick={() => onEdit(ticket)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-xl hover:bg-slate-50 whitespace-nowrap"
             >
               <SquarePen className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{t.actionEdit}</span>
@@ -127,7 +150,7 @@ export function PrintPreviewModal({
             <button
               type="button"
               onClick={handlePrint}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 whitespace-nowrap"
             >
               <Printer className="w-3.5 h-3.5" />
               {t.printNow}
@@ -136,7 +159,7 @@ export function PrintPreviewModal({
               type="button"
               onClick={onClose}
               aria-label={t.cancel}
-              className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg"
+              className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-xl"
             >
               <X className="w-4 h-4" />
             </button>
@@ -146,6 +169,28 @@ export function PrintPreviewModal({
         {/* Thermal & Format Controls */}
         <div className="no-print px-4 sm:px-5 py-3 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex flex-wrap items-center gap-2">
+            {/* Paper Mode Toggle: Exact Thermal vs Standard A4 */}
+            <div className="inline-flex items-center p-0.5 bg-slate-200/80 rounded-lg">
+              <button
+                type="button"
+                onClick={() => setPaperMode('thermal')}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                  paperMode === 'thermal' ? 'bg-white text-slate-950 shadow-2xs' : 'text-slate-600'
+                }`}
+              >
+                {isFr ? 'Étiquette exacte' : 'ملصق حراري'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaperMode('a4')}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                  paperMode === 'a4' ? 'bg-white text-slate-950 shadow-2xs' : 'text-slate-600'
+                }`}
+              >
+                {isFr ? 'Feuille A4' : 'ورقة A4'}
+              </button>
+            </div>
+
             <select
               value={size}
               onChange={(e) => setSize(e.target.value as StickerSize)}
@@ -226,17 +271,35 @@ export function PrintPreviewModal({
           </div>
         </div>
 
+        {/* Helpful print tip banner (no-print) */}
+        <div className="no-print px-4 sm:px-5 py-2 bg-amber-50/70 border-b border-amber-200/70 text-[11px] text-amber-900">
+          {effectivePaperMode === 'thermal'
+            ? isFr
+              ? `Format exact ${dims.w}×${dims.h} mm (1 page par étiquette). Dans la fenêtre d’impression, choisissez « Marges : Aucune » et cochez « Graphiques d’arrière-plan ».`
+              : `مقاس حراري دقيق ${dims.w}×${dims.h} مم (صفحة واحدة لكل ملصق). في نافذة الطباعة اختر «الهوامش: بدون / Aucune» وفعّل «رسومات الخلفية».`
+            : isFr
+              ? 'Mode feuille A4 : idéal pour imprimante classique ou export PDF sur 1 page A4.'
+              : 'وضع ورقة A4: مناسب للطابعة العادية أو حفظ الملصق كملف PDF في صفحة A4 واحدة.'}
+        </div>
+
         {/* Printable sticker canvas */}
-        <div
-          className="sticker-mat print-surface flex-1 overflow-y-auto p-6 sm:p-10 flex items-center justify-center"
-          style={marginMm > 0 ? { padding: `${marginMm}mm` } : undefined}
-        >
-          <div className="flex flex-wrap items-start justify-center gap-6">
+        <div className="sticker-mat print-surface flex-1 overflow-y-auto p-6 sm:p-10 flex items-center justify-center">
+          <div
+            className={
+              effectivePaperMode === 'thermal'
+                ? 'flex flex-wrap items-start justify-center gap-6 print:block print:gap-0'
+                : 'flex flex-wrap items-start justify-center gap-4 print:flex print:flex-wrap print:justify-start print:gap-3'
+            }
+          >
             {copyIndexes.map((copyIdx) => (
               <div
                 key={copyIdx}
                 ref={copyIdx === 0 ? primaryQrRef : undefined}
-                className="space-y-1.5 flex flex-col items-center"
+                className={`sticker-print-slot flex flex-col items-center gap-1.5 ${
+                  effectivePaperMode === 'thermal'
+                    ? 'sticker-print-slot-exact sticker-print-slot-page'
+                    : ''
+                }`}
               >
                 {copies > 1 && (
                   <span className="no-print text-[10px] font-semibold uppercase tracking-wider text-slate-500 font-mono">

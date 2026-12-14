@@ -49,6 +49,8 @@
 
   html,
   body {
+    margin: 0 !important;
+    padding: 0 !important;
     background: #ffffff !important;
     color: #0f172a !important;
     -webkit-print-color-adjust: exact !important;
@@ -66,6 +68,7 @@
   .print-surface {
     position: static !important;
     inset: auto !important;
+    display: block !important;
     background: #ffffff !important;
     background-image: none !important;
     padding: 0 !important;
@@ -75,8 +78,10 @@
     box-shadow: none !important;
     max-width: none !important;
     max-height: none !important;
+    min-height: 0 !important;
     width: 100% !important;
     overflow: visible !important;
+    transform: none !important;
   }
 
   .pdf-page-sheet {
@@ -95,8 +100,29 @@
   }
 
   .sticker-card-print {
-    break-inside: avoid;
-    page-break-inside: avoid;
+    box-sizing: border-box !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
     box-shadow: none !important;
+  }
+
+  .sticker-print-slot {
+    box-sizing: border-box !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    overflow: hidden !important;
+  }
+
+  .sticker-print-slot-page {
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .sticker-print-slot-page:last-child {
+    break-after: auto;
+    page-break-after: auto;
   }
 }
