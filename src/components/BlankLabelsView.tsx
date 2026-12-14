@@ -11,7 +11,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { buildFicheDeepLink, printWithDocumentTitle } from '../lib/validation';
 import type { BusinessProfileData, StickerLang, UiLang } from '../types';
 
-type GridPresetKey = '2x4' | '2x5' | '3x6' | '3x8' | '4x8';
+type GridPresetKey = '2x3' | '2x4' | '2x5' | '3x4';
 type BlankTheme = 'bw' | 'color';
 
 interface GridPreset {
@@ -26,58 +26,50 @@ interface GridPreset {
 
 const GRID_PRESETS: GridPreset[] = [
   {
+    key: '2x3',
+    cols: 2,
+    rows: 3,
+    perPage: 6,
+    labelFr: '6 / page (XL — Confort)',
+    labelAr: '6 في الورقة (كبير جداً)',
+    dimsFr: '96 × 91 mm',
+  },
+  {
     key: '2x4',
     cols: 2,
     rows: 4,
     perPage: 8,
-    labelFr: '8 / page (Grand)',
-    labelAr: '8 في الورقة (كبير)',
-    dimsFr: '99 × 70 mm',
+    labelFr: '8 / page (Pro — Recommandé)',
+    labelAr: '8 في الورقة (مثالي — موصى به)',
+    dimsFr: '96 × 68 mm',
   },
   {
     key: '2x5',
     cols: 2,
     rows: 5,
     perPage: 10,
-    labelFr: '10 / page (Standard)',
-    labelAr: '10 في الورقة (قياسي)',
-    dimsFr: '99 × 55 mm',
+    labelFr: '10 / page (Compact)',
+    labelAr: '10 في الورقة (متوسط)',
+    dimsFr: '96 × 53 mm',
   },
   {
-    key: '3x6',
+    key: '3x4',
     cols: 3,
-    rows: 6,
-    perPage: 18,
-    labelFr: '18 / page (Moyen)',
-    labelAr: '18 في الورقة (متوسط)',
-    dimsFr: '65 × 46 mm',
-  },
-  {
-    key: '3x8',
-    cols: 3,
-    rows: 8,
-    perPage: 24,
-    labelFr: '24 / page (Compact)',
-    labelAr: '24 في الورقة (صغير)',
-    dimsFr: '65 × 34 mm',
-  },
-  {
-    key: '4x8',
-    cols: 4,
-    rows: 8,
-    perPage: 32,
-    labelFr: '32 / page (Mini)',
-    labelAr: '32 في الورقة (ميني)',
-    dimsFr: '48 × 34 mm',
+    rows: 4,
+    perPage: 12,
+    labelFr: '12 / page (Vertical)',
+    labelAr: '12 في الورقة (عمودي)',
+    dimsFr: '63 × 68 mm',
   },
 ];
 
-const STORAGE_KEY = 'etiquette_pro_blank_serial_v1';
+const STORAGE_KEY = 'etiquette_pro_blank_serial_v3';
 
 interface StoredBlankPrefs {
   companyName: string;
   phone: string;
   subtitle: string;
+  address: string;
   footerNote: string;
   prefix: string;
   nextNumber: number;
@@ -96,13 +88,14 @@ function loadStoredPrefs(business?: Partial<BusinessProfileData>): StoredBlankPr
     companyName: business?.companyName || '',
     phone: business?.phone || '',
     subtitle: business?.activitySubtitle || 'Froid & Climatisation',
+    address: business?.address || '',
     footerNote: business?.warrantyNote || '',
     prefix: fallbackPrefix,
     nextNumber: 1,
     digits: 4,
-    preset: '2x5',
+    preset: '2x4',
     lang: 'fr',
-    theme: 'bw',
+    theme: 'color',
     showCutLine: true,
     showQr: false,
   };
@@ -116,6 +109,7 @@ function loadStoredPrefs(business?: Partial<BusinessProfileData>): StoredBlankPr
       companyName: parsed.companyName || defaults.companyName,
       phone: parsed.phone || defaults.phone,
       subtitle: parsed.subtitle !== undefined ? parsed.subtitle : defaults.subtitle,
+      address: parsed.address !== undefined ? parsed.address : defaults.address,
       nextNumber:
         typeof parsed.nextNumber === 'number' && parsed.nextNumber >= 1
           ? Math.floor(parsed.nextNumber)
@@ -149,9 +143,7 @@ export function BlankLabelsView({
   const [prefs, setPrefs] = useState<StoredBlankPrefs>(() => loadStoredPrefs(business));
   const [sheetCount, setSheetCount] = useState<number>(1);
   const [lastAdvancedFrom, setLastAdvancedFrom] = useState<number | null>(null);
-  const [showQrHint, setShowQrHint] = useState(false);
 
-  // Sync company name / phone if user profile finishes loading and local fields are empty
   useEffect(() => {
     if (!business) return;
     setPrefs((prev) => ({
@@ -159,6 +151,7 @@ export function BlankLabelsView({
       companyName: prev.companyName || business.companyName || '',
       phone: prev.phone || business.phone || '',
       subtitle: prev.subtitle || business.activitySubtitle || 'Froid & Climatisation',
+      address: prev.address || business.address || '',
       footerNote: prev.footerNote || business.warrantyNote || '',
     }));
   }, [business]);
@@ -197,12 +190,12 @@ export function BlankLabelsView({
     return out;
   }, [safeSheetCount, activePreset.perPage, startNum, prefs.prefix, prefs.digits]);
 
-  const accent = prefs.theme === 'color' ? business?.accentColor || '#0F172A' : '#0F172A';
+  const isColor = prefs.theme === 'color';
+  const accent = isColor ? business?.accentColor || '#0F172A' : '#0F172A';
 
   const handlePrintAndAdvance = () => {
     setLastAdvancedFrom(startNum);
-    printWithDocumentTitle(`Etiquettes-${firstSerial}-a-${lastSerial}`);
-    // Advance starting serial number automatically so the next batch never repeats a number
+    printWithDocumentTitle(`Etiquettes-Appareil-${firstSerial}-a-${lastSerial}`);
     setTimeout(() => {
       setPrefs((prev) => ({
         ...prev,
@@ -212,7 +205,7 @@ export function BlankLabelsView({
   };
 
   const handlePrintOnly = () => {
-    printWithDocumentTitle(`Etiquettes-${firstSerial}-a-${lastSerial}`);
+    printWithDocumentTitle(`Etiquettes-Appareil-${firstSerial}-a-${lastSerial}`);
   };
 
   const handleUndoAdvance = () => {
@@ -225,12 +218,12 @@ export function BlankLabelsView({
     @media print {
       @page {
         size: A4 portrait;
-        margin: 5mm;
+        margin: 6mm;
       }
       .blank-sheet-a4 {
-        width: 200mm !important;
-        height: 286mm !important;
-        max-height: 286mm !important;
+        width: 198mm !important;
+        height: 284mm !important;
+        max-height: 284mm !important;
         margin: 0 !important;
         padding: 0 !important;
         border: none !important;
@@ -240,7 +233,7 @@ export function BlankLabelsView({
         display: grid !important;
         grid-template-columns: repeat(${activePreset.cols}, minmax(0, 1fr)) !important;
         grid-template-rows: repeat(${activePreset.rows}, minmax(0, 1fr)) !important;
-        gap: 2.5mm !important;
+        gap: 3.5mm !important;
         break-inside: avoid !important;
         page-break-inside: avoid !important;
         break-after: page;
@@ -263,57 +256,78 @@ export function BlankLabelsView({
   const lbl = useMemo(() => {
     if (prefs.lang === 'ar') {
       return {
+        refTag: 'رقم الملف',
+        snLabel: 'الرقم التسلسلي للجهاز (S/N)',
         client: 'الزبون',
         phone: 'الهاتف',
-        device: 'الجهاز',
-        gas: 'الغاز',
-        date: 'التاريخ',
-        work: 'العطل / الخدمة',
-        total: 'المبلغ',
-        paid: 'المدفوع',
-        balance: 'الباقي',
+        device: 'نوع الجهاز / الموديل',
+        entryDate: 'تاريخ الدخول',
+        fault: 'العطل',
+        repair: 'الإصلاح المنجز',
+        required: 'المطلوب / قطع الغيار',
+        done: 'مُصلَح',
+        wait: 'انتظار',
+        parts: 'قطعة',
         warranty: 'الضمان',
-        defaultFooter: 'يُرجى الاحتفاظ بهذا الملصق على الجهاز للمتابعة والضمان.',
+        defaultFooter: 'يُرجى الاحتفاظ بهذا الملصق على الجهاز.',
       };
     }
     if (prefs.lang === 'bilingual') {
       return {
+        refTag: 'RÉF.',
+        snLabel: 'S/N · سريال الجهاز',
         client: 'Client / الزبون',
         phone: 'Tél / الهاتف',
         device: 'Appareil / الجهاز',
-        gas: 'Gaz / الغاز',
-        date: 'Date / التاريخ',
-        work: 'Travaux / العطل أو الخدمة',
-        total: 'Total',
-        paid: 'Payé',
-        balance: 'Reste',
-        warranty: 'Garantie / الضمان',
-        defaultFooter: 'Conserver sur l’appareil · احتفظ بالملصق على الجهاز',
+        entryDate: 'Entrée / الدخول',
+        fault: 'Panne / العطل',
+        repair: 'Réparation / الإصلاح',
+        required: 'Requis / المطلوب',
+        done: 'Réparé',
+        wait: 'Attente',
+        parts: 'Pièce',
+        warranty: 'Garantie / ضمان',
+        defaultFooter: 'Conserver sur l’appareil · احتفظ بالملصق',
       };
     }
     return {
+      refTag: 'FICHE N°',
+      snLabel: 'N° de Série (S/N)',
       client: 'Client',
       phone: 'Tél',
-      device: 'Appareil',
-      gas: 'Gaz',
-      date: 'Date',
-      work: 'Panne / Travaux',
-      total: 'Total',
-      paid: 'Payé',
-      balance: 'Reste',
+      device: 'Appareil / Modèle',
+      entryDate: 'Entrée le',
+      fault: 'Panne constatée',
+      repair: 'Réparation effectuée',
+      required: 'Travaux / Pièces requises',
+      done: 'Réparé',
+      wait: 'En cours',
+      parts: 'Pièce',
       warranty: 'Garantie',
       defaultFooter: 'Conserver cette étiquette sur l’appareil.',
     };
   }, [prefs.lang]);
 
   const isDirRtl = prefs.lang === 'ar';
-  const isSpacious = activePreset.key === '2x4' || activePreset.key === '2x5';
-  const isMedium = activePreset.key === '3x6';
-  const isCompact = activePreset.key === '3x8';
-  const isMicro = activePreset.key === '4x8';
+  const isXL = activePreset.key === '2x3';
+  const isPro = activePreset.key === '2x4';
+  const isCompact = activePreset.key === '2x5';
+  const isVertical = activePreset.key === '3x4';
+
+  const ruleCls = 'border-b border-slate-300';
+  const lblCls = isXL
+    ? 'text-[9px] font-semibold text-slate-500 leading-none shrink-0'
+    : isVertical
+      ? 'text-[7.2px] font-semibold text-slate-500 leading-none shrink-0'
+      : isCompact
+        ? 'text-[7.5px] font-semibold text-slate-500 leading-none shrink-0'
+        : 'text-[8.2px] font-semibold text-slate-500 leading-none shrink-0';
 
   return (
-    <div dir={isRtl ? 'rtl' : 'ltr'} className={`print-surface ${standalone ? 'min-h-screen bg-[#F4F5F7] p-4 sm:p-6' : 'space-y-5'}`}>
+    <div
+      dir={isRtl ? 'rtl' : 'ltr'}
+      className={`print-surface ${standalone ? 'min-h-screen bg-[#F4F5F7] p-4 sm:p-6' : 'space-y-5'}`}
+    >
       <style>{printPageCss}</style>
 
       <div className={standalone ? 'max-w-[1280px] mx-auto space-y-5 print-surface' : 'space-y-5 print-surface'}>
@@ -331,12 +345,12 @@ export function BlankLabelsView({
               </button>
             )}
             <h1 className="font-display text-2xl font-bold tracking-tight text-slate-950">
-              {isFr ? 'Étiquettes vierges (à remplir au stylo)' : 'ملصقات فارغة للكتابة بالقلم (طباعة بكمية كبيرة)'}
+              {isFr ? 'Étiquettes appareil (à remplir au stylo)' : 'ملصقات تتبّع الجهاز (للكتابة بالقلم)'}
             </h1>
             <p className="text-sm text-slate-500">
               {isFr
-                ? 'Imprimez une ou plusieurs feuilles A4 prêtes à découper avec numérotation séquentielle automatique.'
-                : 'اطبع ورقة A4 واحدة أو عدة أوراق مليئة بالملصقات الجاهزة للقص مع رقم تسلسلي تلقائي لكل ملصق.'}
+                ? 'Design épuré avec emplacement dédié au N° de Série (S/N), client, date d’entrée, panne, réparation et pièces requises.'
+                : 'تصميم عصري نظيف يبرز خانة سريال الجهاز (S/N) مع بيانات شركتك والزبون وتاريخ الدخول والعطل والإصلاح والمطلوب.'}
             </p>
           </div>
 
@@ -357,7 +371,7 @@ export function BlankLabelsView({
               className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50"
             >
               <Printer className="w-3.5 h-3.5" />
-              {isFr ? 'Imprimer sans incrémenter' : 'طباعة بدون تغيير الرقم'}
+              {isFr ? 'Réimprimer' : 'إعادة الطباعة'}
             </button>
             <button
               type="button"
@@ -372,14 +386,14 @@ export function BlankLabelsView({
           </div>
         </header>
 
-        {/* Simple Control Panel */}
+        {/* Clean Controls Panel */}
         <section className="no-print bg-white border border-slate-200/90 rounded-2xl p-5 shadow-2xs space-y-5">
-          {/* Row 1: Grid Quantity Preset Cards */}
+          {/* Format Presets */}
           <div className="space-y-2">
             <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              {isFr ? '1. Nombre d’étiquettes sur une feuille A4' : '1. عدد الملصقات في ورقة A4 واحدة'}
+              {isFr ? '1. Format sur une feuille A4' : '1. المقاس وعدد الملصقات في ورقة A4'}
             </span>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
               {GRID_PRESETS.map((p) => {
                 const active = p.key === prefs.preset;
                 return (
@@ -387,7 +401,7 @@ export function BlankLabelsView({
                     key={p.key}
                     type="button"
                     onClick={() => setPrefs((prev) => ({ ...prev, preset: p.key }))}
-                    className={`p-3 rounded-xl border text-start transition-all ${
+                    className={`p-3.5 rounded-xl border text-start transition-all ${
                       active
                         ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
                         : 'bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100'
@@ -396,7 +410,7 @@ export function BlankLabelsView({
                     <div className="text-xs font-bold">{isFr ? p.labelFr : p.labelAr}</div>
                     <div
                       dir="ltr"
-                      className={`text-[10px] font-mono mt-0.5 rtl:text-right ${
+                      className={`text-[11px] font-mono mt-0.5 rtl:text-right ${
                         active ? 'text-slate-300' : 'text-slate-500'
                       }`}
                     >
@@ -408,7 +422,7 @@ export function BlankLabelsView({
             </div>
           </div>
 
-          {/* Row 2: Sequential Numbering + Sheet Count */}
+          {/* Sequential Numbering */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 pt-4 border-t border-slate-100 items-end">
             <label className="lg:col-span-3 block">
               <span className="block text-[11px] font-semibold text-slate-600 mb-1">
@@ -452,7 +466,7 @@ export function BlankLabelsView({
 
             <label className="lg:col-span-2 block">
               <span className="block text-[11px] font-semibold text-slate-600 mb-1">
-                {isFr ? 'Nb chiffres' : 'عدد الأرقام'}
+                {isFr ? 'Chiffres' : 'عدد الأرقام'}
               </span>
               <select
                 value={prefs.digits}
@@ -487,7 +501,7 @@ export function BlankLabelsView({
 
             <div className="lg:col-span-3 px-3.5 py-2 bg-slate-100 rounded-xl text-xs">
               <div className="text-[10px] font-semibold text-slate-500">
-                {isFr ? 'Plage générée' : 'نطاق الأرقام'} ({totalLabels})
+                {isFr ? 'Série générée' : 'الأرقام التسلسلية'} ({totalLabels})
               </div>
               <div dir="ltr" className="font-mono font-bold text-slate-950 truncate rtl:text-right">
                 {firstSerial} → {lastSerial}
@@ -495,11 +509,11 @@ export function BlankLabelsView({
             </div>
           </div>
 
-          {/* Row 3: Quick Branding & Print Style */}
+          {/* Company Details & Style */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 pt-4 border-t border-slate-100 items-end">
             <label className="lg:col-span-3 block">
               <span className="block text-[11px] font-semibold text-slate-600 mb-1">
-                {isFr ? 'Nom / Atelier' : 'اسم الورشة / الشركة'}
+                {isFr ? 'Nom de l’entreprise' : 'اسم الشركة / الورشة'}
               </span>
               <input
                 type="text"
@@ -513,7 +527,7 @@ export function BlankLabelsView({
 
             <label className="lg:col-span-2 block">
               <span className="block text-[11px] font-semibold text-slate-600 mb-1">
-                {isFr ? 'Téléphone' : 'رقم الهاتف'}
+                {isFr ? 'Téléphone' : 'الهاتف'}
               </span>
               <input
                 type="text"
@@ -528,7 +542,21 @@ export function BlankLabelsView({
 
             <label className="lg:col-span-2 block">
               <span className="block text-[11px] font-semibold text-slate-600 mb-1">
-                {isFr ? 'Langue étiquette' : 'لغة الملصق'}
+                {isFr ? 'Spécialité' : 'التخصص'}
+              </span>
+              <input
+                type="text"
+                maxLength={40}
+                value={prefs.subtitle}
+                onChange={(e) => setPrefs((prev) => ({ ...prev, subtitle: e.target.value }))}
+                placeholder="Froid & Climatisation"
+                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
+              />
+            </label>
+
+            <label className="lg:col-span-2 block">
+              <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                {isFr ? 'Langue' : 'لغة الملصق'}
               </span>
               <select
                 value={prefs.lang}
@@ -541,82 +569,63 @@ export function BlankLabelsView({
               </select>
             </label>
 
-            <label className="lg:col-span-2 block">
+            <label className="lg:col-span-1 block">
               <span className="block text-[11px] font-semibold text-slate-600 mb-1">
-                {isFr ? 'Couleur' : 'الطباعة'}
+                {isFr ? 'Style' : 'النمط'}
               </span>
               <select
                 value={prefs.theme}
                 onChange={(e) => setPrefs((prev) => ({ ...prev, theme: e.target.value as BlankTheme }))}
-                className="w-full px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
+                className="w-full px-2 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
               >
-                <option value="bw">{isFr ? 'Noir & Blanc (Éco)' : 'أبيض وأسود (اقتصادي)'}</option>
-                <option value="color">{isFr ? 'Couleur Pro' : 'ملوّن احترافي'}</option>
+                <option value="color">{isFr ? 'Pro' : 'أنيق'}</option>
+                <option value="bw">{isFr ? 'N&B' : 'أسود'}</option>
               </select>
             </label>
 
-            <div className="lg:col-span-3 flex flex-wrap items-center gap-4 pb-1.5 text-xs text-slate-700">
-              <label className="inline-flex items-center gap-1.5 cursor-pointer font-medium">
+            <div className="lg:col-span-2 flex flex-wrap items-center gap-3 pb-1.5 text-xs text-slate-700">
+              <label className="inline-flex items-center gap-1 cursor-pointer font-medium">
                 <input
                   type="checkbox"
                   checked={prefs.showCutLine}
                   onChange={(e) => setPrefs((prev) => ({ ...prev, showCutLine: e.target.checked }))}
                 />
                 <Scissors className="w-3.5 h-3.5 text-slate-400" />
-                {isFr ? 'Découpe' : 'خط القص'}
+                {isFr ? 'Coupe' : 'قص'}
               </label>
 
-              <label className="inline-flex items-center gap-1.5 cursor-pointer font-medium">
+              <label className="inline-flex items-center gap-1 cursor-pointer font-medium">
                 <input
                   type="checkbox"
                   checked={prefs.showQr}
-                  onChange={(e) => {
-                    setPrefs((prev) => ({ ...prev, showQr: e.target.checked }));
-                    setShowQrHint(e.target.checked);
-                  }}
+                  onChange={(e) => setPrefs((prev) => ({ ...prev, showQr: e.target.checked }))}
                 />
                 QR
               </label>
             </div>
           </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 pt-2 border-t border-slate-100">
-            <span>
-              {isFr
-                ? 'Astuce impression : choisissez A4 Portrait, Marges « Aucune » ou « Minimales », et échelle 100%.'
-                : 'نصيحة الطباعة: اختر ورقة A4 عمودي، الهوامش «بدون / Aucune» أو «أدنى حد»، والمقياس 100%.'}
-            </span>
-            {showQrHint && (
-              <span className="text-slate-600 font-medium">
-                {isFr
-                  ? 'Le QR ouvre directement le numéro de série dans l’application.'
-                  : 'رمز QR يفتح الرقم التسلسلي مباشرة في التطبيق.'}
-              </span>
-            )}
-          </div>
         </section>
 
-        {/* Printable A4 Sheets Preview & Print Container */}
+        {/* Live Sleek A4 Sheet Preview & Print Output */}
         <div className="sticker-mat print-surface rounded-2xl border border-slate-200 p-4 sm:p-8 flex flex-col items-center gap-8 overflow-x-auto">
           {sheets.map((serials, sheetIdx) => (
             <div
               key={sheetIdx}
-              className={sheetIdx > 0 ? 'hidden print:block w-full' : 'w-full flex flex-col items-center gap-2'}
+              className={sheetIdx > 0 ? 'hidden print:block w-full' : 'w-full flex flex-col items-center gap-2.5'}
             >
               {sheets.length > 1 && (
                 <div className="no-print text-xs font-mono font-semibold text-slate-500">
                   {isFr
-                    ? `Aperçu feuille 1 / ${sheets.length} (${totalLabels} étiquettes au total prêtes à imprimer)`
-                    : `معاينة الورقة 1 / ${sheets.length} (سيتم طباعة ${sheets.length} أوراق = ${totalLabels} ملصق)`}
+                    ? `Aperçu feuille 1 / ${sheets.length} — ${totalLabels} étiquettes au total`
+                    : `معاينة الورقة 1 / ${sheets.length} — الإجمالي ${totalLabels} ملصق`}
                 </div>
               )}
 
-              {/* Exact A4 Sheet Surface (200mm x 286mm inside 5mm A4 margins) */}
               <div
-                className="blank-sheet-a4 bg-white border border-slate-300 shadow-lg rounded-sm p-2.5 grid gap-2 print:shadow-none print:border-0 print:p-0 print:rounded-none"
+                className="blank-sheet-a4 bg-white border border-slate-300 shadow-xl rounded-md p-4 grid gap-3 print:shadow-none print:border-0 print:p-0 print:rounded-none"
                 style={{
                   width: '100%',
-                  maxWidth: '794px',
+                  maxWidth: '860px',
                   aspectRatio: '210 / 297',
                   gridTemplateColumns: `repeat(${activePreset.cols}, minmax(0, 1fr))`,
                   gridTemplateRows: `repeat(${activePreset.rows}, minmax(0, 1fr))`,
@@ -626,181 +635,236 @@ export function BlankLabelsView({
                   <div
                     key={serial}
                     dir={isDirRtl ? 'rtl' : 'ltr'}
-                    className={`blank-label-cell bg-white flex flex-col justify-between box-border overflow-hidden ${
+                    className={`blank-label-cell box-border overflow-hidden ${
                       prefs.showCutLine
-                        ? 'border border-dashed border-slate-400 print:border-slate-500 p-[2px]'
-                        : 'border border-slate-200'
+                        ? 'border border-dashed border-slate-300 rounded-[8px] p-[3px] print:border-slate-400'
+                        : ''
                     }`}
                   >
-                    <div
-                      className={`h-full w-full flex flex-col justify-between overflow-hidden ${
-                        prefs.theme === 'color' ? 'border border-slate-300' : 'border border-black'
-                      }`}
-                    >
-                      {/* Header Strip */}
+                    {/* Sleek Modern Hardware Asset & Service Tag */}
+                    <article className="h-full w-full bg-white border border-slate-200/95 rounded-[6px] overflow-hidden flex flex-col relative">
+                      {/* Crisp Accent Edge Stripe */}
                       <div
-                        className={`flex items-center justify-between gap-1 px-1.5 ${
-                          isMicro ? 'py-[2px]' : isCompact ? 'py-[3px]' : 'py-1'
+                        className="absolute top-0 bottom-0 start-0 w-[3.5px]"
+                        style={{ backgroundColor: accent }}
+                        aria-hidden="true"
+                      />
+
+                      <div
+                        className={`h-full flex flex-col justify-between ${
+                          isXL
+                            ? 'ps-4 pe-3.5 py-3'
+                            : isVertical
+                              ? 'ps-3 pe-2.5 py-2'
+                              : isCompact
+                                ? 'ps-3 pe-2.5 py-1.5'
+                                : 'ps-3.5 pe-3 py-2'
                         }`}
-                        style={{
-                          borderBottom:
-                            prefs.theme === 'color' ? `1.5px solid ${accent}` : '1px solid #000',
-                          backgroundColor: prefs.theme === 'color' ? `${accent}0D` : '#FFFFFF',
-                        }}
                       >
-                        <div className="flex items-center gap-1 min-w-0">
-                          {!isMicro && (
+                        {/* 1. Airy Brand Masthead + Sleek Serial Chip */}
+                        <header className="flex items-start justify-between gap-2 shrink-0">
+                          <div className="flex items-center gap-2 min-w-0">
                             <div
-                              className="w-3.5 h-3.5 rounded-[2px] flex items-center justify-center shrink-0 text-white"
+                              className={`rounded-md flex items-center justify-center shrink-0 text-white overflow-hidden ${
+                                isXL ? 'w-7 h-7' : isCompact || isVertical ? 'w-5 h-5' : 'w-6 h-6'
+                              }`}
                               style={{ backgroundColor: accent }}
                             >
-                              <Snowflake className="w-2.5 h-2.5" />
-                            </div>
-                          )}
-                          <div className="min-w-0 leading-none">
-                            <div
-                              className={`font-bold text-slate-950 truncate ${
-                                isMicro ? 'text-[6.5px]' : isCompact ? 'text-[7.5px]' : isMedium ? 'text-[8.5px]' : 'text-[10px]'
-                              }`}
-                            >
-                              {prefs.companyName || (prefs.lang === 'ar' ? 'الصيانة والتبريد' : 'Froid & Clim')}
-                            </div>
-                            {!isMicro && !isCompact && prefs.phone && (
-                              <div dir="ltr" className="font-mono text-[7px] text-slate-700 truncate rtl:text-right mt-[1px]">
-                                {prefs.phone}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-
-                        <div
-                          dir="ltr"
-                          className={`font-mono font-extrabold tracking-tight text-slate-950 shrink-0 tabular-nums ${
-                            isMicro ? 'text-[6.5px]' : isCompact ? 'text-[7.5px]' : isMedium ? 'text-[8.5px]' : 'text-[10px]'
-                          }`}
-                        >
-                          {serial}
-                        </div>
-                      </div>
-
-                      {/* Writable Pen Fields Body */}
-                      <div
-                        className={`flex-1 flex flex-col justify-evenly ${
-                          isMicro
-                            ? 'px-1 py-[2px] text-[5.8px]'
-                            : isCompact
-                              ? 'px-1.5 py-[3px] text-[6.6px]'
-                              : isMedium
-                                ? 'px-2 py-1 text-[7.5px]'
-                                : 'px-2.5 py-1.5 text-[9px]'
-                        }`}
-                      >
-                        <div className="flex items-end gap-1 w-full">
-                          <span className="font-semibold text-slate-800 shrink-0">{lbl.client}:</span>
-                          <span className="flex-1 border-b border-dotted border-slate-600 min-w-[12px]" />
-                        </div>
-
-                        <div className="flex items-end gap-1 w-full">
-                          <span className="font-semibold text-slate-800 shrink-0">{lbl.phone}:</span>
-                          <span className="flex-1 border-b border-dotted border-slate-600 min-w-[12px]" />
-                        </div>
-
-                        {!isMicro && (
-                          <div className="flex items-end gap-1 w-full">
-                            <span className="font-semibold text-slate-800 shrink-0">{lbl.device}:</span>
-                            <span className="flex-1 border-b border-dotted border-slate-600 min-w-[12px]" />
-                          </div>
-                        )}
-
-                        <div className="flex items-end gap-1.5 w-full">
-                          <div className="flex items-end gap-0.5 flex-1">
-                            <span className="font-semibold text-slate-800 shrink-0">{lbl.gas}:</span>
-                            <span className="flex-1 border-b border-dotted border-slate-600" />
-                          </div>
-                          <div className="flex items-end gap-0.5 flex-1">
-                            <span className="font-semibold text-slate-800 shrink-0">{lbl.date}:</span>
-                            <span className="flex-1 border-b border-dotted border-slate-600 text-center text-[6px] text-slate-400">
-                              / /
-                            </span>
-                          </div>
-                        </div>
-
-                        {(isSpacious || isMedium) && (
-                          <div className="flex items-end gap-1 w-full">
-                            <span className="font-semibold text-slate-800 shrink-0">{lbl.work}:</span>
-                            <span className="flex-1 border-b border-dotted border-slate-600" />
-                          </div>
-                        )}
-
-                        {isSpacious && (
-                          <div className="w-full border-b border-dotted border-slate-600 h-2.5" />
-                        )}
-
-                        {!isMicro && (
-                          <div className="flex items-center justify-between gap-1.5 w-full pt-[1px]">
-                            <div className="flex-1 flex items-end gap-1.5">
-                              {isSpacious ? (
-                                <>
-                                  <div className="flex items-end gap-0.5 flex-1">
-                                    <span className="font-semibold text-slate-800 shrink-0">{lbl.total}:</span>
-                                    <span className="flex-1 border-b border-dotted border-slate-600" />
-                                  </div>
-                                  <div className="flex items-end gap-0.5 flex-1">
-                                    <span className="font-semibold text-slate-800 shrink-0">{lbl.paid}:</span>
-                                    <span className="flex-1 border-b border-dotted border-slate-600" />
-                                  </div>
-                                  <div className="flex items-end gap-0.5 flex-1">
-                                    <span className="font-semibold text-slate-800 shrink-0">{lbl.balance}:</span>
-                                    <span className="flex-1 border-b border-dotted border-slate-600" />
-                                  </div>
-                                </>
+                              {business?.logoUrl && business.logoUrl.startsWith('https://') ? (
+                                <img
+                                  src={business.logoUrl}
+                                  alt=""
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-contain bg-white p-[1px]"
+                                />
                               ) : (
-                                <>
-                                  <div className="flex items-end gap-0.5 flex-1">
-                                    <span className="font-semibold text-slate-800 shrink-0">{lbl.total}:</span>
-                                    <span className="flex-1 border-b border-dotted border-slate-600" />
-                                  </div>
-                                  <div className="flex items-end gap-0.5 flex-1">
-                                    <span className="font-semibold text-slate-800 shrink-0">{lbl.balance}:</span>
-                                    <span className="flex-1 border-b border-dotted border-slate-600" />
-                                  </div>
-                                </>
+                                <Snowflake className={isXL ? 'w-4 h-4' : 'w-3 h-3'} strokeWidth={2.2} />
                               )}
                             </div>
 
-                            {prefs.showQr && !isCompact && (
-                              <div className="shrink-0 p-[1px] border border-slate-300 bg-white">
+                            <div className="min-w-0">
+                              <div
+                                className={`font-display font-bold tracking-tight text-slate-950 leading-tight truncate ${
+                                  isXL ? 'text-[12.5px]' : isVertical ? 'text-[9.5px]' : isCompact ? 'text-[9.5px]' : 'text-[11px]'
+                                }`}
+                              >
+                                {prefs.companyName || (prefs.lang === 'ar' ? 'اسم شركتك' : 'ProAir Solutions')}
+                              </div>
+                              <div
+                                className={`text-slate-500 leading-tight truncate flex items-center gap-1 ${
+                                  isXL ? 'text-[8.5px] mt-0.5' : 'text-[7px] mt-[1px]'
+                                }`}
+                              >
+                                {!isVertical && prefs.subtitle && (
+                                  <span className="truncate">{prefs.subtitle}</span>
+                                )}
+                                {!isVertical && prefs.subtitle && prefs.phone && (
+                                  <span className="text-slate-300">·</span>
+                                )}
+                                {prefs.phone && (
+                                  <span dir="ltr" className="font-mono font-semibold text-slate-700 shrink-0">
+                                    {prefs.phone}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="shrink-0 flex items-center gap-1.5">
+                            <div className="text-end">
+                              {!isVertical && !isCompact && (
+                                <div className="text-[5.8px] font-semibold uppercase tracking-[0.14em] text-slate-400 leading-none mb-0.5">
+                                  {lbl.refTag}
+                                </div>
+                              )}
+                              <div
+                                dir="ltr"
+                                className={`font-mono font-bold tabular-nums px-1.5 py-[2px] rounded-[4px] border leading-none ${
+                                  isColor
+                                    ? 'bg-slate-900 text-white border-slate-900'
+                                    : 'bg-slate-100 text-slate-950 border-slate-300'
+                                } ${isXL ? 'text-[10px]' : isVertical ? 'text-[7.5px]' : 'text-[8.5px]'}`}
+                              >
+                                {serial}
+                              </div>
+                            </div>
+                            {prefs.showQr && !isVertical && (
+                              <div className="p-[2px] bg-white border border-slate-200 rounded-[3px] shrink-0">
                                 <QRCodeSVG
                                   value={buildFicheDeepLink(serial)}
-                                  size={isSpacious ? 28 : 22}
+                                  size={isXL ? 28 : isCompact ? 19 : 23}
                                   level="L"
-                                  fgColor="#000000"
+                                  fgColor="#0F172A"
                                   bgColor="#FFFFFF"
                                 />
                               </div>
                             )}
                           </div>
-                        )}
-                      </div>
+                        </header>
 
-                      {/* Footer (spacious sizes only) */}
-                      {(isSpacious || (isMedium && prefs.phone)) && (
+                        {/* 2. Prominent Hero Highlight: DEVICE SERIAL NUMBER (S/N) */}
                         <div
-                          className={`px-2 py-[2px] border-t flex items-center justify-between gap-1 text-slate-600 ${
-                            prefs.theme === 'color' ? 'border-slate-200 bg-slate-50/70' : 'border-black/40'
-                          } ${isMedium ? 'text-[5.5px]' : 'text-[6.8px]'}`}
+                          className={`flex items-center gap-2 rounded-[5px] border shrink-0 ${
+                            isColor
+                              ? 'bg-slate-50 border-slate-300/90'
+                              : 'bg-slate-50 border-slate-400'
+                          } ${isXL ? 'px-2.5 py-1.5 my-1' : isCompact ? 'px-2 py-1 my-0.5' : 'px-2 py-1.5 my-1'}`}
                         >
-                          <span className="truncate">
-                            {prefs.footerNote || lbl.defaultFooter}
+                          <span
+                            className={`font-mono font-extrabold uppercase tracking-wider shrink-0 ${
+                              isXL ? 'text-[9px]' : isVertical ? 'text-[6.8px]' : 'text-[7.8px]'
+                            }`}
+                            style={{ color: accent }}
+                          >
+                            {isVertical ? 'S/N' : lbl.snLabel}
                           </span>
-                          {prefs.phone && isSpacious && (
-                            <span dir="ltr" className="font-mono font-semibold shrink-0">
-                              {prefs.phone}
-                            </span>
+                          <div
+                            className={`flex-1 bg-white border border-slate-200 rounded-[3px] ${
+                              isXL ? 'h-[19px]' : isCompact ? 'h-[13px]' : isVertical ? 'h-[16px]' : 'h-[16px]'
+                            }`}
+                          />
+                        </div>
+
+                        {/* 3. Open, Airy Swiss Ruled Writing Lines (No Heavy Box Soup!) */}
+                        <div
+                          className={`flex-1 flex flex-col justify-evenly min-h-0 ${
+                            isXL ? 'gap-1 py-0.5' : isVertical ? 'gap-0.5' : 'gap-0.5'
+                          }`}
+                        >
+                          {/* Client + Phone */}
+                          <div className="grid grid-cols-12 gap-2.5">
+                            <div className={`col-span-7 flex items-end gap-1.5 ${ruleCls} ${isXL ? 'pb-1' : 'pb-[3px]'}`}>
+                              <span className={lblCls}>{lbl.client}</span>
+                            </div>
+                            <div className={`col-span-5 flex items-end gap-1.5 ${ruleCls} ${isXL ? 'pb-1' : 'pb-[3px]'}`}>
+                              <span className={lblCls}>{lbl.phone}</span>
+                            </div>
+                          </div>
+
+                          {/* Device + Entry Date */}
+                          <div className="grid grid-cols-12 gap-2.5">
+                            <div className={`col-span-7 flex items-end gap-1.5 ${ruleCls} ${isXL ? 'pb-1' : 'pb-[3px]'}`}>
+                              <span className={lblCls}>{lbl.device}</span>
+                            </div>
+                            <div className={`col-span-5 flex items-end justify-between gap-1 ${ruleCls} ${isXL ? 'pb-1' : 'pb-[3px]'}`}>
+                              <span className={lblCls}>{isVertical ? 'Date' : lbl.entryDate}</span>
+                              {!isVertical && (
+                                <span dir="ltr" className="font-mono text-[6.5px] text-slate-300 leading-none">
+                                  / /
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Fault */}
+                          <div className={`flex items-end gap-1.5 ${ruleCls} ${isXL ? 'pb-1.5' : 'pb-[3px]'}`}>
+                            <span className={lblCls}>{lbl.fault}</span>
+                          </div>
+                          {isXL && <div className={ruleCls + ' h-3'} />}
+
+                          {/* Repair Performed */}
+                          <div className={`flex items-end gap-1.5 ${ruleCls} ${isXL ? 'pb-1.5' : 'pb-[3px]'}`}>
+                            <span className={lblCls}>{lbl.repair}</span>
+                          </div>
+                          {isXL && <div className={ruleCls + ' h-3'} />}
+
+                          {/* Required Work / Parts */}
+                          {!isCompact && (
+                            <div className={`flex items-end gap-1.5 ${ruleCls} ${isXL ? 'pb-1.5' : 'pb-[3px]'}`}>
+                              <span className={lblCls}>{lbl.required}</span>
+                            </div>
                           )}
                         </div>
-                      )}
-                    </div>
+
+                        {/* 4. Minimal Executive Footer Strip: Status Checkboxes & Warranty */}
+                        <footer
+                          className={`shrink-0 flex items-center justify-between gap-2 pt-1.5 mt-0.5 border-t border-slate-100 text-slate-700 ${
+                            isXL ? 'text-[8px]' : isVertical ? 'text-[6.2px]' : 'text-[7px]'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 font-medium whitespace-nowrap">
+                            <span className="inline-flex items-center gap-1">
+                              <span
+                                className={`inline-block rounded-[2px] border border-slate-400 ${
+                                  isXL ? 'w-2.5 h-2.5' : 'w-2 h-2'
+                                }`}
+                              />
+                              {lbl.done}
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <span
+                                className={`inline-block rounded-[2px] border border-slate-400 ${
+                                  isXL ? 'w-2.5 h-2.5' : 'w-2 h-2'
+                                }`}
+                              />
+                              {lbl.wait}
+                            </span>
+                            {!isVertical && (
+                              <span className="inline-flex items-center gap-1">
+                                <span
+                                  className={`inline-block rounded-[2px] border border-slate-400 ${
+                                    isXL ? 'w-2.5 h-2.5' : 'w-2 h-2'
+                                  }`}
+                                />
+                                {lbl.parts}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex items-end gap-1 font-medium text-slate-600 shrink-0">
+                            <span>{lbl.warranty}</span>
+                            <span className={`inline-block border-b border-slate-300 ${isXL ? 'w-12' : 'w-8'}`} />
+                          </div>
+                        </footer>
+
+                        {isXL && (prefs.footerNote || prefs.address) && (
+                          <div className="text-[6.5px] text-slate-400 flex items-center justify-between gap-2 pt-0.5 leading-none truncate">
+                            <span className="truncate">{prefs.footerNote || lbl.defaultFooter}</span>
+                            {prefs.address && <span className="truncate max-w-[40%]">{prefs.address}</span>}
+                          </div>
+                        )}
+                      </div>
+                    </article>
                   </div>
                 ))}
               </div>
