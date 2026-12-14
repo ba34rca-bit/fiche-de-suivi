@@ -56,7 +56,7 @@ import { RemindersStatsView } from './components/RemindersStatsView';
 import { TicketDetailModal } from './components/TicketDetailModal';
 import { TicketEditorView } from './components/TicketEditorView';
 import { TicketListView } from './components/TicketListView';
-import { allocateNextTicketNumber } from './lib/counters';
+import { allocateNextTicketNumber, computeNextSequentialPreview } from './lib/counters';
 import {
   OperationType,
   auth,
@@ -104,6 +104,7 @@ import type {
   QuoteRecord,
   ServiceTicketData,
   ServiceTicketRecord,
+  TicketCounterData,
   TicketStatus,
   UiLang,
   WorkspaceView,
@@ -125,6 +126,7 @@ function WorkspaceApp() {
   const [contracts, setContracts] = useState<MaintenanceContractRecord[]>([]);
   const [appointments, setAppointments] = useState<AppointmentRecord[]>([]);
   const [publicSnapshots, setPublicSnapshots] = useState<PublicTicketSnapshotRecord[]>([]);
+  const [ticketCounter, setTicketCounter] = useState<TicketCounterData | null>(null);
   const [ticketsLoading, setTicketsLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loadingSamples, setLoadingSamples] = useState(false);
@@ -225,6 +227,39 @@ function WorkspaceApp() {
     return () => {
       cancelled = true;
     };
+  }, [authReady, uid]);
+
+  // Live subscription to per-user sequential numbering counter (1 tiny doc)
+  useEffect(() => {
+    if (!authReady || !uid) {
+      setTicketCounter(null);
+      return;
+    }
+    const path = `counters/${uid}`;
+    const unsubscribe = onSnapshot(
+      doc(db, 'counters', uid),
+      (snap) => {
+        if (snap.exists()) {
+          const d = snap.data();
+          setTicketCounter({
+            ownerId: uid,
+            seq: Number(d.seq ?? 0),
+            climSeq: Number(d.climSeq ?? 0),
+            frigoSeq: Number(d.frigoSeq ?? 0),
+            cfSeq: Number(d.cfSeq ?? 0),
+            vitSeq: Number(d.vitSeq ?? 0),
+            pacSeq: Number(d.pacSeq ?? 0),
+            autreSeq: Number(d.autreSeq ?? 0),
+          });
+        } else {
+          setTicketCounter(null);
+        }
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.GET, path);
+      },
+    );
+    return unsubscribe;
   }, [authReady, uid]);
 
   useEffect(() => {
@@ -459,15 +494,34 @@ function WorkspaceApp() {
     }
   };
 
+  const existingTicketNumbers = useMemo(
+    () => tickets.map((item) => item.ticketNumber),
+    [tickets],
+  );
+
+  const getPreviewTicketNumber = useCallback(
+    (category: ServiceTicketData['equipmentCategory']) =>
+      computeNextSequentialPreview(
+        ticketCounter,
+        existingTicketNumbers,
+        effectiveBusiness.numberingMode,
+        effectiveBusiness.ticketPrefix || 'FC',
+        category,
+      ),
+    [
+      ticketCounter,
+      existingTicketNumbers,
+      effectiveBusiness.numberingMode,
+      effectiveBusiness.ticketPrefix,
+    ],
+  );
+
   const openNewTicketEditor = (prefill?: ClientPrefill) => {
     if (!uid) return;
     setDetailTicket(null);
     setEditingRecord(null);
-    const placeholderRef =
-      effectiveBusiness.numberingMode === 'manual'
-        ? ''
-        : generateFallbackTicketNumber(effectiveBusiness.ticketPrefix || 'FC');
-    const base = createEmptyTicketDraft(uid, effectiveBusiness, placeholderRef);
+    const nextRef = getPreviewTicketNumber('clim');
+    const base = createEmptyTicketDraft(uid, effectiveBusiness, nextRef);
     setEditorDraft(
       prefill
         ? {
@@ -496,11 +550,8 @@ function WorkspaceApp() {
     setDetailTicket(null);
     setPrintModalTicket(null);
     setEditingRecord(null);
-    const fresh = createEmptyTicketDraft(
-      uid,
-      effectiveBusiness,
-      generateFallbackTicketNumber(effectiveBusiness.ticketPrefix || 'FC'),
-    );
+    const nextRef = getPreviewTicketNumber(source.equipmentCategory);
+    const fresh = createEmptyTicketDraft(uid, effectiveBusiness, nextRef);
     setEditorDraft({
       ...fresh,
       clientName: source.clientName,
@@ -530,12 +581,15 @@ function WorkspaceApp() {
     try {
       let finalTicketNumber = data.ticketNumber;
       if (!editingRecord && effectiveBusiness.numberingMode !== 'manual') {
-        finalTicketNumber = await allocateNextTicketNumber(
+        const result = await allocateNextTicketNumber(
           uid,
           effectiveBusiness.numberingMode,
           effectiveBusiness.ticketPrefix || 'FC',
           data.equipmentCategory,
+          existingTicketNumbers,
         );
+        finalTicketNumber = result.allocated;
+        setTicketCounter(result.counter);
       }
 
       const clean = sanitizeTicketPayload({
@@ -716,15 +770,18 @@ function WorkspaceApp() {
   const handleConvertQuoteToTicket = async (quote: QuoteRecord) => {
     if (!uid) return;
     try {
-      const nextNum =
-        effectiveBusiness.numberingMode !== 'manual'
-          ? await allocateNextTicketNumber(
-              uid,
-              effectiveBusiness.numberingMode,
-              effectiveBusiness.ticketPrefix || 'FC',
-              quote.equipmentCategory,
-            )
-          : generateFallbackTicketNumber(effectiveBusiness.ticketPrefix || 'FC');
+      let nextNum = generateFallbackTicketNumber(effectiveBusiness.ticketPrefix || 'FC');
+      if (effectiveBusiness.numberingMode !== 'manual') {
+        const result = await allocateNextTicketNumber(
+          uid,
+          effectiveBusiness.numberingMode,
+          effectiveBusiness.ticketPrefix || 'FC',
+          quote.equipmentCategory,
+          existingTicketNumbers,
+        );
+        nextNum = result.allocated;
+        setTicketCounter(result.counter);
+      }
       const baseDraft = createEmptyTicketDraft(uid, effectiveBusiness, nextNum);
       const summary = quote.items.map((i) => `${i.label} (${i.qty}×)`).join(', ');
       const ticketData = sanitizeTicketPayload({
@@ -1552,6 +1609,7 @@ function WorkspaceApp() {
               business={effectiveBusiness}
               uiLang={uiLang}
               saving={saving}
+              getPreviewTicketNumber={getPreviewTicketNumber}
               onBack={() => setView('tickets')}
               onSave={handleSaveTicket}
               onCreateWarrantyTicket={openWarrantyTicket}

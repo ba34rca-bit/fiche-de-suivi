@@ -15,12 +15,84 @@ const CATEGORY_FIELD_MAP: Record<
   autre: 'autreSeq',
 };
 
+export function createEmptyCounter(ownerId: string): TicketCounterData {
+  return {
+    ownerId,
+    seq: 0,
+    climSeq: 0,
+    frigoSeq: 0,
+    cfSeq: 0,
+    vitSeq: 0,
+    pacSeq: 0,
+    autreSeq: 0,
+  };
+}
+
+function getSafePrefix(customPrefix: string): string {
+  return (customPrefix || 'FC').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'FC';
+}
+
+function getActivePrefix(
+  mode: NumberingMode,
+  customPrefix: string,
+  category: EquipmentCategory,
+): string {
+  return mode === 'category' ? CATEGORY_CODE_PREFIX[category] : getSafePrefix(customPrefix);
+}
+
+/**
+ * Finds the highest numeric sequence already used for a given prefix and current year.
+ * Example: for prefix "CLIM" in 2026, ["CLIM-2026-0001", "CLIM-2026-0003"] => 3.
+ */
+export function getMaxExistingSequence(
+  existingTicketNumbers: string[],
+  prefix: string,
+  year: number = new Date().getFullYear(),
+): number {
+  const escapedPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`^${escapedPrefix}-${year}-(\\d+)$`, 'i');
+  let max = 0;
+  for (const raw of existingTicketNumbers) {
+    const match = (raw || '').trim().match(pattern);
+    if (!match) continue;
+    const num = Number.parseInt(match[1], 10);
+    if (Number.isFinite(num) && num > max && num <= 999999) {
+      max = num;
+    }
+  }
+  return max;
+}
+
+/**
+ * Pure, zero-read preview of the exact next sequential ticket number to show in the editor
+ * and on the live Bon de Reçu before saving.
+ */
+export function computeNextSequentialPreview(
+  counter: TicketCounterData | null,
+  existingTicketNumbers: string[],
+  mode: NumberingMode,
+  customPrefix: string,
+  category: EquipmentCategory,
+): string {
+  if (mode === 'manual') return '';
+  const prefix = getActivePrefix(mode, customPrefix, category);
+  const year = new Date().getFullYear();
+  const baseVal =
+    mode === 'category'
+      ? Number(counter?.[CATEGORY_FIELD_MAP[category]] ?? 0)
+      : Number(counter?.seq ?? 0);
+  const existingMax = getMaxExistingSequence(existingTicketNumbers, prefix, year);
+  const nextVal = Math.max(baseVal, existingMax) + 1;
+  return formatSequentialNumber(prefix, nextVal);
+}
+
 export async function allocateNextTicketNumber(
   uid: string,
   mode: NumberingMode,
   customPrefix: string,
   category: EquipmentCategory,
-): Promise<string> {
+  existingTicketNumbers: string[] = [],
+): Promise<{ allocated: string; counter: TicketCounterData }> {
   const ref = doc(db, 'counters', uid);
   const path = `counters/${uid}`;
 
@@ -38,28 +110,22 @@ export async function allocateNextTicketNumber(
             pacSeq: Number(snap.data().pacSeq ?? 0),
             autreSeq: Number(snap.data().autreSeq ?? 0),
           }
-        : {
-            ownerId: uid,
-            seq: 0,
-            climSeq: 0,
-            frigoSeq: 0,
-            cfSeq: 0,
-            vitSeq: 0,
-            pacSeq: 0,
-            autreSeq: 0,
-          };
+        : createEmptyCounter(uid);
+
+      const year = new Date().getFullYear();
+      const prefix = getActivePrefix(mode, customPrefix, category);
+      const existingMax = getMaxExistingSequence(existingTicketNumbers, prefix, year);
 
       let allocated: string;
       if (mode === 'category') {
         const key = CATEGORY_FIELD_MAP[category];
-        const nextVal = base[key] + 1;
+        const nextVal = Math.max(base[key], existingMax) + 1;
         base[key] = nextVal;
-        allocated = formatSequentialNumber(CATEGORY_CODE_PREFIX[category], nextVal);
+        allocated = formatSequentialNumber(prefix, nextVal);
       } else {
-        const nextVal = base.seq + 1;
+        const nextVal = Math.max(base.seq, existingMax) + 1;
         base.seq = nextVal;
-        const safePrefix = (customPrefix || 'FC').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'FC';
-        allocated = formatSequentialNumber(safePrefix, nextVal);
+        allocated = formatSequentialNumber(prefix, nextVal);
       }
 
       if (snap.exists()) {
@@ -68,7 +134,7 @@ export async function allocateNextTicketNumber(
       } else {
         tx.set(ref, { ...base, updatedAt: serverTimestamp() });
       }
-      return allocated;
+      return { allocated, counter: base };
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);

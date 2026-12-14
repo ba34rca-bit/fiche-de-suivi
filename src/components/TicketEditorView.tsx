@@ -46,6 +46,7 @@ interface TicketEditorViewProps {
   business: BusinessProfileData;
   uiLang: UiLang;
   saving: boolean;
+  getPreviewTicketNumber?: (category: EquipmentCategory) => string;
   onBack: () => void;
   onSave: (data: ServiceTicketData, printAfter: boolean) => Promise<void>;
   onCreateWarrantyTicket: (source: ServiceTicketRecord) => void;
@@ -57,6 +58,7 @@ export function TicketEditorView({
   business,
   uiLang,
   saving,
+  getPreviewTicketNumber,
   onBack,
   onSave,
   onCreateWarrantyTicket,
@@ -72,6 +74,21 @@ export function TicketEditorView({
     setAccessoryInput('');
     setError('');
   }, [initialDraft]);
+
+  // Keep the displayed N° Fiche and live Bon de Reçu preview strictly sequential
+  // when counter/tickets load or when the user switches equipment category.
+  const isAutoNumbering = !editingRecord && business.numberingMode !== 'manual';
+  const liveSequentialPreview =
+    isAutoNumbering && getPreviewTicketNumber ? getPreviewTicketNumber(form.equipmentCategory) : '';
+
+  useEffect(() => {
+    if (!isAutoNumbering || !liveSequentialPreview) return;
+    setForm((prev) =>
+      prev.ticketNumber === liveSequentialPreview
+        ? prev
+        : { ...prev, ticketNumber: liveSequentialPreview },
+    );
+  }, [isAutoNumbering, liveSequentialPreview]);
 
   const isLockedDelivered = false;
   const balance = Math.max(0, form.estimatedCost - form.depositPaid);
@@ -287,18 +304,22 @@ export function TicketEditorView({
                   type="text"
                   dir="ltr"
                   disabled={Boolean(editingRecord)}
+                  readOnly={isAutoNumbering}
                   maxLength={FIELD_LIMITS.ticketNumberMax}
                   value={form.ticketNumber}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    if (isAutoNumbering) return;
                     setForm({
                       ...form,
                       ticketNumber: e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''),
-                    })
-                  }
-                  placeholder="CLIM-2026-0001"
-                  className="w-full px-3 py-2 text-sm font-mono uppercase border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600 disabled:bg-slate-50"
+                    });
+                  }}
+                  placeholder={business.numberingMode === 'manual' ? 'CLIM-2026-0001' : ''}
+                  className={`w-full px-3 py-2 text-sm font-mono uppercase border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600 ${
+                    isAutoNumbering || editingRecord ? 'bg-slate-50 text-slate-800 cursor-default' : ''
+                  }`}
                 />
-                {!editingRecord && business.numberingMode !== 'manual' && (
+                {isAutoNumbering && (
                   <span className="block text-[11px] text-slate-500 mt-1">
                     {t.ticketNumberAutoHint}
                   </span>
@@ -310,9 +331,18 @@ export function TicketEditorView({
                 </span>
                 <select
                   value={form.equipmentCategory}
-                  onChange={(e) =>
-                    setForm({ ...form, equipmentCategory: e.target.value as EquipmentCategory })
-                  }
+                  onChange={(e) => {
+                    const nextCategory = e.target.value as EquipmentCategory;
+                    const nextRef =
+                      isAutoNumbering && getPreviewTicketNumber
+                        ? getPreviewTicketNumber(nextCategory)
+                        : form.ticketNumber;
+                    setForm({
+                      ...form,
+                      equipmentCategory: nextCategory,
+                      ticketNumber: nextRef,
+                    });
+                  }}
                   className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg"
                 >
                   {CATEGORY_OPTIONS.map((cat) => (
