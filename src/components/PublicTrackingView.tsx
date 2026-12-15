@@ -84,13 +84,6 @@ export function PublicTrackingView({
             <Globe className="w-3.5 h-3.5" />
             {isFr ? 'العربية' : 'Français'}
           </button>
-          <button
-            type="button"
-            onClick={onExitToApp}
-            className="px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg whitespace-nowrap"
-          >
-            {isFr ? 'Espace pro' : 'لوحة الفني'}
-          </button>
         </div>
       </header>
 
