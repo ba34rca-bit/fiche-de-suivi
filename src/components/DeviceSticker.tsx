@@ -353,7 +353,7 @@ export function DeviceSticker({
             </div>
 
             <div className="shrink-0 flex flex-col items-center">
-              <div className={`p-[2px] border ${sectionBorder} bg-white`}>
+              <div data-qr-export="true" className={`p-[2px] border ${sectionBorder} bg-white`}>
                 <QRCodeSVG
                   value={qrPayload}
                   size={isMicro ? 38 : 42}
@@ -419,7 +419,7 @@ export function DeviceSticker({
             </div>
 
             <div className="shrink-0 flex flex-col items-center gap-0.5">
-              <div className={`p-0.5 border ${sectionBorder} bg-white`}>
+              <div data-qr-export="true" className={`p-0.5 border ${sectionBorder} bg-white`}>
                 <QRCodeSVG
                   value={qrPayload}
                   size={54}
@@ -629,7 +629,7 @@ export function DeviceSticker({
               </div>
 
               <div className="shrink-0 flex flex-col items-center gap-1">
-                <div className={`p-1.5 border ${sectionBorder} rounded-[6px] bg-white`}>
+                <div data-qr-export="true" className={`p-1.5 border ${sectionBorder} rounded-[6px] bg-white`}>
                   <QRCodeSVG
                     value={qrPayload}
                     size={isMedium ? 62 : isFullSheet ? 88 : 74}

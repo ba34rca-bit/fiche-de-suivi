@@ -80,6 +80,7 @@ export function PrintPreviewModal({
         business,
         sizeKey: size,
         theme,
+        lang,
         qrContainer: primaryQrRef.current,
       });
     } finally {

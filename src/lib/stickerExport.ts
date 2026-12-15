@@ -1,9 +1,11 @@
 import type {
   BusinessProfileData,
   ServiceTicketData,
+  StickerLang,
   StickerSize,
   StickerTheme,
 } from '../types';
+import { getStatusLabel, getStickerLabels } from './i18n';
 import { formatMoney } from './validation';
 
 const SIZE_MM: Record<StickerSize, { w: number; h: number }> = {
@@ -15,10 +17,25 @@ const SIZE_MM: Record<StickerSize, { w: number; h: number }> = {
   a5: { w: 148, h: 210 },
 };
 
+const LEGACY_NOTES = new Set([
+  'Garantie pose & intervention. Conserver cette étiquette sur l’appareil.',
+  'Conserver cette étiquette lors du retrait.',
+  'يرجى الاحتفاظ بهذا الملصق عند الاستلام.',
+]);
+
 async function loadQrImageFromContainer(container: HTMLElement | null): Promise<HTMLImageElement | null> {
-  const svg = container?.querySelector('svg');
+  if (!container) return null;
+  // Strictly pick the marked QRCodeSVG — never the BrandEmblem icon SVG!
+  const marked = container.querySelector('[data-qr-export="true"] svg');
+  const allSvgs = container.querySelectorAll('svg');
+  const svg = marked ?? (allSvgs.length > 0 ? allSvgs[allSvgs.length - 1] : null);
   if (!svg) return null;
-  const serialized = new XMLSerializer().serializeToString(svg);
+
+  const clone = svg.cloneNode(true) as SVGSVGElement;
+  if (!clone.getAttribute('xmlns')) {
+    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  }
+  const serialized = new XMLSerializer().serializeToString(clone);
   const blob = new Blob([serialized], { type: 'image/svg+xml;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   try {
@@ -42,17 +59,89 @@ function triggerDownload(dataUrl: string, filename: string) {
   a.remove();
 }
 
+function truncateText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
+  const clean = (text ?? '').trim();
+  if (!clean || maxWidth <= 0) return '';
+  if (ctx.measureText(clean).width <= maxWidth) return clean;
+  let out = clean;
+  while (out.length > 1 && ctx.measureText(`${out}…`).width > maxWidth) {
+    out = out.slice(0, -1);
+  }
+  return `${out.trimEnd()}…`;
+}
+
+function wrapText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  maxLines: number,
+): string[] {
+  const clean = (text ?? '').replace(/\s+/g, ' ').trim();
+  if (!clean || maxWidth <= 0 || maxLines <= 0) return [];
+  const words = clean.split(' ');
+  const lines: string[] = [];
+  let current = '';
+
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i];
+    const candidate = current ? `${current} ${word}` : word;
+    if (ctx.measureText(candidate).width <= maxWidth) {
+      current = candidate;
+    } else {
+      if (current) lines.push(current);
+      if (lines.length === maxLines - 1) {
+        current = truncateText(ctx, words.slice(i).join(' '), maxWidth);
+        break;
+      }
+      current = truncateText(ctx, word, maxWidth);
+    }
+  }
+  if (current && lines.length < maxLines) {
+    lines.push(current);
+  }
+  return lines.slice(0, maxLines);
+}
+
+function drawRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
+}
+
 export async function exportStickerToPng(opts: {
   ticket: ServiceTicketData;
   business: BusinessProfileData;
   sizeKey: StickerSize;
   theme: StickerTheme;
+  lang?: StickerLang;
   qrContainer: HTMLElement | null;
 }): Promise<void> {
   const { ticket, business, sizeKey, theme, qrContainer } = opts;
-  const mm = SIZE_MM[sizeKey] ?? { w: 70, h: 40 };
-  // 12 px/mm = ~305 DPI crisp thermal print output
-  const pxPerMm = 12;
+  const lang: StickerLang = opts.lang ?? ticket.stickerLang ?? 'fr';
+  const labels = getStickerLabels(lang);
+  const isRtl = lang !== 'fr';
+  const isThermal = theme === 'thermal';
+  const isIndustrial = theme === 'industrial';
+  const accent = isThermal ? '#000000' : business.accentColor || '#1D4ED8';
+  const ink = isThermal ? '#000000' : '#0F172A';
+  const muted = isThermal ? '#000000' : '#475569';
+  const line = isThermal ? '#000000' : '#CBD5E1';
+  const subtleBg = isThermal ? '#FFFFFF' : '#F8FAFC';
+
+  const mm = SIZE_MM[sizeKey] ?? { w: 100, h: 150 };
+  const pxPerMm = 12; // ~305 DPI crisp print resolution
   const w = Math.round(mm.w * pxPerMm);
   const h = Math.round(mm.h * pxPerMm);
 
@@ -62,111 +151,606 @@ export async function exportStickerToPng(opts: {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
-  const isThermal = theme === 'thermal';
-  const isIndustrial = theme === 'industrial';
-  const accent = isThermal ? '#000000' : business.accentColor || '#0F172A';
-  const ink = '#0F172A';
-  const muted = isThermal ? '#000000' : '#64748B';
-  const padX = Math.round(w * 0.036);
+  // Set direction on canvas when supported by browser
+  if ('direction' in ctx) {
+    (ctx as CanvasRenderingContext2D & { direction: CanvasDirection }).direction = isRtl ? 'rtl' : 'ltr';
+  }
 
+  const qrImg = await loadQrImageFromContainer(qrContainer);
+  const companyName = business.companyName || (lang === 'ar' ? 'اسم مؤسستك' : 'Votre Entreprise');
+  const balance = Math.max(0, ticket.estimatedCost - ticket.depositPaid);
+  const statusText = getStatusLabel(ticket.status, lang);
+  const rawFooter = (business.warrantyNote || '').trim();
+  const footerText = !rawFooter || LEGACY_NOTES.has(rawFooter) ? labels.defaultFooter : rawFooter;
+
+  const fontSans = (weight: number, size: number) =>
+    `${weight} ${Math.round(size)}px "Inter", "Cairo", system-ui, -apple-system, sans-serif`;
+  const fontMono = (weight: number, size: number) =>
+    `${weight} ${Math.round(size)}px "JetBrains Mono", ui-monospace, SFMono-Regular, monospace`;
+
+  // Pure white sheet background
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, w, h);
 
-  // Clean outer border
-  ctx.strokeStyle = isThermal ? '#000000' : '#CBD5E1';
-  ctx.lineWidth = Math.max(2, Math.round(pxPerMm * 0.16));
-  ctx.strokeRect(1, 1, w - 2, h - 2);
+  const isPortraitReceipt = sizeKey === '100x150' || sizeKey === 'a5';
 
-  // Header band
-  const headerH = Math.round(h * 0.21);
-  if (isIndustrial || isThermal) {
-    ctx.fillStyle = isThermal ? '#000000' : '#0F172A';
-    ctx.fillRect(0, 0, w, headerH);
-  } else {
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, w, headerH);
-    ctx.fillStyle = accent;
-    ctx.fillRect(0, headerH - 4, w, 4);
-  }
+  if (isPortraitReceipt) {
+    // -------------------------------------------------------------------
+    // FULL PORTRAIT BON DE REÇU (100×150 A6 & 148×210 A5)
+    // All typography is scaled strictly from width (w) so nothing ever stretches or overlaps.
+    // -------------------------------------------------------------------
+    const s = w / 1200; // 1.0 at A6 (1200×1800), 1.48 at A5 (1776×2520)
+    const padX = Math.round(58 * s);
+    const innerW = w - padX * 2;
+    const footerH = Math.round(84 * s);
 
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = isIndustrial || isThermal ? '#FFFFFF' : ink;
-  ctx.font = `700 ${Math.round(headerH * 0.36)}px system-ui, -apple-system, sans-serif`;
-  ctx.textAlign = 'left';
-  ctx.fillText((business.companyName || 'Étiquette Pro').slice(0, 26), padX, headerH * 0.38);
+    // Outer hairline frame
+    ctx.strokeStyle = isThermal ? '#000000' : '#CBD5E1';
+    ctx.lineWidth = Math.max(2, Math.round(3 * s));
+    ctx.strokeRect(Math.round(2 * s), Math.round(2 * s), w - Math.round(4 * s), h - Math.round(4 * s));
 
-  if (business.phone) {
-    ctx.fillStyle = isIndustrial || isThermal ? '#E2E8F0' : muted;
-    ctx.font = `600 ${Math.round(headerH * 0.24)}px ui-monospace, monospace`;
-    ctx.fillText(business.phone, padX, headerH * 0.72);
-  }
+    // Header band
+    const headerH = Math.round(230 * s);
+    if (isIndustrial || isThermal) {
+      ctx.fillStyle = isThermal ? '#000000' : '#0F172A';
+      ctx.fillRect(0, 0, w, headerH);
+    } else {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, w, headerH);
+      ctx.fillStyle = accent;
+      ctx.fillRect(0, headerH - Math.round(6 * s), w, Math.round(6 * s));
+    }
 
-  ctx.textAlign = 'right';
-  ctx.fillStyle = isIndustrial || isThermal ? '#FFFFFF' : accent;
-  ctx.font = `700 ${Math.round(headerH * 0.23)}px system-ui, -apple-system, sans-serif`;
-  ctx.fillText('BON DE REÇU', w - padX, headerH * 0.34);
-  ctx.fillStyle = isIndustrial || isThermal ? '#E2E8F0' : ink;
-  ctx.font = `700 ${Math.round(headerH * 0.25)}px ui-monospace, monospace`;
-  ctx.fillText(ticket.ticketNumber, w - padX, headerH * 0.68);
+    const headerTitleColor = isIndustrial || isThermal ? '#FFFFFF' : ink;
+    const headerMutedColor = isIndustrial || isThermal ? '#E2E8F0' : muted;
+    const headerAccentColor = isIndustrial || isThermal ? '#FFFFFF' : accent;
 
-  const bodyTop = headerH + 14;
-  const bodyH = h - bodyTop - 16;
-  const qrSize = Math.min(Math.round(bodyH * 0.78), Math.round(w * 0.29));
-  const qrX = w - padX - qrSize;
-  const qrY = bodyTop + Math.round((bodyH - qrSize) / 2);
+    // Right/End side reserved strictly for BON DE REÇU + Ticket Number
+    const rightColW = Math.round(innerW * 0.36);
+    const leftColW = innerW - rightColW - Math.round(28 * s);
+    const startX = isRtl ? w - padX : padX;
+    const endX = isRtl ? padX : w - padX;
+    const startAlign: CanvasTextAlign = isRtl ? 'right' : 'left';
+    const endAlign: CanvasTextAlign = isRtl ? 'left' : 'right';
 
-  const qrImg = await loadQrImageFromContainer(qrContainer);
-  if (qrImg) {
-    ctx.drawImage(qrImg, qrX, qrY, qrSize, qrSize);
-  }
+    ctx.textBaseline = 'top';
 
-  const maxTextW = qrX - padX - 24;
-  ctx.textAlign = 'left';
-  let y = bodyTop + Math.round(bodyH * 0.13);
-  ctx.fillStyle = ink;
-  ctx.font = `700 ${Math.round(h * 0.068)}px system-ui, sans-serif`;
-  ctx.fillText(ticket.clientName || '—', padX, y, maxTextW);
+    // Company block (Start side)
+    ctx.textAlign = startAlign;
+    ctx.fillStyle = headerTitleColor;
+    ctx.font = fontSans(700, 44 * s);
+    ctx.fillText(truncateText(ctx, companyName, leftColW), startX, Math.round(40 * s));
 
-  y += Math.round(h * 0.088);
-  ctx.fillStyle = muted;
-  ctx.font = `600 ${Math.round(h * 0.05)}px ui-monospace, monospace`;
-  ctx.fillText(ticket.clientPhone || '', padX, y, maxTextW);
+    let hy = Math.round(98 * s);
+    if (business.activitySubtitle) {
+      ctx.fillStyle = headerMutedColor;
+      ctx.font = fontSans(500, 24 * s);
+      ctx.fillText(truncateText(ctx, business.activitySubtitle, leftColW), startX, hy);
+      hy += Math.round(36 * s);
+    }
+    const phoneLine = [business.phone, business.secondaryPhone].filter(Boolean).join(' · ');
+    if (phoneLine) {
+      ctx.fillStyle = headerMutedColor;
+      ctx.font = fontMono(600, 24 * s);
+      ctx.fillText(truncateText(ctx, phoneLine, leftColW), startX, hy);
+      hy += Math.round(34 * s);
+    }
+    if (business.address) {
+      ctx.fillStyle = headerMutedColor;
+      ctx.font = fontSans(400, 22 * s);
+      ctx.fillText(truncateText(ctx, business.address, leftColW), startX, hy);
+    }
 
-  y += Math.round(h * 0.105);
-  ctx.fillStyle = ink;
-  ctx.font = `600 ${Math.round(h * 0.055)}px system-ui, sans-serif`;
-  const dev = [ticket.deviceType, ticket.deviceBrand, ticket.capacity, ticket.refrigerantGas]
-    .filter(Boolean)
-    .join(' · ');
-  ctx.fillText(dev, padX, y, maxTextW);
+    // BON DE REÇU + Ticket Ref (End side)
+    ctx.textAlign = endAlign;
+    ctx.fillStyle = headerAccentColor;
+    ctx.font = fontSans(800, 32 * s);
+    ctx.fillText(truncateText(ctx, labels.title, rightColW), endX, Math.round(44 * s));
 
-  if (ticket.serialNumber) {
-    y += Math.round(h * 0.078);
+    ctx.fillStyle = headerTitleColor;
+    ctx.font = fontMono(700, 34 * s);
+    ctx.fillText(ticket.ticketNumber || 'FC-0000', endX, Math.round(92 * s));
+
+    ctx.fillStyle = headerMutedColor;
+    ctx.font = fontSans(500, 22 * s);
+    ctx.fillText(truncateText(ctx, labels.receiptTag, rightColW), endX, Math.round(138 * s));
+
+    if (ticket.priority === 'urgent') {
+      ctx.fillStyle = isIndustrial ? '#FCD34D' : isThermal ? '#FFFFFF' : '#B91C1C';
+      ctx.font = fontSans(800, 22 * s);
+      ctx.fillText(labels.urgent, endX, Math.round(170 * s));
+    }
+
+    // Status & Dates metadata strip
+    let y = headerH;
+    const stripH = Math.round(68 * s);
+    ctx.fillStyle = subtleBg;
+    ctx.fillRect(0, y, w, stripH);
+    ctx.fillStyle = line;
+    ctx.fillRect(0, y + stripH - Math.round(2 * s), w, Math.round(2 * s));
+
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = startAlign;
+    ctx.fillStyle = isThermal ? '#000000' : accent;
+    ctx.font = fontSans(700, 25 * s);
+    const statusFull = ticket.parentTicketNumber
+      ? `${statusText} · ${labels.warrantyRef}: ${ticket.parentTicketNumber}`
+      : statusText;
+    ctx.fillText(truncateText(ctx, statusFull, Math.round(innerW * 0.48)), startX, y + stripH / 2);
+
+    ctx.textAlign = endAlign;
     ctx.fillStyle = ink;
-    ctx.font = `600 ${Math.round(h * 0.046)}px ui-monospace, monospace`;
-    ctx.fillText(`S/N: ${ticket.serialNumber}`, padX, y, maxTextW);
-  }
+    ctx.font = fontMono(600, 23 * s);
+    const datesText = ticket.dueDate
+      ? `${labels.received}: ${ticket.receivedDate} · ${labels.due}: ${ticket.dueDate}`
+      : `${labels.received}: ${ticket.receivedDate}`;
+    ctx.fillText(truncateText(ctx, datesText, Math.round(innerW * 0.5)), endX, y + stripH / 2);
 
-  const work = (ticket.reportedIssue || ticket.servicePerformed || '').slice(0, 52);
-  if (work) {
-    y += Math.round(h * 0.088);
+    // Body content start
+    ctx.textBaseline = 'top';
+    y += stripH + Math.round(44 * s);
+
+    // Client & Device 2-column split
+    const colGap = Math.round(44 * s);
+    const halfW = Math.round((innerW - colGap) / 2);
+    const col1X = isRtl ? w - padX : padX;
+    const col2X = isRtl ? w - padX - halfW - colGap : padX + halfW + colGap;
+    const dividerX = isRtl ? w - padX - halfW - Math.round(colGap / 2) : padX + halfW + Math.round(colGap / 2);
+
+    const gridTop = y;
+
+    // Client column
+    let cy = gridTop;
+    ctx.textAlign = startAlign;
     ctx.fillStyle = muted;
-    ctx.font = `400 ${Math.round(h * 0.046)}px system-ui, sans-serif`;
-    ctx.fillText(work, padX, y, maxTextW);
-  }
+    ctx.font = fontSans(600, 22 * s);
+    ctx.fillText(labels.client, col1X, cy);
+    cy += Math.round(34 * s);
 
-  const balance = Math.max(0, ticket.estimatedCost - ticket.depositPaid);
-  y += Math.round(h * 0.108);
-  ctx.fillStyle = ink;
-  ctx.font = `700 ${Math.round(h * 0.05)}px ui-monospace, monospace`;
-  const financeLine = `Total: ${formatMoney(ticket.estimatedCost, ticket.currency)} · Avance: ${formatMoney(ticket.depositPaid, ticket.currency)} · Reste: ${formatMoney(balance, ticket.currency)}`;
-  ctx.fillText(financeLine, padX, y, maxTextW);
+    ctx.fillStyle = ink;
+    ctx.font = fontSans(700, 34 * s);
+    ctx.fillText(truncateText(ctx, ticket.clientName || '—', halfW), col1X, cy);
+    cy += Math.round(46 * s);
 
-  if (ticket.warrantyDays > 0) {
-    y += Math.round(h * 0.075);
+    ctx.fillStyle = ink;
+    ctx.font = fontMono(600, 27 * s);
+    ctx.fillText(truncateText(ctx, ticket.clientPhone || '—', halfW), col1X, cy);
+    cy += Math.round(40 * s);
+
+    if (ticket.clientAddress) {
+      ctx.fillStyle = muted;
+      ctx.font = fontSans(500, 23 * s);
+      const addrLines = wrapText(ctx, ticket.clientAddress, halfW, 2);
+      for (const ln of addrLines) {
+        ctx.fillText(ln, col1X, cy);
+        cy += Math.round(30 * s);
+      }
+    }
+    if (ticket.clientEmail) {
+      ctx.fillStyle = muted;
+      ctx.font = fontSans(400, 21 * s);
+      ctx.fillText(truncateText(ctx, ticket.clientEmail, halfW), col1X, cy);
+      cy += Math.round(28 * s);
+    }
+
+    // Device column
+    let dy = gridTop;
+    ctx.textAlign = startAlign;
     ctx.fillStyle = muted;
-    ctx.font = `500 ${Math.round(h * 0.042)}px system-ui, sans-serif`;
-    ctx.fillText(`Garantie: ${ticket.warrantyDays} jours`, padX, y, maxTextW);
+    ctx.font = fontSans(600, 22 * s);
+    ctx.fillText(labels.device, col2X, dy);
+    dy += Math.round(34 * s);
+
+    ctx.fillStyle = ink;
+    ctx.font = fontSans(700, 34 * s);
+    ctx.fillText(truncateText(ctx, ticket.deviceType || '—', halfW), col2X, dy);
+    dy += Math.round(46 * s);
+
+    const devSpecs = [ticket.deviceBrand, ticket.deviceModel, ticket.capacity, ticket.refrigerantGas]
+      .filter(Boolean)
+      .join(' · ');
+    if (devSpecs) {
+      ctx.fillStyle = muted;
+      ctx.font = fontSans(500, 24 * s);
+      const specLines = wrapText(ctx, devSpecs, halfW, 2);
+      for (const ln of specLines) {
+        ctx.fillText(ln, col2X, dy);
+        dy += Math.round(32 * s);
+      }
+    }
+
+    // Prominent S/N pill box
+    const snText = ticket.serialNumber ? `S/N: ${ticket.serialNumber}` : 'S/N: —';
+    dy += Math.round(6 * s);
+    ctx.font = fontMono(700, 24 * s);
+    const snDisplay = truncateText(ctx, snText, halfW - Math.round(28 * s));
+    const snW = Math.min(halfW, Math.round(ctx.measureText(snDisplay).width + 28 * s));
+    const snH = Math.round(42 * s);
+    const snBoxX = isRtl ? col2X - snW : col2X;
+    ctx.fillStyle = subtleBg;
+    drawRoundedRect(ctx, snBoxX, dy, snW, snH, Math.round(8 * s));
+    ctx.fill();
+    ctx.strokeStyle = line;
+    ctx.lineWidth = Math.max(1.5, 2 * s);
+    ctx.stroke();
+
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = ink;
+    ctx.fillText(snDisplay, snBoxX + snW / 2, dy + snH / 2);
+    ctx.textBaseline = 'top';
+    dy += snH + Math.round(8 * s);
+
+    const gridBottom = Math.max(cy, dy) + Math.round(24 * s);
+    ctx.fillStyle = line;
+    ctx.fillRect(dividerX, gridTop, Math.max(1.5, Math.round(2 * s)), gridBottom - gridTop - Math.round(16 * s));
+    ctx.fillRect(padX, gridBottom, innerW, Math.max(1.5, Math.round(2 * s)));
+    y = gridBottom + Math.round(30 * s);
+
+    // Accessories & Condition
+    if (ticket.accessories.length > 0 || ticket.conditionNotes) {
+      const parts: string[] = [];
+      if (ticket.accessories.length > 0) parts.push(`${labels.accessories}: ${ticket.accessories.join(' · ')}`);
+      if (ticket.conditionNotes) parts.push(`${labels.condition}: ${ticket.conditionNotes}`);
+      ctx.textAlign = startAlign;
+      ctx.fillStyle = ink;
+      ctx.font = fontSans(500, 23 * s);
+      const condLines = wrapText(ctx, parts.join('   |   '), innerW, 2);
+      for (const ln of condLines) {
+        ctx.fillText(ln, startX, y);
+        y += Math.round(32 * s);
+      }
+      y += Math.round(14 * s);
+      ctx.fillStyle = line;
+      ctx.fillRect(padX, y, innerW, Math.max(1.5, Math.round(2 * s)));
+      y += Math.round(30 * s);
+    }
+
+    // Service demandé
+    ctx.textAlign = startAlign;
+    ctx.fillStyle = muted;
+    ctx.font = fontSans(600, 22 * s);
+    ctx.fillText(labels.issue, startX, y);
+    y += Math.round(34 * s);
+
+    ctx.fillStyle = ink;
+    ctx.font = fontSans(500, 28 * s);
+    const issueLines = wrapText(ctx, ticket.reportedIssue || '—', innerW, 3);
+    for (const ln of issueLines) {
+      ctx.fillText(ln, startX, y);
+      y += Math.round(38 * s);
+    }
+    y += Math.round(16 * s);
+    ctx.fillStyle = line;
+    ctx.fillRect(padX, y, innerW, Math.max(1.5, Math.round(2 * s)));
+    y += Math.round(30 * s);
+
+    // Travaux effectués
+    ctx.textAlign = startAlign;
+    ctx.fillStyle = muted;
+    ctx.font = fontSans(600, 22 * s);
+    ctx.fillText(labels.workDone, startX, y);
+    y += Math.round(34 * s);
+
+    ctx.fillStyle = ink;
+    ctx.font = fontSans(500, 28 * s);
+    const workLines = wrapText(ctx, ticket.servicePerformed || '—', innerW, 3);
+    for (const ln of workLines) {
+      ctx.fillText(ln, startX, y);
+      y += Math.round(38 * s);
+    }
+    y += Math.round(22 * s);
+    ctx.fillStyle = line;
+    ctx.fillRect(padX, y, innerW, Math.max(1.5, Math.round(2 * s)));
+    y += Math.round(36 * s);
+
+    // Financial Summary Boxes + Real QR Code
+    const qrBoxSize = Math.round(230 * s);
+    const qrOuterX = isRtl ? padX : w - padX - qrBoxSize;
+    const finW = innerW - qrBoxSize - Math.round(36 * s);
+    const finX = isRtl ? padX + qrBoxSize + Math.round(36 * s) : padX;
+
+    // 3-column financial box (Total / Avance / Reste)
+    const finBoxH = Math.round(118 * s);
+    ctx.fillStyle = subtleBg;
+    drawRoundedRect(ctx, finX, y, finW, finBoxH, Math.round(12 * s));
+    ctx.fill();
+    ctx.strokeStyle = line;
+    ctx.lineWidth = Math.max(1.5, Math.round(2 * s));
+    ctx.stroke();
+
+    const cellW = finW / 3;
+    const finItems = [
+      { label: labels.total, value: formatMoney(ticket.estimatedCost, ticket.currency), highlight: false },
+      { label: labels.deposit, value: formatMoney(ticket.depositPaid, ticket.currency), highlight: false },
+      { label: labels.balance, value: formatMoney(balance, ticket.currency), highlight: balance > 0 && !isThermal },
+    ];
+
+    finItems.forEach((item, idx) => {
+      const visualIdx = isRtl ? 2 - idx : idx;
+      const cx = finX + visualIdx * cellW;
+      if (visualIdx > 0) {
+        ctx.fillStyle = line;
+        ctx.fillRect(cx, y, Math.max(1.5, Math.round(2 * s)), finBoxH);
+      }
+      ctx.textAlign = 'center';
+      ctx.fillStyle = muted;
+      ctx.font = fontSans(600, 21 * s);
+      ctx.fillText(truncateText(ctx, item.label, cellW - 14 * s), cx + cellW / 2, y + Math.round(22 * s));
+
+      ctx.fillStyle = item.highlight ? accent : ink;
+      ctx.font = fontMono(700, 26 * s);
+      ctx.fillText(truncateText(ctx, item.value, cellW - 14 * s), cx + cellW / 2, y + Math.round(62 * s));
+    });
+
+    // Metadata + Warranty Scope Note + Justification below financial box
+    let my = y + finBoxH + Math.round(24 * s);
+    const metaParts: string[] = [];
+    if (ticket.warrantyDays > 0) metaParts.push(`${labels.warranty}: ${ticket.warrantyDays} ${labels.days}`);
+    if (ticket.technicianName) metaParts.push(`${labels.tech}: ${ticket.technicianName}`);
+    if (ticket.nextMaintenanceDate) metaParts.push(`${labels.nextMaint}: ${ticket.nextMaintenanceDate}`);
+    if (metaParts.length > 0) {
+      ctx.textAlign = isRtl ? 'right' : 'left';
+      const metaX = isRtl ? finX + finW : finX;
+      ctx.fillStyle = ink;
+      ctx.font = fontSans(700, 23 * s);
+      ctx.fillText(truncateText(ctx, metaParts.join('  ·  '), finW), metaX, my);
+      my += Math.round(34 * s);
+    }
+
+    if (ticket.warrantyDays > 0) {
+      const metaX = isRtl ? finX + finW : finX;
+      ctx.textAlign = isRtl ? 'right' : 'left';
+      ctx.fillStyle = ink;
+      ctx.font = fontSans(600, 21 * s);
+      const scopeLines = wrapText(ctx, labels.warrantyScopeNote, finW, 2);
+      for (const ln of scopeLines) {
+        ctx.fillText(ln, metaX, my);
+        my += Math.round(29 * s);
+      }
+      if (ticket.warrantyTerms) {
+        ctx.fillStyle = muted;
+        ctx.font = fontSans(500, 20 * s);
+        const termLines = wrapText(ctx, ticket.warrantyTerms, finW, 2);
+        for (const ln of termLines) {
+          ctx.fillText(ln, metaX, my);
+          my += Math.round(27 * s);
+        }
+      }
+    }
+
+    if (ticket.notes) {
+      const metaX = isRtl ? finX + finW : finX;
+      ctx.textAlign = isRtl ? 'right' : 'left';
+      ctx.fillStyle = muted;
+      ctx.font = fontSans(500, 21 * s);
+      const noteLines = wrapText(ctx, `${labels.notes}: ${ticket.notes}`, finW, 2);
+      for (const ln of noteLines) {
+        ctx.fillText(ln, metaX, my);
+        my += Math.round(28 * s);
+      }
+    }
+
+    // Real QR code box
+    ctx.fillStyle = '#FFFFFF';
+    drawRoundedRect(ctx, qrOuterX, y, qrBoxSize, qrBoxSize, Math.round(12 * s));
+    ctx.fill();
+    ctx.strokeStyle = line;
+    ctx.lineWidth = Math.max(1.5, Math.round(2 * s));
+    ctx.stroke();
+
+    const qrPad = Math.round(14 * s);
+    if (qrImg) {
+      ctx.drawImage(qrImg, qrOuterX + qrPad, y + qrPad, qrBoxSize - qrPad * 2, qrBoxSize - qrPad * 2);
+    }
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = muted;
+    ctx.font = fontSans(600, 20 * s);
+    ctx.fillText(labels.scanHint, qrOuterX + qrBoxSize / 2, y + qrBoxSize + Math.round(10 * s));
+
+    // Dual Signatures anchored cleanly above footer
+    const sigBottom = h - footerH - Math.round(52 * s);
+    const sigLineH = Math.round(132 * s);
+    const sigTop = Math.max(my + Math.round(36 * s), sigBottom - sigLineH);
+    const sigGap = Math.round(64 * s);
+    const sigW = (innerW - sigGap) / 2;
+
+    if (sigTop + Math.round(60 * s) < h - footerH) {
+      ctx.fillStyle = line;
+      ctx.fillRect(padX, sigTop - Math.round(24 * s), innerW, Math.max(1.5, Math.round(2 * s)));
+
+      const sig1X = isRtl ? w - padX : padX;
+      const sig2X = isRtl ? padX + sigW : padX + sigW + sigGap;
+      const sig1LineStart = isRtl ? w - padX - sigW : padX;
+      const sig2LineStart = isRtl ? padX : padX + sigW + sigGap;
+
+      ctx.textAlign = startAlign;
+      ctx.fillStyle = muted;
+      ctx.font = fontSans(600, 23 * s);
+      ctx.fillText(labels.signatureClient, sig1X, sigTop);
+      ctx.fillText(labels.signatureTech, sig2X, sigTop);
+
+      ctx.save();
+      ctx.setLineDash([Math.round(8 * s), Math.round(6 * s)]);
+      ctx.strokeStyle = line;
+      ctx.lineWidth = Math.max(1.5, Math.round(2 * s));
+      ctx.beginPath();
+      ctx.moveTo(sig1LineStart, sigBottom);
+      ctx.lineTo(sig1LineStart + sigW, sigBottom);
+      ctx.moveTo(sig2LineStart, sigBottom);
+      ctx.lineTo(sig2LineStart + sigW, sigBottom);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Footer bar
+    const fy = h - footerH;
+    ctx.fillStyle = subtleBg;
+    ctx.fillRect(0, fy, w, footerH);
+    ctx.fillStyle = line;
+    ctx.fillRect(0, fy, w, Math.max(1.5, Math.round(2 * s)));
+
+    ctx.textBaseline = 'middle';
+    const metaRight = [business.taxId, business.website].filter(Boolean).join(' · ');
+    const footerMaxLeft = metaRight ? Math.round(innerW * 0.65) : innerW;
+    ctx.textAlign = startAlign;
+    ctx.fillStyle = muted;
+    ctx.font = fontSans(500, 20 * s);
+    ctx.fillText(truncateText(ctx, footerText, footerMaxLeft), startX, fy + footerH / 2);
+
+    if (metaRight) {
+      ctx.textAlign = endAlign;
+      ctx.fillStyle = muted;
+      ctx.font = fontMono(500, 19 * s);
+      ctx.fillText(truncateText(ctx, metaRight, Math.round(innerW * 0.33)), endX, fy + footerH / 2);
+    }
+  } else {
+    // -------------------------------------------------------------------
+    // COMPACT LANDSCAPE THERMAL LABEL / RECEIPT (60×40, 70×40, 80×50, 100×70)
+    // -------------------------------------------------------------------
+    const s = h / 480; // 1.0 at 40mm height
+    const padX = Math.round(w * 0.036);
+    const headerH = Math.round(h * 0.21);
+
+    ctx.strokeStyle = isThermal ? '#000000' : '#CBD5E1';
+    ctx.lineWidth = Math.max(2, Math.round(3 * s));
+    ctx.strokeRect(1, 1, w - 2, h - 2);
+
+    if (isIndustrial || isThermal) {
+      ctx.fillStyle = isThermal ? '#000000' : '#0F172A';
+      ctx.fillRect(0, 0, w, headerH);
+    } else {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, w, headerH);
+      ctx.fillStyle = accent;
+      ctx.fillRect(0, headerH - Math.round(4 * s), w, Math.round(4 * s));
+    }
+
+    const innerW = w - padX * 2;
+    const rightColW = Math.round(innerW * 0.38);
+    const leftColW = innerW - rightColW - Math.round(16 * s);
+
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = isIndustrial || isThermal ? '#FFFFFF' : ink;
+    ctx.font = fontSans(700, Math.min(34 * s, headerH * 0.34));
+    ctx.fillText(truncateText(ctx, companyName, leftColW), padX, headerH * 0.38);
+
+    if (business.phone) {
+      ctx.fillStyle = isIndustrial || isThermal ? '#E2E8F0' : muted;
+      ctx.font = fontMono(600, Math.min(22 * s, headerH * 0.22));
+      ctx.fillText(truncateText(ctx, business.phone, leftColW), padX, headerH * 0.72);
+    }
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = isIndustrial || isThermal ? '#FFFFFF' : accent;
+    ctx.font = fontSans(800, Math.min(24 * s, headerH * 0.24));
+    ctx.fillText(truncateText(ctx, labels.compactTitle, rightColW), w - padX, headerH * 0.35);
+
+    ctx.fillStyle = isIndustrial || isThermal ? '#E2E8F0' : ink;
+    ctx.font = fontMono(700, Math.min(25 * s, headerH * 0.25));
+    ctx.fillText(truncateText(ctx, ticket.ticketNumber || 'FC-0000', rightColW), w - padX, headerH * 0.7);
+
+    // Status & date strip
+    const stripY = headerH;
+    const stripH = Math.round(h * 0.085);
+    ctx.fillStyle = subtleBg;
+    ctx.fillRect(0, stripY, w, stripH);
+    ctx.fillStyle = line;
+    ctx.fillRect(0, stripY + stripH - 2, w, 2);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = isThermal ? '#000000' : accent;
+    ctx.font = fontSans(700, Math.round(stripH * 0.48));
+    ctx.fillText(truncateText(ctx, statusText, innerW * 0.52), padX, stripY + stripH / 2);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = ink;
+    ctx.font = fontMono(600, Math.round(stripH * 0.44));
+    ctx.fillText(ticket.receivedDate, w - padX, stripY + stripH / 2);
+
+    // Body
+    const bodyTop = stripY + stripH + Math.round(14 * s);
+    const bodyH = h - bodyTop - Math.round(14 * s);
+    const qrSize = Math.min(Math.round(bodyH * 0.84), Math.round(w * 0.27));
+    const qrX = w - padX - qrSize;
+    const qrY = bodyTop + Math.round((bodyH - qrSize) / 2);
+
+    if (qrImg) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(qrX - 3, qrY - 3, qrSize + 6, qrSize + 6);
+      ctx.strokeStyle = line;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(qrX - 3, qrY - 3, qrSize + 6, qrSize + 6);
+      ctx.drawImage(qrImg, qrX, qrY, qrSize, qrSize);
+    }
+
+    const maxTextW = qrX - padX - Math.round(18 * s);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    let y = bodyTop + Math.round(4 * s);
+
+    ctx.fillStyle = ink;
+    ctx.font = fontSans(700, Math.round(29 * s));
+    ctx.fillText(truncateText(ctx, ticket.clientName || '—', maxTextW), padX, y);
+    y += Math.round(38 * s);
+
+    if (ticket.clientPhone) {
+      ctx.fillStyle = muted;
+      ctx.font = fontMono(600, Math.round(22 * s));
+      ctx.fillText(truncateText(ctx, ticket.clientPhone, maxTextW), padX, y);
+      y += Math.round(30 * s);
+    }
+
+    ctx.fillStyle = line;
+    ctx.fillRect(padX, y, maxTextW, 1.5);
+    y += Math.round(12 * s);
+
+    const dev = [ticket.deviceType, ticket.deviceBrand, ticket.capacity, ticket.refrigerantGas]
+      .filter(Boolean)
+      .join(' · ');
+    ctx.fillStyle = ink;
+    ctx.font = fontSans(600, Math.round(24 * s));
+    ctx.fillText(truncateText(ctx, dev || '—', maxTextW), padX, y);
+    y += Math.round(32 * s);
+
+    if (ticket.serialNumber) {
+      ctx.fillStyle = ink;
+      ctx.font = fontMono(700, Math.round(20 * s));
+      ctx.fillText(truncateText(ctx, `S/N: ${ticket.serialNumber}`, maxTextW), padX, y);
+      y += Math.round(28 * s);
+    }
+
+    const work = ticket.reportedIssue || ticket.servicePerformed || '';
+    if (work) {
+      ctx.fillStyle = muted;
+      ctx.font = fontSans(500, Math.round(20 * s));
+      const workLines = wrapText(ctx, work, maxTextW, sizeKey === '100x70' ? 2 : 1);
+      for (const ln of workLines) {
+        ctx.fillText(ln, padX, y);
+        y += Math.round(26 * s);
+      }
+    }
+
+    const financeY = h - Math.round(ticket.warrantyDays > 0 && sizeKey === '100x70' ? 88 * s : 52 * s);
+    ctx.fillStyle = line;
+    ctx.fillRect(padX, financeY - Math.round(8 * s), maxTextW, 1.5);
+
+    ctx.fillStyle = ink;
+    ctx.font = fontMono(700, Math.round(20 * s));
+    const finLine = `${labels.total}: ${formatMoney(ticket.estimatedCost, ticket.currency)} · ${labels.balance}: ${formatMoney(balance, ticket.currency)}`;
+    ctx.fillText(truncateText(ctx, finLine, maxTextW), padX, financeY);
+
+    if (ticket.warrantyDays > 0 && sizeKey === '100x70') {
+      ctx.fillStyle = muted;
+      ctx.font = fontSans(500, Math.round(17 * s));
+      ctx.fillText(
+        truncateText(ctx, `${labels.warranty}: ${ticket.warrantyDays}${labels.days} · ${labels.warrantyScopeNote}`, maxTextW),
+        padX,
+        financeY + Math.round(28 * s),
+      );
+    }
   }
 
   const safeRef = (ticket.ticketNumber || 'fiche').replace(/[^a-zA-Z0-9_-]/g, '_');
