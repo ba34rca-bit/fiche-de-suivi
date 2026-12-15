@@ -293,6 +293,7 @@ export function sanitizeTicketPayload(input: ServiceTicketData): ServiceTicketDa
     dueDate: cleanDue,
     nextMaintenanceDate: cleanNextMaint,
     warrantyDays: Math.round(clampNum(Number(input.warrantyDays), 0, FIELD_LIMITS.warrantyDaysMax)),
+    warrantyTerms: clampStr(input.warrantyTerms ?? '', FIELD_LIMITS.warrantyNoteMax),
     estimatedCost: Number(clampNum(Number(input.estimatedCost), 0, FIELD_LIMITS.costMax).toFixed(2)),
     depositPaid: Number(clampNum(Number(input.depositPaid), 0, FIELD_LIMITS.costMax).toFixed(2)),
     currency: ALLOWED_CURRENCIES.includes(input.currency) ? input.currency : 'MAD',
@@ -493,6 +494,7 @@ export function sanitizePublicSnapshotPayload(
         ? input.nextMaintenanceDate
         : '',
     warrantyDays: Math.round(clampNum(Number(input.warrantyDays), 0, FIELD_LIMITS.warrantyDaysMax)),
+    warrantyTerms: clampStr(input.warrantyTerms ?? '', FIELD_LIMITS.warrantyNoteMax),
     serviceSummary: clampStr(input.serviceSummary, 240),
     estimatedCost: Number(clampNum(Number(input.estimatedCost ?? 0), 0, FIELD_LIMITS.costMax).toFixed(2)),
     depositPaid: Number(clampNum(Number(input.depositPaid ?? 0), 0, FIELD_LIMITS.costMax).toFixed(2)),

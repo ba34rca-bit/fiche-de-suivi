@@ -635,6 +635,7 @@ function WorkspaceApp() {
             dueDate: clean.dueDate,
             nextMaintenanceDate: clean.nextMaintenanceDate,
             warrantyDays: clean.warrantyDays,
+            warrantyTerms: clean.warrantyTerms ?? '',
             serviceSummary: clean.servicePerformed || clean.reportedIssue,
             estimatedCost: clean.estimatedCost,
             depositPaid: clean.depositPaid,
@@ -702,6 +703,7 @@ function WorkspaceApp() {
         await updateDoc(doc(db, 'publicTickets', existingSnap.token), {
           status: nextStatus,
           companyAddress: effectiveBusiness.address.trim().slice(0, 180),
+          warrantyTerms: (ticket.warrantyTerms ?? '').trim().slice(0, 240),
           estimatedCost: ticket.estimatedCost,
           depositPaid: ticket.depositPaid,
           currency: ticket.currency,
@@ -1066,6 +1068,7 @@ function WorkspaceApp() {
       dueDate: ticket.dueDate,
       nextMaintenanceDate: ticket.nextMaintenanceDate,
       warrantyDays: ticket.warrantyDays,
+      warrantyTerms: ticket.warrantyTerms ?? '',
       serviceSummary: ticket.servicePerformed || ticket.reportedIssue,
       estimatedCost: ticket.estimatedCost,
       depositPaid: ticket.depositPaid,

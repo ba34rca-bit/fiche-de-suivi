@@ -103,6 +103,7 @@ export interface ServiceTicketData {
   dueDate: string;
   nextMaintenanceDate: string;
   warrantyDays: number;
+  warrantyTerms?: string;
   estimatedCost: number;
   depositPaid: number;
   currency: CurrencyCode;
@@ -278,6 +279,7 @@ export interface PublicTicketSnapshotData {
   dueDate: string;
   nextMaintenanceDate: string;
   warrantyDays: number;
+  warrantyTerms?: string;
   serviceSummary: string;
   estimatedCost?: number;
   depositPaid?: number;

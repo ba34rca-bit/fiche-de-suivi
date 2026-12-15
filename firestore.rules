@@ -201,7 +201,7 @@ service cloud.firestore {
           'capacity', 'refrigerantGas', 'serialNumber',
           'conditionNotes', 'accessories', 'reportedIssue', 'servicePerformed',
           'technicianName', 'receivedDate', 'dueDate', 'nextMaintenanceDate',
-          'warrantyDays', 'estimatedCost', 'depositPaid', 'currency', 'notes',
+          'warrantyDays', 'warrantyTerms', 'estimatedCost', 'depositPaid', 'currency', 'notes',
           'stickerSize', 'stickerTheme', 'stickerLang', 'parentTicketNumber',
           'createdAt', 'updatedAt'
         ])
@@ -234,6 +234,7 @@ service cloud.firestore {
         && isBoundedString(data.nextMaintenanceDate, 0, 20)
         && (data.nextMaintenanceDate == '' || data.nextMaintenanceDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
         && (data.warrantyDays is number && data.warrantyDays >= 0 && data.warrantyDays <= 3650)
+        && (!('warrantyTerms' in data) || isBoundedString(data.warrantyTerms, 0, 240))
         && (data.estimatedCost is number && data.estimatedCost >= 0 && data.estimatedCost <= 10000000)
         && (data.depositPaid is number && data.depositPaid >= 0 && data.depositPaid <= 10000000)
         && isValidCurrency(data.currency)
@@ -441,7 +442,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerId', 'ticketId', 'ticketNumber', 'companyName', 'companyPhone', 'companyAddress',
           'accentColor', 'deviceType', 'deviceBrand', 'status',
-          'receivedDate', 'dueDate', 'nextMaintenanceDate', 'warrantyDays',
+          'receivedDate', 'dueDate', 'nextMaintenanceDate', 'warrantyDays', 'warrantyTerms',
           'serviceSummary', 'estimatedCost', 'depositPaid', 'currency',
           'publicEnabled', 'createdAt', 'updatedAt'
         ])
@@ -464,6 +465,7 @@ service cloud.firestore {
         && isBoundedString(data.nextMaintenanceDate, 0, 20)
         && (data.nextMaintenanceDate == '' || data.nextMaintenanceDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
         && (data.warrantyDays is number && data.warrantyDays >= 0 && data.warrantyDays <= 3650)
+        && (!('warrantyTerms' in data) || isBoundedString(data.warrantyTerms, 0, 240))
         && isBoundedString(data.serviceSummary, 0, 240)
         && (!('estimatedCost' in data) || (data.estimatedCost is number && data.estimatedCost >= 0 && data.estimatedCost <= 10000000))
         && (!('depositPaid' in data) || (data.depositPaid is number && data.depositPaid >= 0 && data.depositPaid <= 10000000))
@@ -563,7 +565,7 @@ service cloud.firestore {
             'capacity', 'refrigerantGas', 'serialNumber',
             'conditionNotes', 'accessories', 'reportedIssue', 'servicePerformed',
             'technicianName', 'receivedDate', 'dueDate', 'nextMaintenanceDate',
-            'warrantyDays', 'estimatedCost', 'depositPaid', 'currency', 'notes',
+            'warrantyDays', 'warrantyTerms', 'estimatedCost', 'depositPaid', 'currency', 'notes',
             'stickerSize', 'stickerTheme', 'stickerLang', 'parentTicketNumber',
             'updatedAt'
           ])) ||
@@ -785,7 +787,7 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'ticketNumber', 'companyName', 'companyPhone', 'companyAddress', 'accentColor',
           'deviceType', 'deviceBrand', 'status',
-          'receivedDate', 'dueDate', 'nextMaintenanceDate', 'warrantyDays',
+          'receivedDate', 'dueDate', 'nextMaintenanceDate', 'warrantyDays', 'warrantyTerms',
           'serviceSummary', 'estimatedCost', 'depositPaid', 'currency',
           'publicEnabled', 'updatedAt'
         ]);

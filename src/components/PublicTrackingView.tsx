@@ -236,6 +236,22 @@ export function PublicTrackingView({
                 )}
               </div>
 
+              {/* Warranty Scope Clause & Custom Justification */}
+              {snapshot.warrantyDays > 0 && (
+                <div className="px-3 py-2 rounded-xl bg-emerald-50/80 border border-emerald-200 text-xs leading-snug space-y-1">
+                  <div className="font-semibold text-emerald-950">
+                    {isFr
+                      ? 'La garantie couvre uniquement les pièces remplacées ou réparées.'
+                      : 'يُعطى الضمان على القطع المغيّرة أو المصلّحة فقط.'}
+                  </div>
+                  {snapshot.warrantyTerms && (
+                    <div className="text-slate-900 font-medium">
+                      {snapshot.warrantyTerms}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Compact High-Contrast Progress Timeline */}
               <ol className="space-y-1">
                 {STEPS.map((step, idx) => {

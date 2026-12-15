@@ -721,6 +721,26 @@ export function TicketEditorView({
                 />
               </label>
             </div>
+            {form.warrantyDays > 0 && (
+              <div className="space-y-1.5 pt-1">
+                <p className="text-[11px] font-medium text-emerald-800 bg-emerald-50 border border-emerald-200/80 rounded-lg px-3 py-1.5 leading-snug">
+                  {t.warrantyScopeNote}
+                </p>
+                <label className="block">
+                  <span className="block text-xs font-medium text-slate-700 mb-1">
+                    {t.warrantyTermsLabel}
+                  </span>
+                  <textarea
+                    rows={2}
+                    maxLength={FIELD_LIMITS.warrantyNoteMax}
+                    value={form.warrantyTerms ?? ''}
+                    onChange={(e) => setForm({ ...form, warrantyTerms: e.target.value })}
+                    placeholder={t.warrantyTermsPlaceholder}
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600 resize-none"
+                  />
+                </label>
+              </div>
+            )}
             <div className="flex items-center justify-between text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5">
               <span>{t.balanceDue}</span>
               <span dir="ltr" className="font-mono font-bold text-slate-950 tabular-nums">

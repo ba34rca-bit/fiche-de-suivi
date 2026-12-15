@@ -606,6 +606,21 @@ export function DeviceSticker({
                   )}
                 </div>
 
+                {ticket.warrantyDays > 0 && (
+                  <div
+                    className={`${
+                      isMedium ? 'text-[8.2px] leading-tight' : 'text-[9.5px] leading-snug'
+                    } ${mutedText} space-y-0.5`}
+                  >
+                    <div className={isMedium ? 'line-clamp-1' : ''}>
+                      <strong className={strongText}>{labels.warrantyScopeNote}</strong>
+                    </div>
+                    {!isMedium && ticket.warrantyTerms && (
+                      <div className={strongText}>{ticket.warrantyTerms}</div>
+                    )}
+                  </div>
+                )}
+
                 {!isMedium && ticket.notes && (
                   <div className={`text-[10.5px] leading-snug ${mutedText}`}>
                     <strong className={strongText}>{labels.notes}:</strong> {ticket.notes}
