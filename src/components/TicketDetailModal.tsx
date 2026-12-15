@@ -319,6 +319,14 @@ export function TicketDetailModal({
         business={business}
         interventions={entries}
         uiLang={uiLang}
+        trackToken={publicSnapshot?.publicEnabled ? publicSnapshot.token : undefined}
+        onEnableTracking={
+          onEnablePublicTracking
+            ? async () => {
+                await onEnablePublicTracking(ticket);
+              }
+            : undefined
+        }
         onClose={() => setShowReport(false)}
       />
     );

@@ -1,9 +1,13 @@
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react';
-import { Download, Eraser, X } from 'lucide-react';
+import { Download, Eraser, Link2, X } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { getStatusLabel } from '../lib/i18n';
 import { INTERVENTION_TYPE_LABELS } from '../lib/presets';
-import { buildFicheDeepLink, formatMoney, printWithDocumentTitle } from '../lib/validation';
+import {
+  buildPublicTrackingUrl,
+  formatMoney,
+  printWithDocumentTitle,
+} from '../lib/validation';
 import type {
   BusinessProfileData,
   InterventionEntryRecord,
@@ -17,6 +21,8 @@ interface InterventionReportModalProps {
   business: BusinessProfileData;
   interventions: InterventionEntryRecord[];
   uiLang: UiLang;
+  trackToken?: string;
+  onEnableTracking?: () => Promise<void>;
   onClose: () => void;
 }
 
@@ -25,9 +31,12 @@ export function InterventionReportModal({
   business,
   interventions,
   uiLang,
+  trackToken,
+  onEnableTracking,
   onClose,
 }: InterventionReportModalProps) {
   const isFr = uiLang === 'fr';
+  const [enablingTrack, setEnablingTrack] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const drawingRef = useRef(false);
   const [hasSignature, setHasSignature] = useState(false);
@@ -92,7 +101,34 @@ export function InterventionReportModal({
   const paid = Math.min(grandTotal > 0 ? grandTotal : ticket.depositPaid, ticket.depositPaid || 0);
   const balance = Math.max(0, grandTotal - (ticket.depositPaid || 0));
   const isPaidFull = grandTotal > 0 && balance === 0;
-  const qrPayload = buildFicheDeepLink(ticket.ticketNumber);
+  // When public tracking is enabled, encode the live customer tracking URL (?track=TRK-...).
+  // Otherwise encode a clean readable Bon summary (with REF:) so scanning never opens an unrelated page,
+  // while the in-app scanner can still parse REF: to open the full internal ticket.
+  const qrPayload = trackToken
+    ? buildPublicTrackingUrl(trackToken)
+    : [
+        business.companyName || 'Étiquette Pro',
+        `REF: ${ticket.ticketNumber}`,
+        `${isFr ? 'Date' : 'التاريخ'}: ${ticket.receivedDate}`,
+        `${isFr ? 'Appareil' : 'الجهاز'}: ${[ticket.deviceType, ticket.deviceBrand].filter(Boolean).join(' ')}`,
+        `${isFr ? 'Statut' : 'الحالة'}: ${getStatusLabel(ticket.status, uiLang)}`,
+        grandTotal > 0
+          ? `${isFr ? 'Total' : 'الإجمالي'}: ${formatMoney(grandTotal, ticket.currency)} | ${isFr ? 'Reste' : 'الباقي'}: ${formatMoney(balance, ticket.currency)}`
+          : '',
+        business.phone ? `${isFr ? 'Tel' : 'الهاتف'}: ${business.phone}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+  const handleActivateQrTracking = async () => {
+    if (!onEnableTracking) return;
+    setEnablingTrack(true);
+    try {
+      await onEnableTracking();
+    } finally {
+      setEnablingTrack(false);
+    }
+  };
 
   const handleDownloadPdf = () => {
     printWithDocumentTitle(`Bon-${ticket.ticketNumber}`);
@@ -108,12 +144,27 @@ export function InterventionReportModal({
               {isFr ? 'Bon d’intervention & Reçu' : 'وصل التدخل والفاتورة'}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              {isFr
-                ? 'Signez à l’écran puis téléchargez en PDF vectoriel net.'
-                : 'وقّع الزبون على الشاشة ثم احفظ الوصل بصيغة PDF واضحة للطباعة.'}
+              {trackToken
+                ? isFr
+                  ? 'Le QR ouvre directement la page de suivi client.'
+                  : 'رمز QR يفتح صفحة تتبع الزبون مباشرة.'
+                : isFr
+                  ? 'Le QR contient le résumé du bon (activez le suivi pour un lien en direct).'
+                  : 'رمز QR يحتوي ملخص الوصل (فعّل التتبع للحصول على رابط مباشر).'}
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
+            {!trackToken && onEnableTracking && (
+              <button
+                type="button"
+                disabled={enablingTrack}
+                onClick={handleActivateQrTracking}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 disabled:opacity-50 transition-colors whitespace-nowrap"
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                {isFr ? 'Activer suivi QR' : 'تفعيل رابط التتبع'}
+              </button>
+            )}
             <button
               type="button"
               onClick={handleDownloadPdf}
@@ -196,14 +247,25 @@ export function InterventionReportModal({
                   </div>
                 </div>
 
-                <div className="bg-white p-1.5 border border-slate-200 rounded-md">
-                  <QRCodeSVG
-                    value={qrPayload}
-                    size={56}
-                    level="M"
-                    fgColor="#0f172a"
-                    bgColor="#FFFFFF"
-                  />
+                <div className="flex flex-col items-center gap-1">
+                  <div className="bg-white p-2 border border-slate-200 rounded-md">
+                    <QRCodeSVG
+                      value={qrPayload}
+                      size={76}
+                      level="M"
+                      fgColor="#0f172a"
+                      bgColor="#FFFFFF"
+                    />
+                  </div>
+                  <span className="text-[10px] font-medium text-slate-500">
+                    {trackToken
+                      ? isFr
+                        ? 'Suivi en direct'
+                        : 'تتبع مباشر'
+                      : isFr
+                        ? 'Infos du bon'
+                        : 'بيانات الوصل'}
+                  </span>
                 </div>
               </div>
             </div>
@@ -445,8 +507,21 @@ export function InterventionReportModal({
             </div>
 
             {/* Quiet Legal / Warranty Footer */}
-            {(business.warrantyNote || ticket.notes) && (
-              <div className="pt-5 border-t border-slate-200 text-[11px] text-slate-500 leading-relaxed space-y-1">
+            {(ticket.warrantyDays > 0 || business.warrantyNote || ticket.notes) && (
+              <div className="pt-5 border-t border-slate-200 text-[11px] text-slate-600 leading-relaxed space-y-1">
+                {ticket.warrantyDays > 0 && (
+                  <p>
+                    <strong className="font-semibold text-slate-900">
+                      {isFr
+                        ? `Garantie (${ticket.warrantyDays} jours) :`
+                        : `الضمان (${ticket.warrantyDays} يوماً):`}
+                    </strong>{' '}
+                    {isFr
+                      ? 'La garantie couvre uniquement les pièces remplacées ou réparées.'
+                      : 'يُعطى الضمان على القطع المغيّرة أو المصلّحة فقط.'}
+                    {ticket.warrantyTerms ? ` ${ticket.warrantyTerms}` : ''}
+                  </p>
+                )}
                 {ticket.notes && (
                   <p>
                     <strong className="font-medium text-slate-700">
