@@ -478,6 +478,7 @@ export function sanitizePublicSnapshotPayload(
     ticketNumber: sanitizeCode(input.ticketNumber, 'FC'),
     companyName: clampStr(input.companyName, FIELD_LIMITS.companyNameMax) || 'Service Froid & Clim',
     companyPhone: clampStr(input.companyPhone, FIELD_LIMITS.phoneMax),
+    companyAddress: clampStr(input.companyAddress ?? '', FIELD_LIMITS.addressMax),
     accentColor: ALLOWED_ACCENT_COLORS.includes(input.accentColor)
       ? input.accentColor
       : '#1D4ED8',
@@ -542,6 +543,13 @@ export function addMonthsToIsoDate(isoDate: string, months: number): string {
   return base.toISOString().slice(0, 10);
 }
 
+export function addDaysToIsoDate(isoDate: string, days: number): string {
+  if (!REGEX_PATTERNS.date.test(isoDate) || !Number.isFinite(days) || days <= 0) return '';
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + Math.round(days)));
+  return dt.toISOString().slice(0, 10);
+}
+
 export function printWithDocumentTitle(pdfTitle: string): void {
   const prevTitle = document.title;
   const cleanTitle = pdfTitle.replace(/[\\/:*?"<>|]+/g, '-').trim();
@@ -566,6 +574,24 @@ export function generateFallbackTicketNumber(prefix = 'FC'): string {
 export function formatSequentialNumber(prefix: string, seq: number): string {
   const year = new Date().getFullYear();
   return `${prefix}-${year}-${String(seq).padStart(4, '0')}`;
+}
+
+export function extractTrackTokenFromQr(rawText: string): string {
+  const trimmed = (rawText ?? '').trim();
+  if (!trimmed) return '';
+  try {
+    const parsedUrl = new URL(trimmed);
+    const param = parsedUrl.searchParams.get('track');
+    if (param) {
+      const clean = param.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 32);
+      if (clean.length >= 12) return clean;
+    }
+  } catch {
+    // Not a URL, check direct tracking token
+  }
+  const upper = trimmed.toUpperCase();
+  if (/^TRK-[A-Z0-9]{8,}$/.test(upper)) return upper.slice(0, 32);
+  return '';
 }
 
 export function extractFicheRefFromQr(rawText: string): string {

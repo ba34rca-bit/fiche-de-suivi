@@ -2,7 +2,7 @@ import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Html5Qrcode } from 'html5-qrcode';
 import { Camera, CameraOff, Search } from 'lucide-react';
 import { UI_COPY } from '../lib/i18n';
-import { extractFicheRefFromQr } from '../lib/validation';
+import { extractFicheRefFromQr, extractTrackTokenFromQr } from '../lib/validation';
 import type { ServiceTicketRecord, UiLang } from '../types';
 
 interface QrScannerViewProps {
@@ -52,7 +52,8 @@ export function QrScannerView({ uiLang, tickets, onLookupRef }: QrScannerViewPro
         { facingMode: 'environment' },
         { fps: 10, qrbox: { width: 220, height: 220 } },
         (decodedText) => {
-          const ref = extractFicheRefFromQr(decodedText);
+          const trackToken = extractTrackTokenFromQr(decodedText);
+          const ref = trackToken || extractFicheRefFromQr(decodedText);
           if (ref) {
             stopScanner();
             onLookupRef(ref);
@@ -71,7 +72,8 @@ export function QrScannerView({ uiLang, tickets, onLookupRef }: QrScannerViewPro
 
   const handleManualSubmit = (e: FormEvent) => {
     e.preventDefault();
-    const ref = extractFicheRefFromQr(manualInput);
+    const trackToken = extractTrackTokenFromQr(manualInput);
+    const ref = trackToken || extractFicheRefFromQr(manualInput);
     if (ref) {
       onLookupRef(ref);
     }

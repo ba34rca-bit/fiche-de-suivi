@@ -409,6 +409,7 @@
         "ticketNumber": { "type": "string", "minLength": 3, "maxLength": 32, "pattern": "^[A-Z0-9-]+$" },
         "companyName": { "type": "string", "minLength": 1, "maxLength": 80 },
         "companyPhone": { "type": "string", "maxLength": 30 },
+        "companyAddress": { "type": "string", "maxLength": 180 },
         "accentColor": {
           "type": "string",
           "enum": ["#1D4ED8", "#0F766E", "#111827", "#B45309", "#BE123C"]

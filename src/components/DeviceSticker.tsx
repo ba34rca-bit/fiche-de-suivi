@@ -1,6 +1,6 @@
 import { QRCodeSVG } from 'qrcode.react';
 import { getStatusLabel, getStickerLabels } from '../lib/i18n';
-import { buildFicheDeepLink, formatMoney } from '../lib/validation';
+import { buildFicheDeepLink, buildPublicTrackingUrl, formatMoney } from '../lib/validation';
 import type { BusinessProfileData, ServiceTicketData, StickerLang, StickerSize, StickerTheme } from '../types';
 import { BrandEmblem } from './BrandEmblem';
 
@@ -12,6 +12,7 @@ interface DeviceStickerProps {
   langOverride?: StickerLang;
   showCutLine?: boolean;
   compactForBatch?: boolean;
+  trackToken?: string;
 }
 
 const LEGACY_STICKER_NOTES = new Set([
@@ -28,6 +29,7 @@ export function DeviceSticker({
   langOverride,
   showCutLine = true,
   compactForBatch = false,
+  trackToken,
 }: DeviceStickerProps) {
   const size = sizeOverride ?? ticket.stickerSize;
   const theme = themeOverride ?? ticket.stickerTheme;
@@ -49,8 +51,11 @@ export function DeviceSticker({
     .filter(Boolean)
     .join(' · ');
 
-  // Direct deep-link URL so scanning with any phone camera opens this exact receipt record
-  const qrPayload = buildFicheDeepLink(ticket.ticketNumber || 'FC-0000');
+  // Dual-purpose QR: when public tracking is active, encode ?track= so customers open live tracking
+  // directly from their phone camera, while the technician's in-app scanner resolves it to this ticket.
+  const qrPayload = trackToken
+    ? buildPublicTrackingUrl(trackToken)
+    : buildFicheDeepLink(ticket.ticketNumber || 'FC-0000');
 
   const rawFooter = (business.warrantyNote || '').trim();
   const footerText = !rawFooter || LEGACY_STICKER_NOTES.has(rawFooter) ? labels.defaultFooter : rawFooter;

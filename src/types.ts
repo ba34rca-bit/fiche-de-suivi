@@ -269,6 +269,7 @@ export interface PublicTicketSnapshotData {
   ticketNumber: string;
   companyName: string;
   companyPhone: string;
+  companyAddress?: string;
   accentColor: AccentColorHex;
   deviceType: string;
   deviceBrand: string;

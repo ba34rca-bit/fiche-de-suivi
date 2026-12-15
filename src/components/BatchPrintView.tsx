@@ -15,10 +15,17 @@ interface BatchPrintViewProps {
   tickets: ServiceTicketRecord[];
   business: BusinessProfileData;
   uiLang: UiLang;
+  trackTokensByTicketId?: Record<string, string>;
   onBack: () => void;
 }
 
-export function BatchPrintView({ tickets, business, uiLang, onBack }: BatchPrintViewProps) {
+export function BatchPrintView({
+  tickets,
+  business,
+  uiLang,
+  trackTokensByTicketId,
+  onBack,
+}: BatchPrintViewProps) {
   const t = UI_COPY[uiLang];
   const isRtl = uiLang === 'ar';
   const [savedPrefs] = useState(() => loadPrinterPrefs());
@@ -120,6 +127,7 @@ export function BatchPrintView({ tickets, business, uiLang, onBack }: BatchPrint
               sizeOverride={sizeOverride}
               themeOverride={themeOverride}
               showCutLine={savedPrefs.showCutLine}
+              trackToken={trackTokensByTicketId?.[ticket.id]}
               compactForBatch
             />
           ))}

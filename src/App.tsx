@@ -76,6 +76,7 @@ import {
 import {
   addMonthsToIsoDate,
   extractFicheRefFromQr,
+  extractTrackTokenFromQr,
   generateFallbackTicketNumber,
   generatePublicTrackingToken,
   sanitizeAppointmentPayload,
@@ -400,6 +401,19 @@ function WorkspaceApp() {
 
   const handleLookupByRef = useCallback(
     (rawRef: string) => {
+      const trackToken = extractTrackTokenFromQr(rawRef);
+      if (trackToken) {
+        const snap = publicSnapshots.find((s) => s.token.toUpperCase() === trackToken);
+        const foundByToken = snap ? tickets.find((item) => item.id === snap.ticketId) : undefined;
+        if (foundByToken) {
+          setDetailTicket(foundByToken);
+          setQuickLookup('');
+          if (view === 'scanner') setView('tickets');
+          return;
+        }
+        showToast(`${t.quickLookupNotFound} (${trackToken})`);
+        return;
+      }
       const clean = extractFicheRefFromQr(rawRef);
       if (!clean) return;
       const found = tickets.find((item) => item.ticketNumber.toUpperCase() === clean);
@@ -411,7 +425,7 @@ function WorkspaceApp() {
         showToast(`${t.quickLookupNotFound} (${clean})`);
       }
     },
-    [tickets, view, showToast, t.quickLookupNotFound],
+    [publicSnapshots, tickets, view, showToast, t.quickLookupNotFound],
   );
 
   // Automatically open ?fiche=REF once tickets have loaded
@@ -612,6 +626,7 @@ function WorkspaceApp() {
             ticketNumber: clean.ticketNumber,
             companyName: effectiveBusiness.companyName,
             companyPhone: effectiveBusiness.phone,
+            companyAddress: effectiveBusiness.address,
             accentColor: effectiveBusiness.accentColor,
             deviceType: clean.deviceType,
             deviceBrand: clean.deviceBrand,
@@ -686,6 +701,7 @@ function WorkspaceApp() {
       if (existingSnap && existingSnap.publicEnabled) {
         await updateDoc(doc(db, 'publicTickets', existingSnap.token), {
           status: nextStatus,
+          companyAddress: effectiveBusiness.address.trim().slice(0, 180),
           estimatedCost: ticket.estimatedCost,
           depositPaid: ticket.depositPaid,
           currency: ticket.currency,
@@ -1041,6 +1057,7 @@ function WorkspaceApp() {
       ticketNumber: ticket.ticketNumber,
       companyName: effectiveBusiness.companyName,
       companyPhone: effectiveBusiness.phone,
+      companyAddress: effectiveBusiness.address,
       accentColor: effectiveBusiness.accentColor,
       deviceType: ticket.deviceType,
       deviceBrand: ticket.deviceBrand,
@@ -1652,6 +1669,12 @@ function WorkspaceApp() {
               business={effectiveBusiness}
               uiLang={uiLang}
               saving={saving}
+              trackToken={
+                editingRecord
+                  ? publicSnapshots.find((s) => s.ticketId === editingRecord.id && s.publicEnabled)
+                      ?.token
+                  : undefined
+              }
               getPreviewTicketNumber={getPreviewTicketNumber}
               onBack={() => setView('tickets')}
               onSave={handleSaveTicket}
@@ -1664,6 +1687,9 @@ function WorkspaceApp() {
               tickets={selectedTickets.length > 0 ? selectedTickets : tickets.slice(0, 6)}
               business={effectiveBusiness}
               uiLang={uiLang}
+              trackTokensByTicketId={Object.fromEntries(
+                publicSnapshots.filter((s) => s.publicEnabled).map((s) => [s.ticketId, s.token]),
+              )}
               onBack={() => setView('tickets')}
             />
           )}
@@ -1783,6 +1809,10 @@ function WorkspaceApp() {
           ticket={printModalTicket}
           business={effectiveBusiness}
           uiLang={uiLang}
+          trackToken={
+            publicSnapshots.find((s) => s.ticketId === printModalTicket.id && s.publicEnabled)
+              ?.token
+          }
           onClose={() => setPrintModalTicket(null)}
           onEdit={(ticket) => openEditTicketEditor(ticket)}
         />

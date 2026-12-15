@@ -46,6 +46,7 @@ interface TicketEditorViewProps {
   business: BusinessProfileData;
   uiLang: UiLang;
   saving: boolean;
+  trackToken?: string;
   getPreviewTicketNumber?: (category: EquipmentCategory) => string;
   onBack: () => void;
   onSave: (data: ServiceTicketData, printAfter: boolean) => Promise<void>;
@@ -58,6 +59,7 @@ export function TicketEditorView({
   business,
   uiLang,
   saving,
+  trackToken,
   getPreviewTicketNumber,
   onBack,
   onSave,
@@ -832,8 +834,8 @@ export function TicketEditorView({
             </div>
           </div>
           <div className="sticker-mat print-surface border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col items-center justify-center gap-3">
-            <DeviceSticker ticket={form} business={business} />
-            <div className="no-print text-[11px] font-mono text-slate-500 flex items-center gap-2">
+            <DeviceSticker ticket={form} business={business} trackToken={trackToken} />
+            <div className="no-print text-[11px] font-mono text-slate-500 flex flex-wrap items-center justify-center gap-2">
               <span dir="ltr">{STICKER_SIZE_META[form.stickerSize].dims}</span>
               <span aria-hidden="true">·</span>
               <span>
@@ -841,6 +843,14 @@ export function TicketEditorView({
                   ? STICKER_SIZE_META[form.stickerSize].labelAr
                   : STICKER_SIZE_META[form.stickerSize].labelFr}
               </span>
+              {trackToken && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-sans font-semibold text-emerald-700">
+                    {uiLang === 'ar' ? 'QR التتبع مفعّل' : 'QR suivi actif'}
+                  </span>
+                </>
+              )}
             </div>
           </div>
         </div>

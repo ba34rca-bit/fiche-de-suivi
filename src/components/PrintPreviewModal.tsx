@@ -19,6 +19,7 @@ interface PrintPreviewModalProps {
   ticket: ServiceTicketRecord;
   business: BusinessProfileData;
   uiLang: UiLang;
+  trackToken?: string;
   onClose: () => void;
   onEdit: (ticket: ServiceTicketRecord) => void;
 }
@@ -36,6 +37,7 @@ export function PrintPreviewModal({
   ticket,
   business,
   uiLang,
+  trackToken,
   onClose,
   onEdit,
 }: PrintPreviewModalProps) {
@@ -274,14 +276,21 @@ export function PrintPreviewModal({
         </div>
 
         {/* Helpful print tip banner (no-print) */}
-        <div className="no-print px-4 sm:px-5 py-2 bg-amber-50/70 border-b border-amber-200/70 text-[11px] text-amber-900">
-          {effectivePaperMode === 'thermal'
-            ? isFr
-              ? `Bon de Reçu exact ${dims.w}×${dims.h} mm (1 page par reçu). Dans l’impression, choisissez « Marges : Aucune » et cochez « Graphiques d’arrière-plan ».`
-              : `وصل استلام دقيق ${dims.w}×${dims.h} مم (صفحة واحدة لكل وصل). في نافذة الطباعة اختر «الهوامش: بدون / Aucune» وفعّل «رسومات الخلفية».`
-            : isFr
-              ? 'Mode feuille A4 : idéal pour imprimer ou enregistrer le Bon de Reçu client en PDF sur 1 page A4.'
-              : 'وضع ورقة A4: مناسب لطباعة وصل استلام الزبون أو حفظه كملف PDF في صفحة A4 واحدة.'}
+        <div className="no-print px-4 sm:px-5 py-2 bg-amber-50/70 border-b border-amber-200/70 text-[11px] text-amber-900 flex flex-wrap items-center justify-between gap-2">
+          <span>
+            {effectivePaperMode === 'thermal'
+              ? isFr
+                ? `Bon de Reçu exact ${dims.w}×${dims.h} mm (1 page par reçu). Dans l’impression, choisissez « Marges : Aucune » et cochez « Graphiques d’arrière-plan ».`
+                : `وصل استلام دقيق ${dims.w}×${dims.h} مم (صفحة واحدة لكل وصل). في نافذة الطباعة اختر «الهوامش: بدون / Aucune» وفعّل «رسومات الخلفية».`
+              : isFr
+                ? 'Mode feuille A4 : idéal pour imprimer ou enregistrer le Bon de Reçu client en PDF sur 1 page A4.'
+                : 'وضع ورقة A4: مناسب لطباعة وصل استلام الزبون أو حفظه كملف PDF في صفحة A4 واحدة.'}
+          </span>
+          {trackToken && (
+            <span className="font-semibold text-emerald-800 whitespace-nowrap">
+              {isFr ? 'QR client → Suivi en direct actif' : 'رمز QR مرتبط بصفحة التتبع المباشر'}
+            </span>
+          )}
         </div>
 
         {/* Printable sticker canvas */}
@@ -315,6 +324,7 @@ export function PrintPreviewModal({
                   themeOverride={theme}
                   langOverride={lang}
                   showCutLine={showCutLine}
+                  trackToken={trackToken}
                 />
               </div>
             ))}

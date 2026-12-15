@@ -439,7 +439,7 @@ service cloud.firestore {
           'serviceSummary', 'publicEnabled', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'ticketId', 'ticketNumber', 'companyName', 'companyPhone',
+          'ownerId', 'ticketId', 'ticketNumber', 'companyName', 'companyPhone', 'companyAddress',
           'accentColor', 'deviceType', 'deviceBrand', 'status',
           'receivedDate', 'dueDate', 'nextMaintenanceDate', 'warrantyDays',
           'serviceSummary', 'estimatedCost', 'depositPaid', 'currency',
@@ -452,6 +452,7 @@ service cloud.firestore {
         && data.ticketNumber.matches('^[A-Z0-9-]+$')
         && isBoundedString(data.companyName, 1, 80)
         && isBoundedString(data.companyPhone, 0, 30)
+        && (!('companyAddress' in data) || isBoundedString(data.companyAddress, 0, 180))
         && isValidAccentColor(data.accentColor)
         && isBoundedString(data.deviceType, 1, 60)
         && isBoundedString(data.deviceBrand, 0, 50)
@@ -782,7 +783,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'ticketNumber', 'companyName', 'companyPhone', 'accentColor',
+          'ticketNumber', 'companyName', 'companyPhone', 'companyAddress', 'accentColor',
           'deviceType', 'deviceBrand', 'status',
           'receivedDate', 'dueDate', 'nextMaintenanceDate', 'warrantyDays',
           'serviceSummary', 'estimatedCost', 'depositPaid', 'currency',
