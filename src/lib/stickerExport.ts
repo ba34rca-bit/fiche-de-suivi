@@ -120,6 +120,57 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
+function drawPhoneGlyph(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  color: string,
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  const scale = size / 24;
+  ctx.scale(scale, scale);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2.2;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.stroke(
+    new Path2D(
+      'M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z',
+    ),
+  );
+  ctx.restore();
+}
+
+function drawWhatsAppGlyph(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  color: string,
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  const scale = size / 24;
+  ctx.scale(scale, scale);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2.2;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.stroke(
+    new Path2D(
+      'M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z',
+    ),
+  );
+  ctx.stroke(
+    new Path2D(
+      'M9.5 9.2c.2.9.9 2.2 2 3.3 1.1 1.1 2.4 1.8 3.3 2 .4.1.9-.2 1.1-.6l.3-.5c.1-.3 0-.6-.2-.8l-1.2-.8c-.3-.2-.6-.1-.8.1l-.4.4c-.9-.4-1.8-1.3-2.2-2.2l.4-.4c.2-.2.3-.5.1-.8l-.8-1.2c-.2-.2-.5-.3-.8-.2l-.5.3c-.4.2-.7.7-.6 1.1z',
+    ),
+  );
+  ctx.restore();
+}
+
 export async function exportStickerToPng(opts: {
   ticket: ServiceTicketData;
   business: BusinessProfileData;
@@ -228,11 +279,44 @@ export async function exportStickerToPng(opts: {
       ctx.fillText(truncateText(ctx, business.activitySubtitle, leftColW), startX, hy);
       hy += Math.round(36 * s);
     }
-    const phoneLine = [business.phone, business.secondaryPhone].filter(Boolean).join(' · ');
-    if (phoneLine) {
+    if (business.phone || business.secondaryPhone) {
+      const iconSz = Math.round(21 * s);
+      const iconGap = Math.round(8 * s);
+      const itemGap = Math.round(22 * s);
+      const waColor = isThermal ? '#000000' : isIndustrial ? '#6EE7B7' : '#047857';
+      ctx.font = fontMono(600, 23 * s);
       ctx.fillStyle = headerMutedColor;
-      ctx.font = fontMono(600, 24 * s);
-      ctx.fillText(truncateText(ctx, phoneLine, leftColW), startX, hy);
+      ctx.textAlign = 'left';
+      const items: Array<{ type: 'phone' | 'wa'; text: string }> = [];
+      if (business.phone) items.push({ type: 'phone', text: business.phone });
+      if (business.secondaryPhone) items.push({ type: 'wa', text: business.secondaryPhone });
+      const totalItemW = items.reduce(
+        (acc, it, idx) =>
+          acc + iconSz + iconGap + ctx.measureText(it.text).width + (idx > 0 ? itemGap : 0),
+        0,
+      );
+      let px = isRtl ? Math.max(startX - leftColW, startX - totalItemW) : startX;
+      const prevDir = (ctx as CanvasRenderingContext2D & { direction?: CanvasDirection }).direction;
+      if ('direction' in ctx) {
+        (ctx as CanvasRenderingContext2D & { direction: CanvasDirection }).direction = 'ltr';
+      }
+      for (const it of items) {
+        const remaining = (isRtl ? startX : startX + leftColW) - px - iconSz - iconGap;
+        if (remaining <= 20 * s) break;
+        if (it.type === 'phone') {
+          drawPhoneGlyph(ctx, px, hy + Math.round(2 * s), iconSz, headerMutedColor);
+        } else {
+          drawWhatsAppGlyph(ctx, px, hy + Math.round(2 * s), iconSz, waColor);
+        }
+        px += iconSz + iconGap;
+        const drawn = truncateText(ctx, it.text, remaining);
+        ctx.fillText(drawn, px, hy);
+        px += ctx.measureText(drawn).width + itemGap;
+      }
+      if ('direction' in ctx && prevDir) {
+        (ctx as CanvasRenderingContext2D & { direction: CanvasDirection }).direction = prevDir;
+      }
+      ctx.textAlign = startAlign;
       hy += Math.round(34 * s);
     }
     if (business.address) {
@@ -629,9 +713,18 @@ export async function exportStickerToPng(opts: {
     ctx.fillText(truncateText(ctx, companyName, leftColW), padX, headerH * 0.38);
 
     if (business.phone) {
+      const iconSz = Math.min(Math.round(18 * s), Math.round(headerH * 0.2));
+      const iconGap = Math.round(6 * s);
       ctx.fillStyle = isIndustrial || isThermal ? '#E2E8F0' : muted;
       ctx.font = fontMono(600, Math.min(22 * s, headerH * 0.22));
-      ctx.fillText(truncateText(ctx, business.phone, leftColW), padX, headerH * 0.72);
+      drawPhoneGlyph(
+        ctx,
+        padX,
+        headerH * 0.72 - iconSz / 2,
+        iconSz,
+        isIndustrial || isThermal ? '#E2E8F0' : muted,
+      );
+      ctx.fillText(truncateText(ctx, business.phone, leftColW - iconSz - iconGap), padX + iconSz + iconGap, headerH * 0.72);
     }
 
     ctx.textAlign = 'right';

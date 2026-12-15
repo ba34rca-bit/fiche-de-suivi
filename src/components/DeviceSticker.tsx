@@ -1,8 +1,10 @@
+import { Phone } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { getStatusLabel, getStickerLabels } from '../lib/i18n';
 import { buildFicheDeepLink, buildPublicTrackingUrl, formatMoney } from '../lib/validation';
 import type { BusinessProfileData, ServiceTicketData, StickerLang, StickerSize, StickerTheme } from '../types';
 import { BrandEmblem } from './BrandEmblem';
+import { WhatsAppIcon } from './WhatsAppIcon';
 
 interface DeviceStickerProps {
   ticket: ServiceTicketData;
@@ -167,16 +169,33 @@ export function DeviceSticker({
               <div
                 className={`${
                   isSmallLabel ? 'text-[7px] font-semibold mt-[1px] leading-none' : 'text-[10px] leading-snug mt-0.5'
-                } flex flex-wrap items-center gap-x-1.5 tabular-nums font-mono ${
+                } flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums font-mono ${
                   isIndustrial || isThermal ? 'text-slate-200' : mutedText
                 }`}
               >
-                {business.phone && <span dir="ltr">{business.phone}</span>}
+                {business.phone && (
+                  <span dir="ltr" className="inline-flex items-center gap-1">
+                    <Phone
+                      className={`${isSmallLabel ? 'w-[7px] h-[7px]' : 'w-2.5 h-2.5'} shrink-0 ${
+                        isIndustrial || isThermal ? 'text-slate-300' : 'text-slate-500'
+                      }`}
+                    />
+                    {business.phone}
+                  </span>
+                )}
                 {!isMini && business.secondaryPhone && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span dir="ltr">{business.secondaryPhone}</span>
-                  </>
+                  <span dir="ltr" className="inline-flex items-center gap-1">
+                    <WhatsAppIcon
+                      className={`w-2.5 h-2.5 shrink-0 ${
+                        isThermal
+                          ? 'text-black'
+                          : isIndustrial
+                            ? 'text-emerald-300'
+                            : 'text-emerald-700'
+                      }`}
+                    />
+                    {business.secondaryPhone}
+                  </span>
                 )}
               </div>
               {!isMini && !isMedium && business.address && (

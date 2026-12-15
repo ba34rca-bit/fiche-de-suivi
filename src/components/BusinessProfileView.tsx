@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
-import { Check, Plus, Save, X } from 'lucide-react';
+import { Check, Phone, Plus, Save, X } from 'lucide-react';
 import { UI_COPY } from '../lib/i18n';
+import { WhatsAppIcon } from './WhatsAppIcon';
 import {
   ACCENT_COLORS,
   BRAND_MARK_OPTIONS,
@@ -147,7 +148,10 @@ export function BusinessProfileView({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <label className="block">
-            <span className="block text-xs font-medium text-slate-700 mb-1">{t.phonePrimary}</span>
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 mb-1">
+              <Phone className="w-3.5 h-3.5 text-slate-500" />
+              {t.phonePrimary}
+            </span>
             <input
               type="text"
               dir="ltr"
@@ -159,7 +163,10 @@ export function BusinessProfileView({
             />
           </label>
           <label className="block">
-            <span className="block text-xs font-medium text-slate-700 mb-1">{t.phoneSecondary}</span>
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 mb-1">
+              <WhatsAppIcon className="w-3.5 h-3.5 text-emerald-700" />
+              {t.phoneSecondary}
+            </span>
             <input
               type="text"
               dir="ltr"

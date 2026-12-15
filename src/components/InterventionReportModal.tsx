@@ -1,5 +1,5 @@
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react';
-import { Download, Eraser, Link2, X } from 'lucide-react';
+import { Download, Eraser, Link2, Phone, X } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { getStatusLabel } from '../lib/i18n';
 import { INTERVENTION_TYPE_LABELS } from '../lib/presets';
@@ -15,6 +15,7 @@ import type {
   UiLang,
 } from '../types';
 import { BrandEmblem } from './BrandEmblem';
+import { WhatsAppIcon } from './WhatsAppIcon';
 
 interface InterventionReportModalProps {
   ticket: ServiceTicketRecord;
@@ -212,8 +213,22 @@ export function InterventionReportModal({
                   )}
                   <div className="text-xs text-slate-500 pt-1 space-y-0.5">
                     {(business.phone || business.secondaryPhone) && (
-                      <div dir="ltr" className="font-mono tabular-nums rtl:text-right">
-                        {[business.phone, business.secondaryPhone].filter(Boolean).join(' · ')}
+                      <div
+                        dir="ltr"
+                        className="font-mono tabular-nums flex flex-wrap items-center gap-x-3 gap-y-0.5 rtl:justify-end"
+                      >
+                        {business.phone && (
+                          <span className="inline-flex items-center gap-1">
+                            <Phone className="w-3 h-3 text-slate-500 shrink-0" />
+                            {business.phone}
+                          </span>
+                        )}
+                        {business.secondaryPhone && (
+                          <span className="inline-flex items-center gap-1">
+                            <WhatsAppIcon className="w-3 h-3 text-emerald-700 shrink-0" />
+                            {business.secondaryPhone}
+                          </span>
+                        )}
                       </div>
                     )}
                     {business.email && <div dir="ltr" className="rtl:text-right">{business.email}</div>}

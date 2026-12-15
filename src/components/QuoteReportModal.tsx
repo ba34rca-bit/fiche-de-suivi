@@ -1,7 +1,8 @@
-import { Printer, X } from 'lucide-react';
+import { Phone, Printer, X } from 'lucide-react';
 import { formatMoney, printWithDocumentTitle } from '../lib/validation';
 import type { BusinessProfileData, QuoteRecord, UiLang } from '../types';
 import { BrandEmblem } from './BrandEmblem';
+import { WhatsAppIcon } from './WhatsAppIcon';
 
 interface QuoteReportModalProps {
   quote: QuoteRecord;
@@ -98,9 +99,25 @@ export function QuoteReportModal({
                     )}
                     <div className="text-xs text-slate-500 space-y-0.5 pt-1">
                       {business.address && <div>{business.address}</div>}
-                      <div dir="ltr" className="font-mono rtl:text-right">
-                        {[business.phone, business.secondaryPhone].filter(Boolean).join(' · ')}
-                      </div>
+                      {(business.phone || business.secondaryPhone) && (
+                        <div
+                          dir="ltr"
+                          className="font-mono flex flex-wrap items-center gap-x-3 gap-y-0.5 rtl:justify-end"
+                        >
+                          {business.phone && (
+                            <span className="inline-flex items-center gap-1">
+                              <Phone className="w-3 h-3 text-slate-500 shrink-0" />
+                              {business.phone}
+                            </span>
+                          )}
+                          {business.secondaryPhone && (
+                            <span className="inline-flex items-center gap-1">
+                              <WhatsAppIcon className="w-3 h-3 text-emerald-700 shrink-0" />
+                              {business.secondaryPhone}
+                            </span>
+                          )}
+                        </div>
+                      )}
                       {business.email && <div dir="ltr" className="rtl:text-right">{business.email}</div>}
                       {business.taxId && (
                         <div dir="ltr" className="font-mono text-[11px] text-slate-400 rtl:text-right">
