@@ -42,11 +42,21 @@ export function BusinessProfileView({
 }: BusinessProfileViewProps) {
   const t = UI_COPY[uiLang];
   const isFr = uiLang === 'fr';
-  const [form, setForm] = useState<BusinessProfileData>(profile);
+  const mergeTechLists = (cloud?: string[], local?: string[]) =>
+    Array.from(
+      new Set([...(cloud ?? []), ...(local ?? [])].map((s) => s.trim()).filter(Boolean)),
+    ).slice(0, 20);
+
   const [printerPrefs, setPrinterPrefs] = useState<ThermalPrinterPrefs>(() => loadPrinterPrefs());
+  const [form, setForm] = useState<BusinessProfileData>(() => ({
+    ...profile,
+    technicians: mergeTechLists(profile.technicians, loadPrinterPrefs().technicians),
+  }));
   const [techInput, setTechInput] = useState('');
   const [error, setError] = useState('');
   const [savedFlag, setSavedFlag] = useState(false);
+
+  const techniciansList = form.technicians ?? [];
 
   const updatePrefs = (patch: Partial<ThermalPrinterPrefs>) => {
     setPrinterPrefs((prev) => {
@@ -57,18 +67,23 @@ export function BusinessProfileView({
   };
 
   const addTechnician = () => {
-    const clean = techInput.trim().slice(0, 50);
-    if (!clean || printerPrefs.technicians.includes(clean)) return;
-    updatePrefs({ technicians: [...printerPrefs.technicians, clean].slice(0, 20) });
+    const clean = techInput.trim().slice(0, FIELD_LIMITS.technicianNameMax);
+    if (!clean || techniciansList.includes(clean)) return;
+    const next = [...techniciansList, clean].slice(0, 20);
+    updatePrefs({ technicians: next });
+    setForm((prev) => ({ ...prev, technicians: next }));
     setTechInput('');
   };
 
   const removeTechnician = (name: string) => {
-    updatePrefs({ technicians: printerPrefs.technicians.filter((item) => item !== name) });
+    const next = techniciansList.filter((item) => item !== name);
+    updatePrefs({ technicians: next });
+    setForm((prev) => ({ ...prev, technicians: next }));
   };
 
   useEffect(() => {
-    setForm(profile);
+    const merged = mergeTechLists(profile.technicians, loadPrinterPrefs().technicians);
+    setForm({ ...profile, technicians: merged });
   }, [profile]);
 
   const sampleTicket = createSampleDemoTicket();
@@ -87,6 +102,7 @@ export function BusinessProfileView({
       return;
     }
     await onSave(form);
+    savePrinterPrefs({ ...printerPrefs, technicians: form.technicians ?? [] });
     setSavedFlag(true);
     setTimeout(() => setSavedFlag(false), 3000);
   };
@@ -408,12 +424,14 @@ export function BusinessProfileView({
 
           <div className="space-y-2">
             <span className="block text-xs font-medium text-slate-700">
-              {isFr ? 'Équipe techniciens (sélection rapide)' : 'قائمة الفنيين (اختيار سريع)'}
+              {isFr
+                ? 'Liste des techniciens (sélection automatique dans les fiches)'
+                : 'قائمة الفنيين والتقنيين (تظهر تلقائياً عند إضافة خدمة جديدة)'}
             </span>
             <div className="flex gap-2">
               <input
                 type="text"
-                maxLength={50}
+                maxLength={FIELD_LIMITS.technicianNameMax}
                 value={techInput}
                 onChange={(e) => setTechInput(e.target.value)}
                 onKeyDown={(e) => {
@@ -434,9 +452,9 @@ export function BusinessProfileView({
                 {isFr ? 'Ajouter' : 'إضافة'}
               </button>
             </div>
-            {printerPrefs.technicians.length > 0 && (
+            {techniciansList.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
-                {printerPrefs.technicians.map((name) => (
+                {techniciansList.map((name) => (
                   <span
                     key={name}
                     className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-slate-100 text-slate-800 rounded-md border border-slate-200"
@@ -454,6 +472,11 @@ export function BusinessProfileView({
                 ))}
               </div>
             )}
+            <p className="text-[11px] text-slate-500">
+              {isFr
+                ? 'Cliquez sur « Enregistrer » pour synchroniser la liste sur tous vos appareils.'
+                : 'اضغط على « حفظ » لمزامنة قائمة التقنيين على الهاتف والحاسوب.'}
+            </p>
           </div>
         </div>
       </form>

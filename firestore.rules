@@ -105,6 +105,12 @@ service cloud.firestore {
         && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() <= 40));
     }
 
+    function isValidTechniciansList(listVal) {
+      return listVal is list
+        && listVal.size() <= 20
+        && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() <= 60));
+    }
+
     function isValidQuoteItemsList(listVal) {
       return listVal is list
         && listVal.size() <= 20
@@ -136,7 +142,7 @@ service cloud.firestore {
           'email', 'website', 'address', 'taxId', 'warrantyNote',
           'defaultCurrency', 'defaultStickerSize', 'defaultStickerLang',
           'brandMark', 'accentColor', 'logoUrl', 'numberingMode', 'ticketPrefix',
-          'createdAt', 'updatedAt'
+          'technicians', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
@@ -159,6 +165,7 @@ service cloud.firestore {
         && isValidNumberingMode(data.numberingMode)
         && isBoundedString(data.ticketPrefix, 2, 8)
         && data.ticketPrefix.matches('^[A-Z0-9]+$')
+        && (!('technicians' in data) || isValidTechniciansList(data.technicians))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -503,7 +510,7 @@ service cloud.firestore {
           'email', 'website', 'address', 'taxId', 'warrantyNote',
           'defaultCurrency', 'defaultStickerSize', 'defaultStickerLang',
           'brandMark', 'accentColor', 'logoUrl', 'numberingMode', 'ticketPrefix',
-          'updatedAt'
+          'technicians', 'updatedAt'
         ]);
       allow delete: if isVerified()
         && isValidId(userId)

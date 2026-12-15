@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -17,6 +17,7 @@ import {
   REFRIGERANT_OPTIONS,
   STICKER_SIZE_META,
 } from '../lib/presets';
+import { loadPrinterPrefs } from '../lib/printerPrefs';
 import {
   ALLOWED_CURRENCIES,
   ALLOWED_STICKER_LANGS,
@@ -73,12 +74,25 @@ export function TicketEditorView({
   const [showWarrantyTerms, setShowWarrantyTerms] = useState<boolean>(
     () => Boolean((initialDraft.warrantyTerms ?? '').trim()),
   );
+  const [customTechMode, setCustomTechMode] = useState(false);
+
+  const technicians = useMemo(
+    () =>
+      Array.from(
+        new Set([...(business.technicians ?? []), ...loadPrinterPrefs().technicians]),
+      )
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .slice(0, 20),
+    [business.technicians],
+  );
 
   useEffect(() => {
     setForm(initialDraft);
     setAccessoryInput('');
     setError('');
     setShowWarrantyTerms(Boolean((initialDraft.warrantyTerms ?? '').trim()));
+    setCustomTechMode(false);
   }, [initialDraft]);
 
   // Keep the displayed N° Fiche and live Bon de Reçu preview strictly sequential
@@ -623,18 +637,77 @@ export function TicketEditorView({
               </label>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <label className="block">
-                <span className="block text-xs font-medium text-slate-700 mb-1">
-                  {t.technicianName}
-                </span>
-                <input
-                  type="text"
-                  maxLength={FIELD_LIMITS.technicianNameMax}
-                  value={form.technicianName}
-                  onChange={(e) => setForm({ ...form, technicianName: e.target.value })}
-                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
-                />
-              </label>
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label
+                    htmlFor="ticket-technician-field"
+                    className="block text-xs font-medium text-slate-700"
+                  >
+                    {t.technicianName}
+                  </label>
+                  {technicians.length > 0 && customTechMode && (
+                    <button
+                      type="button"
+                      onClick={() => setCustomTechMode(false)}
+                      className="text-[11px] font-medium text-blue-700 hover:text-blue-900 hover:underline"
+                    >
+                      {uiLang === 'ar' ? 'العودة للقائمة' : 'Choisir dans la liste'}
+                    </button>
+                  )}
+                </div>
+                {technicians.length > 0 && !customTechMode ? (
+                  <select
+                    id="ticket-technician-field"
+                    value={form.technicianName}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === '__custom__') {
+                        setCustomTechMode(true);
+                        setForm({ ...form, technicianName: '' });
+                        return;
+                      }
+                      setForm({ ...form, technicianName: val });
+                    }}
+                    className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+                  >
+                    <option value="">
+                      {uiLang === 'ar' ? 'اختر التقني...' : 'Choisir un technicien...'}
+                    </option>
+                    {form.technicianName && !technicians.includes(form.technicianName) && (
+                      <option value={form.technicianName}>{form.technicianName}</option>
+                    )}
+                    {technicians.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                    <option value="__custom__">
+                      {uiLang === 'ar' ? '— اسم آخر (كتابة يدوية) —' : '— Autre (saisie manuelle) —'}
+                    </option>
+                  </select>
+                ) : (
+                  <>
+                    <input
+                      id="ticket-technician-field"
+                      type="text"
+                      maxLength={FIELD_LIMITS.technicianNameMax}
+                      value={form.technicianName}
+                      onChange={(e) => setForm({ ...form, technicianName: e.target.value })}
+                      placeholder={
+                        uiLang === 'ar' ? 'اسم التقني...' : 'Nom du technicien...'
+                      }
+                      className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+                    />
+                    {technicians.length === 0 && (
+                      <span className="block text-[10px] text-slate-400 mt-0.5">
+                        {uiLang === 'ar'
+                          ? 'أضف أسماء التقنيين في الإعدادات (المؤسسة) لتظهر تلقائياً هنا.'
+                          : 'Ajoutez vos techniciens dans « Entreprise » pour les sélectionner ici.'}
+                      </span>
+                    )}
+                  </>
+                )}
+              </div>
               <label className="block">
                 <span className="block text-xs font-medium text-slate-700 mb-1">
                   {t.nextMaintLabel}

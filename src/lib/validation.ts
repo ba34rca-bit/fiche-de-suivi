@@ -234,6 +234,13 @@ export function sanitizeBusinessProfilePayload(
       ? input.numberingMode
       : 'sequential',
     ticketPrefix: cleanPrefix,
+    technicians: Array.from(
+      new Set(
+        (input.technicians ?? [])
+          .map((item) => clampStr(String(item), FIELD_LIMITS.technicianNameMax))
+          .filter(Boolean),
+      ),
+    ).slice(0, 20),
   };
 }
 

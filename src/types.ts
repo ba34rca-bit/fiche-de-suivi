@@ -60,6 +60,7 @@ export interface BusinessProfileData {
   logoUrl: string;
   numberingMode: NumberingMode;
   ticketPrefix: string;
+  technicians?: string[];
 }
 
 export interface BusinessProfileRecord extends BusinessProfileData {

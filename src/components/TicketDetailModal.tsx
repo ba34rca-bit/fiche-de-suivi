@@ -1,4 +1,4 @@
-import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from 'react';
+import { type ChangeEvent, type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   addDoc,
   collection,
@@ -96,6 +96,16 @@ export function TicketDetailModal({
   const t = UI_COPY[uiLang];
   const isFr = uiLang === 'fr';
   const [savedPrefs] = useState(() => loadPrinterPrefs());
+  const technicians = useMemo(
+    () =>
+      Array.from(
+        new Set([...(business.technicians ?? []), ...savedPrefs.technicians]),
+      )
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .slice(0, 20),
+    [business.technicians, savedPrefs.technicians],
+  );
 
   const [entries, setEntries] = useState<InterventionEntryRecord[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(true);
@@ -737,14 +747,17 @@ export function TicketDetailModal({
                     </option>
                   ))}
                 </select>
-                {savedPrefs.technicians.length > 0 ? (
+                {technicians.length > 0 ? (
                   <select
                     value={entryTechnician}
                     onChange={(e) => setEntryTechnician(e.target.value)}
                     className="px-2.5 py-2 text-xs bg-white border border-slate-200 rounded-lg"
                   >
                     <option value="">{isFr ? 'Technicien...' : 'الفني...'}</option>
-                    {savedPrefs.technicians.map((name) => (
+                    {entryTechnician && !technicians.includes(entryTechnician) && (
+                      <option value={entryTechnician}>{entryTechnician}</option>
+                    )}
+                    {technicians.map((name) => (
                       <option key={name} value={name}>
                         {name}
                       </option>

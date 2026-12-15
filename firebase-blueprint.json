@@ -51,6 +51,7 @@
           "maxLength": 8,
           "pattern": "^[A-Z0-9]+$"
         },
+        "technicians": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

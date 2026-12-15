@@ -134,6 +134,7 @@ export function createDefaultBusinessProfile(ownerId: string): BusinessProfileDa
     logoUrl: '',
     numberingMode: 'category',
     ticketPrefix: 'FC',
+    technicians: [],
   };
 }
 

@@ -80,7 +80,16 @@ export function AgendaView({
   const [saving, setSaving] = useState(false);
 
   const todayIso = new Date().toISOString().slice(0, 10);
-  const technicians = useMemo(() => loadPrinterPrefs().technicians, []);
+  const technicians = useMemo(
+    () =>
+      Array.from(
+        new Set([...(business.technicians ?? []), ...loadPrinterPrefs().technicians]),
+      )
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .slice(0, 20),
+    [business.technicians],
+  );
 
   const filtered = useMemo(() => {
     const list = appointments.filter((a) => {
