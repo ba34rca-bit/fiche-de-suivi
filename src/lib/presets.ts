@@ -189,7 +189,10 @@ export function createEmptyTicketDraft(
     dueDate: '',
     nextMaintenanceDate: '',
     warrantyDays: 90,
-    warrantyTerms: '',
+    warrantyTerms:
+      profile.defaultStickerLang === 'ar'
+        ? 'يُعطى الضمان على القطع المغيّرة أو المصلّحة فقط.'
+        : 'La garantie couvre uniquement les pièces remplacées ou réparées.',
     estimatedCost: 0,
     depositPaid: 0,
     currency: profile.defaultCurrency || 'MAD',

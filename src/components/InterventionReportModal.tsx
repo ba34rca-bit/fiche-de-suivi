@@ -507,19 +507,16 @@ export function InterventionReportModal({
             </div>
 
             {/* Quiet Legal / Warranty Footer */}
-            {(ticket.warrantyDays > 0 || business.warrantyNote || ticket.notes) && (
+            {((ticket.warrantyDays > 0 && (ticket.warrantyTerms ?? '').trim().length > 0) || business.warrantyNote || ticket.notes) && (
               <div className="pt-5 border-t border-slate-200 text-[11px] text-slate-600 leading-relaxed space-y-1">
-                {ticket.warrantyDays > 0 && (
+                {ticket.warrantyDays > 0 && (ticket.warrantyTerms ?? '').trim().length > 0 && (
                   <p>
                     <strong className="font-semibold text-slate-900">
                       {isFr
                         ? `Garantie (${ticket.warrantyDays} jours) :`
                         : `الضمان (${ticket.warrantyDays} يوماً):`}
                     </strong>{' '}
-                    {isFr
-                      ? 'La garantie couvre uniquement les pièces remplacées ou réparées.'
-                      : 'يُعطى الضمان على القطع المغيّرة أو المصلّحة فقط.'}
-                    {ticket.warrantyTerms ? ` ${ticket.warrantyTerms}` : ''}
+                    {ticket.warrantyTerms}
                   </p>
                 )}
                 {ticket.notes && (

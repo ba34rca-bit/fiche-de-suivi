@@ -531,12 +531,9 @@ export function TicketDetailModal({
             </div>
           </div>
 
-          {ticket.warrantyDays > 0 && (
-            <div className="px-3.5 py-2 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs leading-snug space-y-0.5">
-              <div className="font-semibold text-emerald-900">{t.warrantyScopeNote}</div>
-              {ticket.warrantyTerms && (
-                <div className="text-slate-800">{ticket.warrantyTerms}</div>
-              )}
+          {ticket.warrantyDays > 0 && (ticket.warrantyTerms ?? '').trim().length > 0 && (
+            <div className="px-3.5 py-2 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs font-medium text-emerald-950 leading-snug">
+              {ticket.warrantyTerms}
             </div>
           )}
 

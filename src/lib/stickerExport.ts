@@ -498,24 +498,15 @@ export async function exportStickerToPng(opts: {
       my += Math.round(34 * s);
     }
 
-    if (ticket.warrantyDays > 0) {
+    if (ticket.warrantyDays > 0 && (ticket.warrantyTerms ?? '').trim().length > 0) {
       const metaX = isRtl ? finX + finW : finX;
       ctx.textAlign = isRtl ? 'right' : 'left';
       ctx.fillStyle = ink;
-      ctx.font = fontSans(600, 21 * s);
-      const scopeLines = wrapText(ctx, labels.warrantyScopeNote, finW, 2);
-      for (const ln of scopeLines) {
+      ctx.font = fontSans(500, 21 * s);
+      const termLines = wrapText(ctx, ticket.warrantyTerms ?? '', finW, 3);
+      for (const ln of termLines) {
         ctx.fillText(ln, metaX, my);
-        my += Math.round(29 * s);
-      }
-      if (ticket.warrantyTerms) {
-        ctx.fillStyle = muted;
-        ctx.font = fontSans(500, 20 * s);
-        const termLines = wrapText(ctx, ticket.warrantyTerms, finW, 2);
-        for (const ln of termLines) {
-          ctx.fillText(ln, metaX, my);
-          my += Math.round(27 * s);
-        }
+        my += Math.round(28 * s);
       }
     }
 
@@ -743,10 +734,17 @@ export async function exportStickerToPng(opts: {
     ctx.fillText(truncateText(ctx, finLine, maxTextW), padX, financeY);
 
     if (ticket.warrantyDays > 0 && sizeKey === '100x70') {
+      const customTerms = (ticket.warrantyTerms ?? '').trim();
       ctx.fillStyle = muted;
       ctx.font = fontSans(500, Math.round(17 * s));
       ctx.fillText(
-        truncateText(ctx, `${labels.warranty}: ${ticket.warrantyDays}${labels.days} · ${labels.warrantyScopeNote}`, maxTextW),
+        truncateText(
+          ctx,
+          customTerms
+            ? `${labels.warranty}: ${ticket.warrantyDays}${labels.days} · ${customTerms}`
+            : `${labels.warranty}: ${ticket.warrantyDays}${labels.days}`,
+          maxTextW,
+        ),
         padX,
         financeY + Math.round(28 * s),
       );

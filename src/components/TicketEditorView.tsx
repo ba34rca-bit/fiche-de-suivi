@@ -70,11 +70,15 @@ export function TicketEditorView({
   const [form, setForm] = useState<ServiceTicketData>(initialDraft);
   const [accessoryInput, setAccessoryInput] = useState('');
   const [error, setError] = useState('');
+  const [showWarrantyTerms, setShowWarrantyTerms] = useState<boolean>(
+    () => Boolean((initialDraft.warrantyTerms ?? '').trim()),
+  );
 
   useEffect(() => {
     setForm(initialDraft);
     setAccessoryInput('');
     setError('');
+    setShowWarrantyTerms(Boolean((initialDraft.warrantyTerms ?? '').trim()));
   }, [initialDraft]);
 
   // Keep the displayed N° Fiche and live Bon de Reçu preview strictly sequential
@@ -722,14 +726,47 @@ export function TicketEditorView({
               </label>
             </div>
             {form.warrantyDays > 0 && (
-              <div className="space-y-1.5 pt-1">
-                <p className="text-[11px] font-medium text-emerald-800 bg-emerald-50 border border-emerald-200/80 rounded-lg px-3 py-1.5 leading-snug">
-                  {t.warrantyScopeNote}
-                </p>
-                <label className="block">
-                  <span className="block text-xs font-medium text-slate-700 mb-1">
-                    {t.warrantyTermsLabel}
-                  </span>
+              <div className="space-y-2 pt-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-800 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={showWarrantyTerms}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setShowWarrantyTerms(checked);
+                        if (checked) {
+                          setForm((prev) => ({
+                            ...prev,
+                            warrantyTerms: (prev.warrantyTerms ?? '').trim()
+                              ? prev.warrantyTerms
+                              : t.warrantyScopeNote,
+                          }));
+                        } else {
+                          setForm((prev) => ({ ...prev, warrantyTerms: '' }));
+                        }
+                      }}
+                      className="rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+                    />
+                    <span>
+                      {uiLang === 'fr'
+                        ? 'Afficher la note de garantie'
+                        : 'إظهار ملاحظة الضمان'}
+                    </span>
+                  </label>
+                  {showWarrantyTerms && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm((prev) => ({ ...prev, warrantyTerms: t.warrantyScopeNote }))
+                      }
+                      className="text-[11px] font-medium text-blue-700 hover:text-blue-900 hover:underline"
+                    >
+                      {uiLang === 'fr' ? 'Texte par défaut' : 'النص الافتراضي'}
+                    </button>
+                  )}
+                </div>
+                {showWarrantyTerms && (
                   <textarea
                     rows={2}
                     maxLength={FIELD_LIMITS.warrantyNoteMax}
@@ -738,7 +775,7 @@ export function TicketEditorView({
                     placeholder={t.warrantyTermsPlaceholder}
                     className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600 resize-none"
                   />
-                </label>
+                )}
               </div>
             )}
             <div className="flex items-center justify-between text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5">
