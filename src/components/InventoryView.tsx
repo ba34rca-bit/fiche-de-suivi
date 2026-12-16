@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Minus,
+  PackagePlus,
   Plus,
   Search,
   SquarePen,
@@ -17,6 +18,8 @@ import {
 } from '../lib/validation';
 import type {
   CurrencyCode,
+  ExpenseCategory,
+  ExpenseEntryData,
   InventoryCategory,
   InventoryItemData,
   InventoryItemRecord,
@@ -32,6 +35,14 @@ interface InventoryViewProps {
   onSaveItem: (data: InventoryItemData, existingId?: string) => Promise<void>;
   onDeleteItem: (item: InventoryItemRecord) => Promise<void>;
   onAdjustQuantity: (item: InventoryItemRecord, delta: number) => Promise<void>;
+  onRecordExpense?: (data: ExpenseEntryData) => Promise<void>;
+}
+
+function mapInventoryCategoryToExpense(cat: InventoryCategory): ExpenseCategory {
+  if (cat === 'gaz') return 'gaz';
+  if (cat === 'pieces') return 'pieces';
+  if (cat === 'outillage') return 'outillage';
+  return 'autre';
 }
 
 const CAT_LABEL: Record<InventoryCategory, { fr: string; ar: string }> = {
@@ -75,14 +86,24 @@ export function InventoryView({
   onSaveItem,
   onDeleteItem,
   onAdjustQuantity,
+  onRecordExpense,
 }: InventoryViewProps) {
   const isFr = uiLang === 'fr';
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState<InventoryCategory | 'all'>('all');
   const [lowOnly, setLowOnly] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [originalQty, setOriginalQty] = useState<number>(0);
   const [draft, setDraft] = useState<InventoryItemData | null>(null);
+  const [syncExpenseOnSave, setSyncExpenseOnSave] = useState(true);
   const [saving, setSaving] = useState(false);
+
+  // Quick restock modal state
+  const [restockItem, setRestockItem] = useState<InventoryItemRecord | null>(null);
+  const [restockQty, setRestockQty] = useState<number>(1);
+  const [restockUnitCost, setRestockUnitCost] = useState<number>(0);
+  const [restockRecordExpense, setRestockRecordExpense] = useState<boolean>(true);
+  const [restocking, setRestocking] = useState(false);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -105,16 +126,80 @@ export function InventoryView({
     return { totalRefs: items.length, lowCount, stockCostValue, potentialSaleValue };
   }, [items]);
 
+  const addedQtyPreview = draft
+    ? editingId
+      ? Math.max(0, Number((draft.quantity - originalQty).toFixed(2)))
+      : Math.max(0, Number(draft.quantity || 0))
+    : 0;
+  const purchaseTotalPreview = draft
+    ? Number((addedQtyPreview * (draft.unitCost || 0)).toFixed(2))
+    : 0;
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!draft || !draft.name.trim()) return;
     setSaving(true);
     try {
-      await onSaveItem(sanitizeInventoryItemPayload({ ...draft, ownerId }), editingId ?? undefined);
+      const clean = sanitizeInventoryItemPayload({ ...draft, ownerId });
+      await onSaveItem(clean, editingId ?? undefined);
+      if (syncExpenseOnSave && onRecordExpense && addedQtyPreview > 0 && clean.unitCost > 0) {
+        const expAmount = Number((addedQtyPreview * clean.unitCost).toFixed(2));
+        if (expAmount > 0) {
+          await onRecordExpense({
+            ownerId,
+            date: new Date().toISOString().slice(0, 10),
+            category: mapInventoryCategoryToExpense(clean.category),
+            label: `${isFr ? 'Achat stock' : 'شراء مخزون'}: ${clean.name} (${addedQtyPreview} ${clean.unit})`.slice(0, 100),
+            amount: expAmount,
+            currency: clean.currency,
+            note: clean.supplier || (clean.sku ? `SKU: ${clean.sku}` : ''),
+          });
+        }
+      }
       setDraft(null);
       setEditingId(null);
+      setOriginalQty(0);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleConfirmRestock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!restockItem || restockQty <= 0) return;
+    setRestocking(true);
+    try {
+      if (restockUnitCost !== restockItem.unitCost && restockUnitCost >= 0) {
+        const { id, createdAt: _c, updatedAt: _u, ...rest } = restockItem;
+        await onSaveItem(
+          sanitizeInventoryItemPayload({
+            ...rest,
+            ownerId,
+            quantity: Number((restockItem.quantity + restockQty).toFixed(2)),
+            unitCost: restockUnitCost,
+          }),
+          id,
+        );
+      } else {
+        await onAdjustQuantity(restockItem, restockQty);
+      }
+      if (restockRecordExpense && onRecordExpense && restockUnitCost > 0) {
+        const total = Number((restockQty * restockUnitCost).toFixed(2));
+        if (total > 0) {
+          await onRecordExpense({
+            ownerId,
+            date: new Date().toISOString().slice(0, 10),
+            category: mapInventoryCategoryToExpense(restockItem.category),
+            label: `${isFr ? 'Réappro stock' : 'تزويد المخزون'}: ${restockItem.name} (+${restockQty} ${restockItem.unit})`.slice(0, 100),
+            amount: total,
+            currency: restockItem.currency,
+            note: restockItem.supplier || (restockItem.sku ? `SKU: ${restockItem.sku}` : ''),
+          });
+        }
+      }
+      setRestockItem(null);
+    } finally {
+      setRestocking(false);
     }
   };
 
@@ -135,6 +220,8 @@ export function InventoryView({
           type="button"
           onClick={() => {
             setEditingId(null);
+            setOriginalQty(0);
+            setSyncExpenseOnSave(true);
             setDraft(createEmptyItem(ownerId, currency));
           }}
           className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 whitespace-nowrap"
@@ -223,6 +310,8 @@ export function InventoryView({
             type="button"
             onClick={() => {
               setEditingId(null);
+              setOriginalQty(0);
+              setSyncExpenseOnSave(true);
               setDraft(createEmptyItem(ownerId, currency));
             }}
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-xl"
@@ -313,8 +402,24 @@ export function InventoryView({
                           <button
                             type="button"
                             onClick={() => {
+                              setRestockItem(item);
+                              setRestockQty(1);
+                              setRestockUnitCost(item.unitCost || 0);
+                              setRestockRecordExpense(true);
+                            }}
+                            title={isFr ? 'Réapprovisionner (+ achat en caisse)' : 'شراء / تزويد الكمية (+ تسجيل في الحسابات)'}
+                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100"
+                          >
+                            <PackagePlus className="w-3.5 h-3.5" />
+                            {isFr ? 'Achat' : 'شراء'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
                               const { id, createdAt: _c, updatedAt: _u, ...rest } = item;
                               setEditingId(id);
+                              setOriginalQty(item.quantity);
+                              setSyncExpenseOnSave(true);
                               setDraft(rest);
                             }}
                             className="p-1.5 text-slate-600 hover:text-slate-950 hover:bg-slate-100 rounded-lg"
@@ -514,6 +619,28 @@ export function InventoryView({
                   className="w-full px-3 py-2 border border-slate-200 rounded-lg"
                 />
               </label>
+
+              {onRecordExpense && addedQtyPreview > 0 && draft.unitCost > 0 && (
+                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={syncExpenseOnSave}
+                    onChange={(e) => setSyncExpenseOnSave(e.target.checked)}
+                    className="mt-0.5 rounded border-emerald-400 text-slate-900 focus:ring-slate-900"
+                  />
+                  <div className="space-y-0.5">
+                    <div className="font-semibold text-emerald-950">
+                      {isFr
+                        ? 'Enregistrer automatiquement dans Finances & Caisse'
+                        : 'تسجيل تكلفة الشراء تلقائياً في الحسابات (المخروج)'}
+                    </div>
+                    <div dir="ltr" className="text-[11px] font-mono text-emerald-800 rtl:text-right">
+                      {addedQtyPreview} × {formatMoney(draft.unitCost, draft.currency)} ={' '}
+                      <strong>{formatMoney(purchaseTotalPreview, draft.currency)}</strong>
+                    </div>
+                  </div>
+                </label>
+              )}
             </div>
 
             <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
@@ -530,6 +657,104 @@ export function InventoryView({
                 className="px-5 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-60"
               >
                 {saving ? (isFr ? 'Enregistrement...' : 'جارٍ الحفظ...') : isFr ? 'Enregistrer' : 'حفظ'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+      {/* Quick Restock + Finance Expense Modal */}
+      {restockItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3 sm:p-5 overflow-y-auto">
+          <form
+            onSubmit={handleConfirmRestock}
+            className="bg-white border border-slate-200 rounded-2xl w-full max-w-md overflow-hidden shadow-xl"
+          >
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-bold text-slate-950">
+                  {isFr ? 'Réapprovisionner le stock' : 'تزويد المخزون (شراء جديد)'}
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5 truncate">{restockItem.name}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRestockItem(null)}
+                className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3.5 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block">
+                  <span className="block font-medium text-slate-600 mb-1">
+                    {isFr ? `Quantité ajoutée (${restockItem.unit})` : `الكمية المضافة (${UNIT_LABEL[restockItem.unit].ar})`}
+                  </span>
+                  <input
+                    type="number"
+                    min={0.5}
+                    step="0.5"
+                    dir="ltr"
+                    required
+                    value={restockQty}
+                    onChange={(e) => setRestockQty(Math.max(0.5, Number(e.target.value) || 0))}
+                    className="w-full px-3 py-2 font-mono border border-slate-200 rounded-lg"
+                  />
+                </label>
+                <label className="block">
+                  <span className="block font-medium text-slate-600 mb-1">
+                    {isFr ? `Prix d'achat / u (${restockItem.currency})` : `سعر الشراء للوحدة (${restockItem.currency})`}
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    dir="ltr"
+                    value={restockUnitCost}
+                    onChange={(e) => setRestockUnitCost(Math.max(0, Number(e.target.value) || 0))}
+                    className="w-full px-3 py-2 font-mono border border-slate-200 rounded-lg"
+                  />
+                </label>
+              </div>
+
+              {onRecordExpense && restockUnitCost > 0 && (
+                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={restockRecordExpense}
+                    onChange={(e) => setRestockRecordExpense(e.target.checked)}
+                    className="mt-0.5 rounded border-emerald-400 text-slate-900 focus:ring-slate-900"
+                  />
+                  <div className="space-y-0.5">
+                    <div className="font-semibold text-emerald-950">
+                      {isFr
+                        ? 'Enregistrer la dépense dans Finances & Caisse'
+                        : 'تسجيل المصروف تلقائياً في الحسابات والصندوق'}
+                    </div>
+                    <div dir="ltr" className="text-[11px] font-mono text-emerald-800 rtl:text-right">
+                      {isFr ? 'Total :' : 'المجموع:'}{' '}
+                      <strong>{formatMoney(restockQty * restockUnitCost, restockItem.currency)}</strong>
+                    </div>
+                  </div>
+                </label>
+              )}
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRestockItem(null)}
+                className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg"
+              >
+                {isFr ? 'Annuler' : 'إلغاء'}
+              </button>
+              <button
+                type="submit"
+                disabled={restocking || restockQty <= 0}
+                className="px-5 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-60"
+              >
+                {restocking ? '...' : isFr ? 'Valider l’entrée' : 'تأكيد الإضافة'}
               </button>
             </div>
           </form>

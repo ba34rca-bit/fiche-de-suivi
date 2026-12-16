@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   ClipboardPlus,
@@ -31,6 +31,9 @@ interface AgendaViewProps {
   business: BusinessProfileData;
   ownerId: string;
   uiLang: UiLang;
+  existingClients?: { name: string; phone: string; address: string }[];
+  prefillDraft?: Partial<AppointmentData> | null;
+  onConsumePrefill?: () => void;
   onSaveAppointment: (data: AppointmentData, existingId?: string) => Promise<void>;
   onDeleteAppointment: (appt: AppointmentRecord) => Promise<void>;
   onSetStatus: (appt: AppointmentRecord, status: AppointmentStatus) => Promise<void>;
@@ -68,6 +71,9 @@ export function AgendaView({
   business,
   ownerId,
   uiLang,
+  existingClients = [],
+  prefillDraft,
+  onConsumePrefill,
   onSaveAppointment,
   onDeleteAppointment,
   onSetStatus,
@@ -78,6 +84,17 @@ export function AgendaView({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<AppointmentData | null>(null);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!prefillDraft) return;
+    setEditingId(null);
+    setDraft({
+      ...createEmptyAppointment(ownerId),
+      ...prefillDraft,
+      ownerId,
+    });
+    onConsumePrefill?.();
+  }, [prefillDraft, ownerId, onConsumePrefill]);
 
   const todayIso = new Date().toISOString().slice(0, 10);
   const technicians = useMemo(
@@ -427,6 +444,41 @@ export function AgendaView({
                   </select>
                 </label>
               </div>
+
+              {!editingId && existingClients.length > 0 && (
+                <label className="block">
+                  <span className="block font-medium text-slate-600 mb-1">
+                    {isFr ? 'Client existant (optionnel)' : 'اختيار زبون مسجّل (اختياري)'}
+                  </span>
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const found = existingClients.find((c) => c.name === e.target.value);
+                      if (!found) return;
+                      setDraft((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              clientName: found.name,
+                              clientPhone: found.phone || prev.clientPhone,
+                              address: found.address || prev.address,
+                            }
+                          : prev,
+                      );
+                    }}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg"
+                  >
+                    <option value="">
+                      {isFr ? 'Sélectionner un client...' : 'اختر زبوناً...'}
+                    </option>
+                    {existingClients.map((c) => (
+                      <option key={c.name} value={c.name}>
+                        {c.name} {c.phone ? `(${c.phone})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="block">

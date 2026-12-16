@@ -11,7 +11,9 @@ import {
   where,
 } from 'firebase/firestore';
 import {
+  AlertTriangle,
   Calculator,
+  CalendarPlus,
   Camera,
   Check,
   Copy,
@@ -24,6 +26,7 @@ import {
   RotateCcw,
   SquarePen,
   Trash2,
+  Wallet,
   X,
 } from 'lucide-react';
 import { OperationType, db, handleFirestoreError } from '../lib/firebase';
@@ -68,6 +71,9 @@ interface TicketDetailModalProps {
   inventory?: InventoryItemRecord[];
   publicSnapshot?: PublicTicketSnapshotRecord | null;
   onConsumeStock?: (item: InventoryItemRecord, qty: number) => Promise<void>;
+  onAddCostToTicket?: (ticket: ServiceTicketRecord, addedAmount: number) => Promise<void>;
+  onCollectBalance?: (ticket: ServiceTicketRecord) => Promise<void>;
+  onScheduleAppointment?: (ticket: ServiceTicketRecord) => void;
   onEnablePublicTracking?: (ticket: ServiceTicketRecord) => Promise<string>;
   onDisablePublicTracking?: (token: string) => Promise<void>;
   onClose: () => void;
@@ -85,6 +91,9 @@ export function TicketDetailModal({
   inventory = [],
   publicSnapshot,
   onConsumeStock,
+  onAddCostToTicket,
+  onCollectBalance,
+  onScheduleAppointment,
   onEnablePublicTracking,
   onDisablePublicTracking,
   onClose,
@@ -119,9 +128,13 @@ export function TicketDetailModal({
   const [showReport, setShowReport] = useState(false);
   const [showWhatsAppModal, setShowWhatsAppModal] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [collectingBalance, setCollectingBalance] = useState(false);
   const [syncingTrack, setSyncingTrack] = useState(false);
   const [selectedStockId, setSelectedStockId] = useState('');
   const [selectedStockQty, setSelectedStockQty] = useState(1);
+  const [addCostToBilling, setAddCostToBilling] = useState(true);
+  const [lastAutoCost, setLastAutoCost] = useState<number | null>(null);
+  const [lastAutoSummary, setLastAutoSummary] = useState<string | null>(null);
 
   // Device photos (local IndexedDB compressed store)
   const [photos, setPhotos] = useState<StoredDevicePhoto[]>([]);
@@ -252,6 +265,45 @@ export function TicketDetailModal({
     }
   };
 
+  const selectedStockItem = useMemo(
+    () => inventory.find((it) => it.id === selectedStockId) ?? null,
+    [inventory, selectedStockId],
+  );
+
+  const applyStockSelection = (stockId: string, qty: number) => {
+    setSelectedStockId(stockId);
+    setSelectedStockQty(qty);
+    const found = inventory.find((it) => it.id === stockId);
+    if (!found) {
+      if (lastAutoSummary !== null && entrySummary === lastAutoSummary) {
+        setEntrySummary('');
+      }
+      if (lastAutoCost !== null && entryCost === lastAutoCost) {
+        setEntryCost(0);
+      }
+      setLastAutoSummary(null);
+      setLastAutoCost(null);
+      return;
+    }
+
+    if (found.category === 'gaz') setEntryType('recharge_gaz');
+    else if (found.category === 'pieces') setEntryType('depannage');
+
+    const autoSummaryText = `${found.name} (${qty} ${found.unit})`;
+    if (!entrySummary.trim() || (lastAutoSummary !== null && entrySummary === lastAutoSummary)) {
+      setEntrySummary(autoSummaryText);
+      setLastAutoSummary(autoSummaryText);
+    }
+
+    if (found.salePrice > 0) {
+      const nextCost = Number((found.salePrice * qty).toFixed(2));
+      if (entryCost === 0 || (lastAutoCost !== null && entryCost === lastAutoCost)) {
+        setEntryCost(nextCost);
+        setLastAutoCost(nextCost);
+      }
+    }
+  };
+
   const handleAddEntry = async (e: FormEvent) => {
     e.preventDefault();
     if (!entrySummary.trim()) return;
@@ -276,10 +328,15 @@ export function TicketDetailModal({
           await onConsumeStock(stockItem, selectedStockQty);
         }
       }
+      if (addCostToBilling && entryCost > 0 && onAddCostToTicket) {
+        await onAddCostToTicket(ticket, entryCost);
+      }
       setEntrySummary('');
       setEntryCost(0);
       setSelectedStockId('');
       setSelectedStockQty(1);
+      setLastAutoCost(null);
+      setLastAutoSummary(null);
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, subPath);
     } finally {
@@ -452,6 +509,36 @@ export function TicketDetailModal({
               {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-700" /> : <Copy className="w-3.5 h-3.5" />}
               {copiedLink ? t.detailLinkCopied : t.detailCopyLink}
             </button>
+            {onScheduleAppointment && (
+              <button
+                type="button"
+                onClick={() => onScheduleAppointment(ticket)}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-semibold text-blue-800 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors min-h-[42px]"
+              >
+                <CalendarPlus className="w-3.5 h-3.5" />
+                {isFr ? 'Planifier RDV' : 'برمجة موعد'}
+              </button>
+            )}
+            {balance > 0 && onCollectBalance && (
+              <button
+                type="button"
+                disabled={collectingBalance}
+                onClick={async () => {
+                  setCollectingBalance(true);
+                  try {
+                    await onCollectBalance(ticket);
+                  } finally {
+                    setCollectingBalance(false);
+                  }
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-semibold text-emerald-900 bg-emerald-100 border border-emerald-300 rounded-lg hover:bg-emerald-200/80 disabled:opacity-60 transition-colors min-h-[42px] col-span-2 sm:col-span-3"
+              >
+                <Wallet className="w-3.5 h-3.5" />
+                {isFr
+                  ? `Encaisser le solde (${formatMoney(balance, ticket.currency)})`
+                  : `تحصيل الباقي (${formatMoney(balance, ticket.currency)})`}
+              </button>
+            )}
           </div>
 
           {/* Public Client Tracking Strip (Zero-PII Split Collection) */}
@@ -785,49 +872,75 @@ export function TicketDetailModal({
                 />
               </div>
               {inventory.length > 0 && onConsumeStock && (
-                <div className="grid grid-cols-12 gap-2 items-center pt-1">
-                  <select
-                    value={selectedStockId}
-                    onChange={(e) => {
-                      const id = e.target.value;
-                      setSelectedStockId(id);
-                      const found = inventory.find((it) => it.id === id);
-                      if (found && !entrySummary.trim()) {
-                        setEntrySummary(`${found.name} (${selectedStockQty} ${found.unit})`);
-                      }
-                      if (found && found.salePrice > 0 && entryCost === 0) {
-                        setEntryCost(Number((found.salePrice * selectedStockQty).toFixed(2)));
-                      }
-                    }}
-                    className="col-span-9 px-2.5 py-1.5 text-[11px] bg-white border border-slate-200 rounded-lg"
-                  >
-                    <option value="">
-                      {isFr ? 'Déduire du stock (optionnel)...' : 'خصم غاز/قطعة من المخزون (اختياري)...'}
-                    </option>
-                    {inventory.map((it) => (
-                      <option key={it.id} value={it.id}>
-                        {it.name} ({it.quantity} {it.unit})
+                <div className="space-y-1.5 pt-1">
+                  <div className="grid grid-cols-12 gap-2 items-center">
+                    <select
+                      value={selectedStockId}
+                      onChange={(e) => applyStockSelection(e.target.value, selectedStockQty)}
+                      className="col-span-9 px-2.5 py-1.5 text-[11px] bg-white border border-slate-200 rounded-lg"
+                    >
+                      <option value="">
+                        {isFr ? 'Déduire du stock (optionnel)...' : 'خصم غاز/قطعة من المخزون (اختياري)...'}
                       </option>
-                    ))}
-                  </select>
-                  <input
-                    type="number"
-                    min={0.5}
-                    step="0.5"
-                    dir="ltr"
-                    value={selectedStockQty}
-                    onChange={(e) => setSelectedStockQty(Math.max(0.5, Number(e.target.value) || 1))}
-                    className="col-span-3 px-2 py-1.5 text-[11px] font-mono bg-white border border-slate-200 rounded-lg"
-                    placeholder="Qté"
-                  />
+                      {inventory.map((it) => (
+                        <option key={it.id} value={it.id}>
+                          {it.name} ({it.quantity} {it.unit}
+                          {it.salePrice > 0 ? ` · ${formatMoney(it.salePrice, it.currency)}` : ''})
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      min={0.25}
+                      step="0.25"
+                      dir="ltr"
+                      value={selectedStockQty}
+                      onChange={(e) =>
+                        applyStockSelection(
+                          selectedStockId,
+                          Math.max(0.25, Number(e.target.value) || 1),
+                        )
+                      }
+                      className="col-span-3 px-2 py-1.5 text-[11px] font-mono bg-white border border-slate-200 rounded-lg"
+                      placeholder="Qté"
+                    />
+                  </div>
+                  {selectedStockItem && selectedStockQty > selectedStockItem.quantity && (
+                    <div className="flex items-center gap-1.5 text-[11px] text-amber-700 font-medium">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {isFr
+                          ? `Stock disponible : ${selectedStockItem.quantity} ${selectedStockItem.unit} (sera ramené à 0)`
+                          : `المتوفر بالمخزن: ${selectedStockItem.quantity} ${selectedStockItem.unit} (سيصبح 0)`}
+                      </span>
+                    </div>
+                  )}
                 </div>
+              )}
+              {entryCost > 0 && onAddCostToTicket && (
+                <label className="flex items-center gap-2 text-[11px] font-medium text-slate-700 cursor-pointer select-none pt-0.5">
+                  <input
+                    type="checkbox"
+                    checked={addCostToBilling}
+                    onChange={(e) => setAddCostToBilling(e.target.checked)}
+                    className="rounded border-slate-300 text-slate-900"
+                  />
+                  <span>
+                    {isFr
+                      ? `Ajouter ${formatMoney(entryCost, ticket.currency)} au total de la fiche (Finances)`
+                      : `إضافة ${formatMoney(entryCost, ticket.currency)} لإجمالي التذكرة (المالية)`}
+                  </span>
+                </label>
               )}
               <div className="flex gap-2">
                 <input
                   type="text"
                   maxLength={300}
                   value={entrySummary}
-                  onChange={(e) => setEntrySummary(e.target.value)}
+                  onChange={(e) => {
+                    setEntrySummary(e.target.value);
+                    setLastAutoSummary(null);
+                  }}
                   placeholder={t.detailEntryPlaceholder}
                   className="flex-1 px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
                 />

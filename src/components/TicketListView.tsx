@@ -109,9 +109,7 @@ export function TicketListView({
     const open = tickets.filter((i) => i.status !== 'delivered' && i.status !== 'ready').length;
     const ready = tickets.filter((i) => i.status === 'ready').length;
     const delivered = tickets.filter((i) => i.status === 'delivered').length;
-    const balance = tickets
-      .filter((i) => i.status !== 'delivered')
-      .reduce((acc, i) => acc + Math.max(0, i.estimatedCost - i.depositPaid), 0);
+    const balance = tickets.reduce((acc, i) => acc + Math.max(0, i.estimatedCost - i.depositPaid), 0);
     return { open, ready, delivered, balance };
   }, [tickets]);
 

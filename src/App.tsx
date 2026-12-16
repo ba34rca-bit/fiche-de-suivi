@@ -43,7 +43,7 @@ import { BusinessProfileView } from './components/BusinessProfileView';
 import { type ClientPrefill, ClientsView } from './components/ClientsView';
 import { ContractsView } from './components/ContractsView';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { FinancesView } from './components/FinancesView';
+import { FinancesView, type FinanceStockSyncPayload } from './components/FinancesView';
 import { InventoryView } from './components/InventoryView';
 import { LandingStudio } from './components/LandingStudio';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -142,6 +142,7 @@ function WorkspaceApp() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [publicTrackToken, setPublicTrackToken] = useState<string | null>(null);
   const [standaloneLabelsMode, setStandaloneLabelsMode] = useState(false);
+  const [agendaPrefill, setAgendaPrefill] = useState<Partial<AppointmentData> | null>(null);
 
   const pendingDeepLinkRef = useRef<string | null>(null);
   const quickLookupInputRef = useRef<HTMLInputElement | null>(null);
@@ -530,20 +531,44 @@ function WorkspaceApp() {
     ],
   );
 
-  const openNewTicketEditor = (prefill?: ClientPrefill) => {
+  const openAgendaWithPrefill = useCallback((prefill: Partial<AppointmentData>) => {
+    setDetailTicket(null);
+    setAgendaPrefill(prefill);
+    setView('agenda');
+  }, []);
+
+  const openNewTicketEditor = (
+    prefill?: Partial<
+      ClientPrefill & {
+        reportedIssue?: string;
+        technicianName?: string;
+        notes?: string;
+        dueDate?: string;
+        deviceType?: string;
+        equipmentCategory?: ServiceTicketData['equipmentCategory'];
+      }
+    >,
+  ) => {
     if (!uid) return;
     setDetailTicket(null);
     setEditingRecord(null);
-    const nextRef = getPreviewTicketNumber('clim');
+    const category = prefill?.equipmentCategory ?? 'clim';
+    const nextRef = getPreviewTicketNumber(category);
     const base = createEmptyTicketDraft(uid, effectiveBusiness, nextRef);
     setEditorDraft(
       prefill
         ? {
             ...base,
-            clientName: prefill.clientName,
-            clientPhone: prefill.clientPhone,
-            clientEmail: prefill.clientEmail,
-            clientAddress: prefill.clientAddress,
+            equipmentCategory: category,
+            clientName: prefill.clientName ?? base.clientName,
+            clientPhone: prefill.clientPhone ?? base.clientPhone,
+            clientEmail: prefill.clientEmail ?? base.clientEmail,
+            clientAddress: prefill.clientAddress ?? base.clientAddress,
+            reportedIssue: prefill.reportedIssue ?? base.reportedIssue,
+            technicianName: prefill.technicianName ?? base.technicianName,
+            notes: prefill.notes ?? base.notes,
+            dueDate: prefill.dueDate ?? base.dueDate,
+            deviceType: prefill.deviceType ?? base.deviceType,
           }
         : base,
     );
@@ -589,7 +614,11 @@ function WorkspaceApp() {
     setView('editor');
   };
 
-  const handleSaveTicket = async (data: ServiceTicketData, printAfter: boolean) => {
+  const handleSaveTicket = async (
+    data: ServiceTicketData,
+    printAfter: boolean,
+    usedStock?: { item: InventoryItemRecord; qty: number }[],
+  ) => {
     if (!uid) return;
     setSaving(true);
     try {
@@ -612,12 +641,23 @@ function WorkspaceApp() {
         ticketNumber: finalTicketNumber,
       });
 
+      const deductUsedStock = async () => {
+        if (!usedStock || usedStock.length === 0) return false;
+        for (const entry of usedStock) {
+          if (entry.qty > 0) {
+            await handleAdjustInventoryQty(entry.item, -entry.qty);
+          }
+        }
+        return true;
+      };
+
       if (editingRecord) {
         const { ownerId: _o, ticketNumber: _t, ...updatable } = clean;
         await updateDoc(doc(db, 'tickets', editingRecord.id), {
           ...updatable,
           updatedAt: serverTimestamp(),
         });
+        const stockDeducted = await deductUsedStock();
         const existingSnap = publicSnapshots.find((s) => s.ticketId === editingRecord.id);
         if (existingSnap && existingSnap.publicEnabled) {
           const synced = sanitizePublicSnapshotPayload({
@@ -648,7 +688,11 @@ function WorkspaceApp() {
             updatedAt: serverTimestamp(),
           });
         }
-        showToast(t.savedSuccess);
+        showToast(
+          stockDeducted
+            ? `${t.savedSuccess} · ${uiLang === 'fr' ? 'Stock déduit' : 'تم خصم المخزون'}`
+            : t.savedSuccess,
+        );
         if (printAfter) {
           setTimeout(() => window.print(), 120);
         } else {
@@ -666,7 +710,12 @@ function WorkspaceApp() {
         } catch (innerErr) {
           handleFirestoreError(innerErr, OperationType.CREATE, path);
         }
-        showToast(`${t.savedSuccess} · ${clean.ticketNumber}`);
+        const stockDeducted = await deductUsedStock();
+        showToast(
+          stockDeducted
+            ? `${t.savedSuccess} · ${clean.ticketNumber} · ${uiLang === 'fr' ? 'Stock déduit' : 'تم خصم المخزون'}`
+            : `${t.savedSuccess} · ${clean.ticketNumber}`,
+        );
         if (printAfter) {
           setPrintModalTicket({
             ...clean,
@@ -777,6 +826,9 @@ function WorkspaceApp() {
         depositPaid: ticket.estimatedCost,
         updatedAt: serverTimestamp(),
       });
+      setDetailTicket((prev) =>
+        prev && prev.id === ticket.id ? { ...prev, depositPaid: ticket.estimatedCost } : prev,
+      );
       const existingSnap = publicSnapshots.find((s) => s.ticketId === ticket.id);
       if (existingSnap && existingSnap.publicEnabled) {
         await updateDoc(doc(db, 'publicTickets', existingSnap.token), {
@@ -787,6 +839,31 @@ function WorkspaceApp() {
         });
       }
       showToast(uiLang === 'fr' ? 'Solde encaissé' : 'تم تحصيل الباقي بنجاح');
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `tickets/${ticket.id}`);
+    }
+  };
+
+  const handleAddCostToTicket = async (ticket: ServiceTicketRecord, addedAmount: number) => {
+    if (addedAmount <= 0) return;
+    const nextEstimated = Number(((ticket.estimatedCost || 0) + addedAmount).toFixed(2));
+    try {
+      await updateDoc(doc(db, 'tickets', ticket.id), {
+        estimatedCost: nextEstimated,
+        updatedAt: serverTimestamp(),
+      });
+      setDetailTicket((prev) =>
+        prev && prev.id === ticket.id ? { ...prev, estimatedCost: nextEstimated } : prev,
+      );
+      const existingSnap = publicSnapshots.find((s) => s.ticketId === ticket.id);
+      if (existingSnap && existingSnap.publicEnabled) {
+        await updateDoc(doc(db, 'publicTickets', existingSnap.token), {
+          estimatedCost: nextEstimated,
+          depositPaid: ticket.depositPaid,
+          currency: ticket.currency,
+          updatedAt: serverTimestamp(),
+        });
+      }
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `tickets/${ticket.id}`);
     }
@@ -865,10 +942,41 @@ function WorkspaceApp() {
         convertedTicketNumber: ticketData.ticketNumber,
         updatedAt: serverTimestamp(),
       });
+
+      // Automatically deduct matching stock items referenced in quote lines
+      const deductions = new Map<string, { item: InventoryItemRecord; qty: number }>();
+      for (const qLine of quote.items) {
+        const labelNorm = qLine.label.trim().toLowerCase();
+        if (!labelNorm || qLine.qty <= 0) continue;
+        const matched = inventory.find((inv) => {
+          const nameOnly = inv.name.trim().toLowerCase();
+          const withSku = inv.sku
+            ? `${inv.name.trim()} (${inv.sku.trim()})`.toLowerCase()
+            : nameOnly;
+          return labelNorm === withSku || labelNorm === nameOnly;
+        });
+        if (matched) {
+          const prev = deductions.get(matched.id);
+          deductions.set(matched.id, {
+            item: matched,
+            qty: Number(((prev?.qty ?? 0) + qLine.qty).toFixed(2)),
+          });
+        }
+      }
+      for (const d of deductions.values()) {
+        await handleAdjustInventoryQty(d.item, -d.qty);
+      }
+
+      const stockNote =
+        deductions.size > 0
+          ? uiLang === 'fr'
+            ? ` · ${deductions.size} article(s) déduit(s) du Stock`
+            : ` · تم خصم ${deductions.size} صنف من المخزون`
+          : '';
       showToast(
-        uiLang === 'fr'
+        (uiLang === 'fr'
           ? `Converti en fiche ${ticketData.ticketNumber}`
-          : `تم التحويل لتذكرة ${ticketData.ticketNumber}`,
+          : `تم التحويل لتذكرة ${ticketData.ticketNumber}`) + stockNote,
       );
       setView('tickets');
     } catch (error) {
@@ -922,6 +1030,14 @@ function WorkspaceApp() {
       });
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `inventory/${item.id}`);
+    }
+  };
+
+  const handleSyncStockFromExpense = async (payload: FinanceStockSyncPayload) => {
+    if (payload.existingItem && payload.deltaQty > 0) {
+      await handleAdjustInventoryQty(payload.existingItem, payload.deltaQty);
+    } else if (payload.newItem) {
+      await handleSaveInventoryItem(payload.newItem);
     }
   };
 
@@ -1178,18 +1294,31 @@ function WorkspaceApp() {
   );
 
   const existingClients = useMemo(() => {
-    const map = new Map<string, { name: string; phone: string; address: string }>();
-    for (const tk of tickets) {
-      const key = (tk.clientName || '').trim().toLowerCase();
-      if (!key || map.has(key)) continue;
-      map.set(key, {
-        name: tk.clientName.trim(),
-        phone: (tk.clientPhone || '').trim(),
-        address: (tk.clientAddress || '').trim(),
-      });
-    }
+    const map = new Map<string, { name: string; phone: string; address: string; email?: string }>();
+    const addCandidate = (name: string, phone: string, address: string, email?: string) => {
+      const cleanName = (name || '').trim();
+      const key = cleanName.toLowerCase();
+      if (!key) return;
+      const prev = map.get(key);
+      if (prev) {
+        if (!prev.phone && phone) prev.phone = phone.trim();
+        if (!prev.address && address) prev.address = address.trim();
+        if (!prev.email && email) prev.email = email.trim();
+      } else {
+        map.set(key, {
+          name: cleanName,
+          phone: (phone || '').trim(),
+          address: (address || '').trim(),
+          email: (email || '').trim(),
+        });
+      }
+    };
+    for (const tk of tickets) addCandidate(tk.clientName, tk.clientPhone, tk.clientAddress, tk.clientEmail);
+    for (const q of quotes) addCandidate(q.clientName, q.clientPhone, q.clientAddress);
+    for (const c of contracts) addCandidate(c.clientName, c.clientPhone, c.clientAddress);
+    for (const a of appointments) addCandidate(a.clientName, a.clientPhone, a.address);
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
-  }, [tickets]);
+  }, [tickets, quotes, contracts, appointments]);
 
   // Public client status tracking route (accessible without login!)
   if (publicTrackToken) {
@@ -1556,6 +1685,9 @@ function WorkspaceApp() {
               business={effectiveBusiness}
               ownerId={uid}
               uiLang={uiLang}
+              existingClients={existingClients}
+              prefillDraft={agendaPrefill}
+              onConsumePrefill={() => setAgendaPrefill(null)}
               onSaveAppointment={handleSaveAppointment}
               onDeleteAppointment={handleDeleteAppointment}
               onSetStatus={handleSetAppointmentStatus}
@@ -1565,6 +1697,10 @@ function WorkspaceApp() {
                   clientPhone: appt.clientPhone,
                   clientAddress: appt.address,
                   clientEmail: '',
+                  reportedIssue: appt.purpose,
+                  technicianName: appt.technician,
+                  notes: appt.notes,
+                  dueDate: appt.date,
                 })
               }
             />
@@ -1592,6 +1728,7 @@ function WorkspaceApp() {
               ownerId={uid}
               currency={effectiveBusiness.defaultCurrency}
               uiLang={uiLang}
+              existingClients={existingClients}
               onSaveContract={handleSaveContract}
               onDeleteContract={handleDeleteContract}
               onLogVisit={handleLogContractVisit}
@@ -1602,6 +1739,26 @@ function WorkspaceApp() {
                   clientPhone: c.clientPhone,
                   clientAddress: c.clientAddress,
                   clientEmail: '',
+                  reportedIssue:
+                    c.equipmentSummary ||
+                    (uiLang === 'fr'
+                      ? `Visite contrat ${c.contractNumber}`
+                      : `زيارة عقد الصيانة ${c.contractNumber}`),
+                  notes: c.notes,
+                })
+              }
+              onScheduleVisit={(c) =>
+                openAgendaWithPrefill({
+                  clientName: c.clientName,
+                  clientPhone: c.clientPhone,
+                  address: c.clientAddress,
+                  mapUrl: c.mapUrl,
+                  date: c.nextVisitDate || new Date().toISOString().slice(0, 10),
+                  purpose:
+                    (uiLang === 'fr' ? 'Visite contrat ' : 'زيارة عقد ') +
+                    c.contractNumber +
+                    (c.siteName ? ` · ${c.siteName}` : ''),
+                  notes: c.equipmentSummary,
                 })
               }
             />
@@ -1616,6 +1773,7 @@ function WorkspaceApp() {
               onSaveItem={handleSaveInventoryItem}
               onDeleteItem={handleDeleteInventoryItem}
               onAdjustQuantity={handleAdjustInventoryQty}
+              onRecordExpense={handleAddExpense}
             />
           )}
 
@@ -1623,6 +1781,7 @@ function WorkspaceApp() {
             <FinancesView
               tickets={tickets}
               expenses={expenses}
+              inventory={inventory}
               business={effectiveBusiness}
               ownerId={uid}
               currency={effectiveBusiness.defaultCurrency}
@@ -1632,6 +1791,8 @@ function WorkspaceApp() {
               onDeleteExpense={handleDeleteExpense}
               onCollectBalance={handleCollectBalance}
               onViewTicket={(ticket) => setDetailTicket(ticket)}
+              onSyncStockFromExpense={handleSyncStockFromExpense}
+              onOpenStock={() => setView('inventory')}
             />
           )}
 
@@ -1643,6 +1804,13 @@ function WorkspaceApp() {
               onViewTicket={(ticket) => setDetailTicket(ticket)}
               onPrintTicket={(ticket) => setPrintModalTicket(ticket)}
               onAddDeviceForClient={(prefill) => openNewTicketEditor(prefill)}
+              onScheduleForClient={(prefill) =>
+                openAgendaWithPrefill({
+                  clientName: prefill.clientName,
+                  clientPhone: prefill.clientPhone,
+                  address: prefill.clientAddress,
+                })
+              }
             />
           )}
 
@@ -1652,8 +1820,28 @@ function WorkspaceApp() {
               business={effectiveBusiness}
               uiLang={uiLang}
               defaultCurrency={effectiveBusiness.defaultCurrency}
+              inventory={inventory}
+              contracts={contracts}
+              expenses={expenses}
+              quotes={quotes}
+              appointments={appointments}
               onViewTicket={(ticket) => setDetailTicket(ticket)}
               onRestoreBackup={handleRestoreBackup}
+              onOpenStock={() => setView('inventory')}
+              onOpenContracts={() => setView('contracts')}
+              onScheduleAppointment={(tk) =>
+                openAgendaWithPrefill({
+                  clientName: tk.clientName,
+                  clientPhone: tk.clientPhone,
+                  address: tk.clientAddress,
+                  date: tk.nextMaintenanceDate || new Date().toISOString().slice(0, 10),
+                  purpose:
+                    (uiLang === 'fr' ? 'Entretien ' : 'صيانة دورية ') +
+                    `${tk.deviceType} (${tk.ticketNumber})`,
+                  technician: tk.technicianName,
+                  ticketNumber: tk.ticketNumber,
+                })
+              }
             />
           )}
 
@@ -1672,6 +1860,8 @@ function WorkspaceApp() {
               business={effectiveBusiness}
               uiLang={uiLang}
               saving={saving}
+              inventory={inventory}
+              existingClients={existingClients}
               trackToken={
                 editingRecord
                   ? publicSnapshots.find((s) => s.ticketId === editingRecord.id && s.publicEnabled)
@@ -1791,6 +1981,20 @@ function WorkspaceApp() {
           inventory={inventory}
           publicSnapshot={publicSnapshots.find((s) => s.ticketId === detailTicket.id) ?? null}
           onConsumeStock={(item, qty) => handleAdjustInventoryQty(item, -qty)}
+          onAddCostToTicket={handleAddCostToTicket}
+          onCollectBalance={handleCollectBalance}
+          onScheduleAppointment={(tk) =>
+            openAgendaWithPrefill({
+              clientName: tk.clientName,
+              clientPhone: tk.clientPhone,
+              address: tk.clientAddress,
+              purpose:
+                (uiLang === 'fr' ? 'Intervention ' : 'تدخل تقني ') +
+                `${tk.deviceType} (${tk.ticketNumber})`,
+              technician: tk.technicianName,
+              ticketNumber: tk.ticketNumber,
+            })
+          }
           onEnablePublicTracking={handleEnablePublicTracking}
           onDisablePublicTracking={handleDisablePublicTracking}
           onClose={() => setDetailTicket(null)}

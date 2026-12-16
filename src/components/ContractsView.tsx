@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  CalendarPlus,
   CheckCircle2,
   ClipboardPlus,
   MapPin,
@@ -39,11 +40,13 @@ interface ContractsViewProps {
   ownerId: string;
   currency: CurrencyCode;
   uiLang: UiLang;
+  existingClients?: { name: string; phone: string; address: string }[];
   onSaveContract: (data: MaintenanceContractData, existingId?: string) => Promise<void>;
   onDeleteContract: (contract: MaintenanceContractRecord) => Promise<void>;
   onLogVisit: (contract: MaintenanceContractRecord) => Promise<void>;
   onRenewContract: (contract: MaintenanceContractRecord) => Promise<void>;
   onCreateTicketFromContract: (contract: MaintenanceContractRecord) => void;
+  onScheduleVisit?: (contract: MaintenanceContractRecord) => void;
 }
 
 const FREQ_LABEL: Record<ContractFrequency, { fr: string; ar: string; months: number }> = {
@@ -88,11 +91,13 @@ export function ContractsView({
   ownerId,
   currency,
   uiLang,
+  existingClients = [],
   onSaveContract,
   onDeleteContract,
   onLogVisit,
   onRenewContract,
   onCreateTicketFromContract,
+  onScheduleVisit,
 }: ContractsViewProps) {
   const isFr = uiLang === 'fr';
   const [search, setSearch] = useState('');
@@ -325,6 +330,16 @@ export function ContractsView({
                       <ClipboardPlus className="w-3.5 h-3.5" />
                       {isFr ? 'Fiche' : 'تذكرة'}
                     </button>
+                    {onScheduleVisit && (
+                      <button
+                        type="button"
+                        onClick={() => onScheduleVisit(c)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium text-blue-800 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100"
+                      >
+                        <CalendarPlus className="w-3.5 h-3.5" />
+                        {isFr ? 'RDV' : 'موعد'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onRenewContract(c)}
@@ -454,6 +469,41 @@ export function ContractsView({
                   </select>
                 </label>
               </div>
+
+              {!editingId && existingClients.length > 0 && (
+                <label className="block">
+                  <span className="block font-medium text-slate-600 mb-1">
+                    {isFr ? 'Client existant (optionnel)' : 'اختيار زبون مسجّل (اختياري)'}
+                  </span>
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const found = existingClients.find((c) => c.name === e.target.value);
+                      if (!found) return;
+                      setDraft((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              clientName: found.name,
+                              clientPhone: found.phone || prev.clientPhone,
+                              clientAddress: found.address || prev.clientAddress,
+                            }
+                          : prev,
+                      );
+                    }}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg"
+                  >
+                    <option value="">
+                      {isFr ? 'Sélectionner un client...' : 'اختر زبوناً...'}
+                    </option>
+                    {existingClients.map((c) => (
+                      <option key={c.name} value={c.name}>
+                        {c.name} {c.phone ? `(${c.phone})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="block">

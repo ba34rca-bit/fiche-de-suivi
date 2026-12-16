@@ -18,14 +18,25 @@ import type {
   ExpenseCategory,
   ExpenseEntryData,
   ExpenseEntryRecord,
+  InventoryCategory,
+  InventoryItemData,
+  InventoryItemRecord,
+  InventoryUnit,
   ServiceTicketRecord,
   UiLang,
 } from '../types';
 import { FinancialReportModal, type MonthlyBreakdownRow } from './FinancialReportModal';
 
+export interface FinanceStockSyncPayload {
+  existingItem?: InventoryItemRecord;
+  deltaQty: number;
+  newItem?: InventoryItemData;
+}
+
 interface FinancesViewProps {
   tickets: ServiceTicketRecord[];
   expenses: ExpenseEntryRecord[];
+  inventory?: InventoryItemRecord[];
   business: BusinessProfileData;
   ownerId: string;
   currency: CurrencyCode;
@@ -35,6 +46,8 @@ interface FinancesViewProps {
   onDeleteExpense: (expenseId: string) => Promise<void>;
   onCollectBalance: (ticket: ServiceTicketRecord) => Promise<void>;
   onViewTicket: (ticket: ServiceTicketRecord) => void;
+  onSyncStockFromExpense?: (payload: FinanceStockSyncPayload) => Promise<void>;
+  onOpenStock?: () => void;
 }
 
 const MONTH_NAMES_FR = [
@@ -76,9 +89,17 @@ const EXPENSE_CATEGORY_LABELS: Record<ExpenseCategory, { fr: string; ar: string 
   autre: { fr: 'Autre', ar: 'أخرى' },
 };
 
+function mapExpenseCategoryToInventory(cat: ExpenseCategory): InventoryCategory {
+  if (cat === 'gaz') return 'gaz';
+  if (cat === 'pieces') return 'pieces';
+  if (cat === 'outillage') return 'outillage';
+  return 'autre';
+}
+
 export function FinancesView({
   tickets,
   expenses,
+  inventory = [],
   business,
   ownerId,
   currency,
@@ -88,6 +109,8 @@ export function FinancesView({
   onDeleteExpense,
   onCollectBalance,
   onViewTicket,
+  onSyncStockFromExpense,
+  onOpenStock,
 }: FinancesViewProps) {
   const isFr = uiLang === 'fr';
   const now = new Date();
@@ -109,6 +132,13 @@ export function FinancesView({
   const [expNote, setExpNote] = useState('');
   const [savingExpense, setSavingExpense] = useState(false);
   const [collectingId, setCollectingId] = useState<string | null>(null);
+
+  // Optional Finance -> Stock bidirectional sync state
+  const [syncToStock, setSyncToStock] = useState(false);
+  const [stockTargetId, setStockTargetId] = useState<string>('__new__');
+  const [stockAddQty, setStockAddQty] = useState<number>(1);
+  const [stockSalePrice, setStockSalePrice] = useState<string>('');
+  const [stockUnit, setStockUnit] = useState<InventoryUnit>('pcs');
 
   // Build available years dynamically from existing data + sensible range
   const availableYears = useMemo(() => {
@@ -237,6 +267,15 @@ export function FinancesView({
     [expensesByCategory],
   );
 
+  const stockStats = useMemo(() => {
+    const costValue = inventory.reduce((s, it) => s + it.quantity * it.unitCost, 0);
+    const lowCount = inventory.filter((it) => it.quantity <= it.minThreshold).length;
+    return { count: inventory.length, costValue, lowCount };
+  }, [inventory]);
+
+  const isStockEligibleCategory =
+    expCategory === 'gaz' || expCategory === 'pieces' || expCategory === 'outillage';
+
   const resetExpenseForm = () => {
     setEditingExpenseId(null);
     setExpDate(new Date().toISOString().slice(0, 10));
@@ -244,6 +283,11 @@ export function FinancesView({
     setExpLabel('');
     setExpAmount('');
     setExpNote('');
+    setSyncToStock(false);
+    setStockTargetId('__new__');
+    setStockAddQty(1);
+    setStockSalePrice('');
+    setStockUnit('pcs');
   };
 
   const startEditExpense = (ex: ExpenseEntryRecord) => {
@@ -253,6 +297,7 @@ export function FinancesView({
     setExpLabel(ex.label);
     setExpAmount(String(ex.amount));
     setExpNote(ex.note || '');
+    setSyncToStock(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -275,6 +320,43 @@ export function FinancesView({
         await onUpdateExpense(editingExpenseId, payload);
       } else {
         await onAddExpense(payload);
+        if (
+          syncToStock &&
+          isStockEligibleCategory &&
+          onSyncStockFromExpense &&
+          stockAddQty > 0
+        ) {
+          const existingItem =
+            stockTargetId !== '__new__'
+              ? inventory.find((it) => it.id === stockTargetId)
+              : undefined;
+          if (existingItem) {
+            await onSyncStockFromExpense({
+              existingItem,
+              deltaQty: stockAddQty,
+            });
+          } else {
+            const unitCost = Number((numericAmount / stockAddQty).toFixed(2));
+            const saleVal = Math.max(0, Number(stockSalePrice) || 0);
+            await onSyncStockFromExpense({
+              deltaQty: stockAddQty,
+              newItem: {
+                ownerId,
+                sku: '',
+                name: expLabel.trim().slice(0, 100),
+                category: mapExpenseCategoryToInventory(expCategory),
+                unit: expCategory === 'gaz' && stockUnit === 'pcs' ? 'bouteille' : stockUnit,
+                quantity: stockAddQty,
+                minThreshold: 1,
+                unitCost,
+                salePrice: saleVal,
+                currency,
+                supplier: expNote.trim().slice(0, 80),
+                note: '',
+              },
+            });
+          }
+        }
       }
       resetExpenseForm();
     } finally {
@@ -682,7 +764,141 @@ export function FinancesView({
               </button>
             </div>
           </div>
+
+          {!editingExpenseId && isStockEligibleCategory && onSyncStockFromExpense && (
+            <div className="pt-2 border-t border-slate-100 space-y-2.5">
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-800 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={syncToStock}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setSyncToStock(checked);
+                    if (checked && expCategory === 'gaz') setStockUnit('bouteille');
+                  }}
+                  className="rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+                />
+                <span>
+                  {isFr
+                    ? 'Ajouter aussi cette quantité au Stock Gaz & Pièces'
+                    : 'إضافة هذه الكمية تلقائياً إلى مخزون الغاز وقطع الغيار'}
+                </span>
+              </label>
+
+              {syncToStock && (
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 bg-slate-50 border border-slate-200/80 rounded-xl p-3 text-xs">
+                  <label className="sm:col-span-5 block">
+                    <span className="block text-[11px] font-medium text-slate-600 mb-1">
+                      {isFr ? 'Article dans le stock' : 'الصنف في المخزون'}
+                    </span>
+                    <select
+                      value={stockTargetId}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setStockTargetId(val);
+                        const chosen = inventory.find((it) => it.id === val);
+                        if (chosen && !expLabel.trim()) {
+                          setExpLabel(chosen.name);
+                        }
+                      }}
+                      className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg"
+                    >
+                      <option value="__new__">
+                        {isFr ? '+ Créer un nouvel article en stock' : '+ إنشاء صنف جديد في المخزون'}
+                      </option>
+                      {inventory.map((it) => (
+                        <option key={it.id} value={it.id}>
+                          {it.name} ({isFr ? 'actuel' : 'الحالي'}: {it.quantity} {it.unit})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="sm:col-span-2 block">
+                    <span className="block text-[11px] font-medium text-slate-600 mb-1">
+                      {isFr ? 'Qté achetée' : 'الكمية'}
+                    </span>
+                    <input
+                      type="number"
+                      min={0.5}
+                      step="0.5"
+                      dir="ltr"
+                      value={stockAddQty}
+                      onChange={(e) => setStockAddQty(Math.max(0.5, Number(e.target.value) || 1))}
+                      className="w-full px-2.5 py-1.5 font-mono bg-white border border-slate-200 rounded-lg"
+                    />
+                  </label>
+
+                  {stockTargetId === '__new__' && (
+                    <>
+                      <label className="sm:col-span-2 block">
+                        <span className="block text-[11px] font-medium text-slate-600 mb-1">
+                          {isFr ? 'Unité' : 'الوحدة'}
+                        </span>
+                        <select
+                          value={stockUnit}
+                          onChange={(e) => setStockUnit(e.target.value as InventoryUnit)}
+                          className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg"
+                        >
+                          <option value="pcs">pcs</option>
+                          <option value="bouteille">{isFr ? 'bouteille' : 'قارورة'}</option>
+                          <option value="kg">kg</option>
+                          <option value="m">m</option>
+                          <option value="lot">lot</option>
+                        </select>
+                      </label>
+                      <label className="sm:col-span-3 block">
+                        <span className="block text-[11px] font-medium text-slate-600 mb-1">
+                          {isFr ? `Prix vente client (${currency})` : `سعر البيع للزبون (${currency})`}
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          step="any"
+                          dir="ltr"
+                          value={stockSalePrice}
+                          onChange={(e) => setStockSalePrice(e.target.value)}
+                          placeholder="0.00"
+                          className="w-full px-2.5 py-1.5 font-mono bg-white border border-slate-200 rounded-lg"
+                        />
+                      </label>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </form>
+
+        {stockStats.count > 0 && (
+          <div className="bg-white border border-slate-200/80 rounded-2xl px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <span className="font-semibold text-slate-800">
+                {isFr ? 'Valeur du stock disponible :' : 'قيمة المخزون الحالي:'}{' '}
+                <span dir="ltr" className="font-mono font-bold text-slate-950">
+                  {formatMoney(stockStats.costValue, currency)}
+                </span>
+              </span>
+              <span className="text-slate-500">
+                {stockStats.count} {isFr ? 'référence(s)' : 'صنف'}
+                {stockStats.lowCount > 0 && (
+                  <span className="ms-2 font-semibold text-amber-700">
+                    · {stockStats.lowCount} {isFr ? 'en alerte bas' : 'قارب النفاد'}
+                  </span>
+                )}
+              </span>
+            </div>
+            {onOpenStock && (
+              <button
+                type="button"
+                onClick={onOpenStock}
+                className="font-semibold text-blue-700 hover:text-blue-900 hover:underline whitespace-nowrap"
+              >
+                {isFr ? 'Ouvrir le Stock →' : 'فتح المخزون ←'}
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Clean Underline Tabs */}
         <div className="border-b border-slate-200 flex items-center gap-6 overflow-x-auto">

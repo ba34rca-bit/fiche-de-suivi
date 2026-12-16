@@ -2,19 +2,27 @@ import { type ChangeEvent, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CalendarClock,
+  CalendarPlus,
   CheckCircle2,
   Download,
   Eye,
+  FileSignature,
   MessageCircle,
+  Package,
   ShieldCheck,
   Upload,
 } from 'lucide-react';
 import { CATEGORY_OPTIONS } from '../lib/presets';
 import { buildFicheDeepLink, buildWhatsAppUrl, formatMoney } from '../lib/validation';
 import type {
+  AppointmentRecord,
   BusinessProfileData,
   CurrencyCode,
   EquipmentCategory,
+  ExpenseEntryRecord,
+  InventoryItemRecord,
+  MaintenanceContractRecord,
+  QuoteRecord,
   ServiceTicketData,
   ServiceTicketRecord,
   UiLang,
@@ -25,8 +33,16 @@ interface RemindersStatsViewProps {
   business: BusinessProfileData;
   uiLang: UiLang;
   defaultCurrency: CurrencyCode;
+  inventory?: InventoryItemRecord[];
+  contracts?: MaintenanceContractRecord[];
+  expenses?: ExpenseEntryRecord[];
+  quotes?: QuoteRecord[];
+  appointments?: AppointmentRecord[];
   onViewTicket: (ticket: ServiceTicketRecord) => void;
   onRestoreBackup: (items: ServiceTicketData[]) => Promise<number>;
+  onOpenStock?: () => void;
+  onOpenContracts?: () => void;
+  onScheduleAppointment?: (ticket: ServiceTicketRecord) => void;
 }
 
 function diffDaysFromToday(dateStr: string): number | null {
@@ -51,8 +67,16 @@ export function RemindersStatsView({
   business,
   uiLang,
   defaultCurrency,
+  inventory = [],
+  contracts = [],
+  expenses = [],
+  quotes = [],
+  appointments = [],
   onViewTicket,
   onRestoreBackup,
+  onOpenStock,
+  onOpenContracts,
+  onScheduleAppointment,
 }: RemindersStatsViewProps) {
   const isFr = uiLang === 'fr';
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -64,9 +88,10 @@ export function RemindersStatsView({
     const thisMonthCount = tickets.filter((t) => t.receivedDate?.startsWith(nowMonth)).length;
     const totalBilled = tickets.reduce((sum, t) => sum + (t.estimatedCost || 0), 0);
     const totalCollected = tickets.reduce((sum, t) => sum + Math.min(t.estimatedCost || 0, t.depositPaid || 0), 0);
-    const totalDue = tickets
-      .filter((t) => t.status !== 'delivered')
-      .reduce((sum, t) => sum + Math.max(0, (t.estimatedCost || 0) - (t.depositPaid || 0)), 0);
+    const totalDue = tickets.reduce(
+      (sum, t) => sum + Math.max(0, (t.estimatedCost || 0) - (t.depositPaid || 0)),
+      0,
+    );
 
     const byCategory = new Map<EquipmentCategory, number>();
     const byGas = new Map<string, number>();
@@ -116,13 +141,35 @@ export function RemindersStatsView({
       .slice(0, 20);
   }, [tickets]);
 
+  const lowStockItems = useMemo(
+    () => inventory.filter((it) => it.quantity <= it.minThreshold),
+    [inventory],
+  );
+
+  const contractsDueSoon = useMemo(() => {
+    return contracts
+      .filter((c) => c.status === 'active' && Boolean(c.nextVisitDate))
+      .map((c) => ({ contract: c, daysLeft: diffDaysFromToday(c.nextVisitDate) }))
+      .filter((x): x is { contract: MaintenanceContractRecord; daysLeft: number } => x.daysLeft !== null && x.daysLeft <= 30)
+      .sort((a, b) => a.daysLeft - b.daysLeft);
+  }, [contracts]);
+
   const handleExportJson = () => {
+    const stripMeta = <T extends { id?: string; createdAt?: unknown; updatedAt?: unknown }>(
+      arr: T[],
+    ) => arr.map(({ id: _id, createdAt: _c, updatedAt: _u, ...rest }) => rest);
+
     const payload = {
       app: 'EtiquettePro',
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       business,
-      tickets: tickets.map(({ id: _id, createdAt: _c, updatedAt: _u, ...rest }) => rest),
+      tickets: stripMeta(tickets),
+      inventory: stripMeta(inventory),
+      expenses: stripMeta(expenses),
+      quotes: stripMeta(quotes),
+      contracts: stripMeta(contracts),
+      appointments: stripMeta(appointments),
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -135,8 +182,8 @@ export function RemindersStatsView({
     URL.revokeObjectURL(url);
     setBackupStatus(
       isFr
-        ? `Sauvegarde téléchargée (${tickets.length} fiches).`
-        : `تم تنزيل النسخة الاحتياطية (${tickets.length} بطاقة).`,
+        ? `Sauvegarde téléchargée (${tickets.length} fiches, ${inventory.length} articles stock, ${expenses.length} dépenses).`
+        : `تم تنزيل النسخة الاحتياطية (${tickets.length} بطاقة، ${inventory.length} صنف مخزون، ${expenses.length} مصروف).`,
     );
   };
 
@@ -282,6 +329,70 @@ export function RemindersStatsView({
         </div>
       </div>
 
+      {/* Cross-module Operational Alerts (Stock & Contracts) */}
+      {(lowStockItems.length > 0 || contractsDueSoon.length > 0) && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {lowStockItems.length > 0 && (
+            <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-4 flex items-center justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <Package className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-amber-950">
+                    {isFr
+                      ? `${lowStockItems.length} article(s) en seuil bas (Stock)`
+                      : `${lowStockItems.length} أصناف وصلت للحد الأدنى في المخزون`}
+                  </div>
+                  <div className="text-[11px] text-amber-800 truncate mt-0.5">
+                    {lowStockItems
+                      .slice(0, 3)
+                      .map((it) => `${it.name} (${it.quantity} ${it.unit})`)
+                      .join(' · ')}
+                  </div>
+                </div>
+              </div>
+              {onOpenStock && (
+                <button
+                  type="button"
+                  onClick={onOpenStock}
+                  className="px-3 py-1.5 text-[11px] font-semibold text-amber-950 bg-white border border-amber-300 rounded-lg hover:bg-amber-100 whitespace-nowrap shrink-0"
+                >
+                  {isFr ? 'Réapprovisionner →' : 'المخزون ←'}
+                </button>
+              )}
+            </div>
+          )}
+          {contractsDueSoon.length > 0 && (
+            <div className="bg-blue-50/70 border border-blue-200 rounded-2xl p-4 flex items-center justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <FileSignature className="w-5 h-5 text-blue-700 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-blue-950">
+                    {isFr
+                      ? `${contractsDueSoon.length} visite(s) contrat sous 30j`
+                      : `${contractsDueSoon.length} زيارة عقد صيانة خلال 30 يوماً`}
+                  </div>
+                  <div className="text-[11px] text-blue-800 truncate mt-0.5">
+                    {contractsDueSoon
+                      .slice(0, 3)
+                      .map(({ contract }) => `${contract.clientName} (${contract.nextVisitDate})`)
+                      .join(' · ')}
+                  </div>
+                </div>
+              </div>
+              {onOpenContracts && (
+                <button
+                  type="button"
+                  onClick={onOpenContracts}
+                  className="px-3 py-1.5 text-[11px] font-semibold text-blue-950 bg-white border border-blue-300 rounded-lg hover:bg-blue-100 whitespace-nowrap shrink-0"
+                >
+                  {isFr ? 'Contrats →' : 'العقود ←'}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Reminders List */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <section className="lg:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden">
@@ -338,6 +449,17 @@ export function RemindersStatsView({
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
+                      {onScheduleAppointment && (
+                        <button
+                          type="button"
+                          onClick={() => onScheduleAppointment(ticket)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-blue-800 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 whitespace-nowrap"
+                          title={isFr ? 'Planifier RDV' : 'برمجة موعد'}
+                        >
+                          <CalendarPlus className="w-3.5 h-3.5" />
+                          {isFr ? 'RDV' : 'موعد'}
+                        </button>
+                      )}
                       <a
                         href={buildReminderWhatsApp(ticket)}
                         target="_blank"

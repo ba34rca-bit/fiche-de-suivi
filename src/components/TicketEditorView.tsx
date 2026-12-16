@@ -3,10 +3,12 @@ import {
   ArrowLeft,
   ArrowRight,
   Lock,
+  Package,
   Plus,
   Printer,
   RotateCcw,
   Save,
+  Trash2,
   X,
 } from 'lucide-react';
 import { STATUS_META, UI_COPY, getStatusLabel } from '../lib/i18n';
@@ -30,6 +32,7 @@ import type {
   BusinessProfileData,
   CurrencyCode,
   EquipmentCategory,
+  InventoryItemRecord,
   ServiceTicketData,
   ServiceTicketRecord,
   StickerLang,
@@ -41,6 +44,12 @@ import type {
 } from '../types';
 import { DeviceSticker } from './DeviceSticker';
 
+export interface UsedStockLine {
+  item: InventoryItemRecord;
+  qty: number;
+  addedCost: number;
+}
+
 interface TicketEditorViewProps {
   initialDraft: ServiceTicketData;
   editingRecord: ServiceTicketRecord | null;
@@ -48,9 +57,15 @@ interface TicketEditorViewProps {
   uiLang: UiLang;
   saving: boolean;
   trackToken?: string;
+  inventory?: InventoryItemRecord[];
+  existingClients?: { name: string; phone: string; address: string; email?: string }[];
   getPreviewTicketNumber?: (category: EquipmentCategory) => string;
   onBack: () => void;
-  onSave: (data: ServiceTicketData, printAfter: boolean) => Promise<void>;
+  onSave: (
+    data: ServiceTicketData,
+    printAfter: boolean,
+    usedStock?: { item: InventoryItemRecord; qty: number }[],
+  ) => Promise<void>;
   onCreateWarrantyTicket: (source: ServiceTicketRecord) => void;
 }
 
@@ -61,6 +76,8 @@ export function TicketEditorView({
   uiLang,
   saving,
   trackToken,
+  inventory = [],
+  existingClients = [],
   getPreviewTicketNumber,
   onBack,
   onSave,
@@ -75,6 +92,12 @@ export function TicketEditorView({
     () => Boolean((initialDraft.warrantyTerms ?? '').trim()),
   );
   const [customTechMode, setCustomTechMode] = useState(false);
+
+  // Stock consumption builder for this ticket
+  const [usedStock, setUsedStock] = useState<UsedStockLine[]>([]);
+  const [pickStockId, setPickStockId] = useState('');
+  const [pickStockQty, setPickStockQty] = useState<number>(1);
+  const [autoPriceFromStock, setAutoPriceFromStock] = useState<boolean>(true);
 
   const technicians = useMemo(
     () =>
@@ -93,6 +116,10 @@ export function TicketEditorView({
     setError('');
     setShowWarrantyTerms(Boolean((initialDraft.warrantyTerms ?? '').trim()));
     setCustomTechMode(false);
+    setUsedStock([]);
+    setPickStockId('');
+    setPickStockQty(1);
+    setAutoPriceFromStock(true);
   }, [initialDraft]);
 
   // Keep the displayed N° Fiche and live Bon de Reçu preview strictly sequential
@@ -135,6 +162,66 @@ export function TicketEditorView({
     setAccessoryInput('');
   };
 
+  const handleAddUsedStock = () => {
+    if (!pickStockId || pickStockQty <= 0) return;
+    const stockItem = inventory.find((it) => it.id === pickStockId);
+    if (!stockItem) return;
+    const qty = Number(pickStockQty.toFixed(2));
+    const addedCost =
+      autoPriceFromStock && stockItem.salePrice > 0
+        ? Number((stockItem.salePrice * qty).toFixed(2))
+        : 0;
+    setUsedStock((prev) => {
+      const idx = prev.findIndex((u) => u.item.id === stockItem.id);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = {
+          ...next[idx],
+          qty: Number((next[idx].qty + qty).toFixed(2)),
+          addedCost: Number((next[idx].addedCost + addedCost).toFixed(2)),
+        };
+        return next;
+      }
+      return [...prev, { item: stockItem, qty, addedCost }];
+    });
+
+    setForm((prev) => {
+      const noteLine = `${stockItem.name} (${qty} ${stockItem.unit})`;
+      const nextServicePerformed = prev.servicePerformed.trim()
+        ? `${prev.servicePerformed.trim()} · ${noteLine}`.slice(0, FIELD_LIMITS.servicePerformedMax)
+        : noteLine.slice(0, FIELD_LIMITS.servicePerformedMax);
+      let nextGas = prev.refrigerantGas;
+      if (!nextGas && stockItem.category === 'gaz') {
+        const matchedGas = REFRIGERANT_OPTIONS.find((g) =>
+          stockItem.name.toUpperCase().includes(g.toUpperCase()),
+        );
+        if (matchedGas) nextGas = matchedGas;
+      }
+      return {
+        ...prev,
+        servicePerformed: nextServicePerformed,
+        refrigerantGas: nextGas,
+        estimatedCost:
+          addedCost > 0
+            ? Number((prev.estimatedCost + addedCost).toFixed(2))
+            : prev.estimatedCost,
+      };
+    });
+
+    setPickStockId('');
+    setPickStockQty(1);
+  };
+
+  const handleRemoveUsedStock = (line: UsedStockLine) => {
+    setUsedStock((prev) => prev.filter((u) => u.item.id !== line.item.id));
+    if (line.addedCost > 0) {
+      setForm((prev) => ({
+        ...prev,
+        estimatedCost: Math.max(0, Number((prev.estimatedCost - line.addedCost).toFixed(2))),
+      }));
+    }
+  };
+
   const submitForm = async (printAfter: boolean) => {
     setError('');
     if (isLockedDelivered) {
@@ -150,7 +237,11 @@ export function TicketEditorView({
       setError(t.validationError);
       return;
     }
-    await onSave(form, printAfter);
+    await onSave(
+      form,
+      printAfter,
+      usedStock.length > 0 ? usedStock.map((u) => ({ item: u.item, qty: u.qty })) : undefined,
+    );
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -253,7 +344,35 @@ export function TicketEditorView({
 
           {/* Client Section */}
           <fieldset disabled={isLockedDelivered} className="p-5 space-y-3 disabled:opacity-75">
-            <legend className="text-sm font-bold text-slate-900 mb-1">{t.sectionClient}</legend>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+              <legend className="text-sm font-bold text-slate-900">{t.sectionClient}</legend>
+              {!editingRecord && existingClients.length > 0 && (
+                <select
+                  value=""
+                  onChange={(e) => {
+                    const found = existingClients.find((c) => c.name === e.target.value);
+                    if (!found) return;
+                    setForm((prev) => ({
+                      ...prev,
+                      clientName: found.name,
+                      clientPhone: found.phone || prev.clientPhone,
+                      clientAddress: found.address || prev.clientAddress,
+                      clientEmail: found.email || prev.clientEmail,
+                    }));
+                  }}
+                  className="px-2.5 py-1 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700"
+                >
+                  <option value="">
+                    {uiLang === 'fr' ? 'Client existant...' : 'اختيار زبون مسجّل...'}
+                  </option>
+                  {existingClients.map((c) => (
+                    <option key={c.name} value={c.name}>
+                      {c.name} {c.phone ? `(${c.phone})` : ''}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <label className="block">
                 <span className="block text-xs font-medium text-slate-700 mb-1">{t.clientName}</span>
@@ -729,6 +848,101 @@ export function TicketEditorView({
           {/* Billing & Warranty */}
           <fieldset disabled={isLockedDelivered} className="p-5 space-y-3 disabled:opacity-75">
             <legend className="text-sm font-bold text-slate-900 mb-1">{t.sectionBilling}</legend>
+            {inventory.length > 0 && (
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                    <Package className="w-3.5 h-3.5 text-slate-600" />
+                    {uiLang === 'fr'
+                      ? 'Pièces / Gaz utilisés (déduit du Stock)'
+                      : 'القطع والغاز المستعملة (تُخصم من المخزون تلقائياً)'}
+                  </span>
+                  <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={autoPriceFromStock}
+                      onChange={(e) => setAutoPriceFromStock(e.target.checked)}
+                      className="rounded border-slate-300 text-slate-900"
+                    />
+                    <span>
+                      {uiLang === 'fr'
+                        ? 'Ajouter prix vente au total'
+                        : 'إضافة سعر البيع للتكلفة'}
+                    </span>
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                  <select
+                    value={pickStockId}
+                    onChange={(e) => setPickStockId(e.target.value)}
+                    className="flex-1 min-w-[180px] px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                  >
+                    <option value="">
+                      {uiLang === 'fr'
+                        ? 'Choisir pièce ou gaz du Stock...'
+                        : 'اختر قطعة أو غاز من المخزون...'}
+                    </option>
+                    {inventory.map((it) => (
+                      <option key={it.id} value={it.id}>
+                        {it.name} ({it.quantity} {it.unit}
+                        {it.salePrice > 0 ? ` · ${formatMoney(it.salePrice, it.currency)}` : ''})
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    min={0.25}
+                    step="0.25"
+                    dir="ltr"
+                    value={pickStockQty}
+                    onChange={(e) => setPickStockQty(Math.max(0.25, Number(e.target.value) || 1))}
+                    className="w-20 px-2 py-1.5 text-xs font-mono bg-white border border-slate-200 rounded-lg"
+                    aria-label="Stock quantity"
+                  />
+                  <button
+                    type="button"
+                    disabled={!pickStockId}
+                    onClick={handleAddUsedStock}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {uiLang === 'fr' ? 'Ajouter' : 'إضافة'}
+                  </button>
+                </div>
+
+                {usedStock.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {usedStock.map((line) => (
+                      <span
+                        key={line.item.id}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium bg-white border border-slate-200 rounded-lg text-slate-800"
+                      >
+                        <span>
+                          {line.item.name} ·{' '}
+                          <span dir="ltr" className="font-mono font-bold">
+                            -{line.qty} {line.item.unit}
+                          </span>
+                          {line.addedCost > 0 && (
+                            <span dir="ltr" className="font-mono text-emerald-700 ms-1">
+                              (+{formatMoney(line.addedCost, form.currency)})
+                            </span>
+                          )}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveUsedStock(line)}
+                          className="text-slate-400 hover:text-red-700"
+                          aria-label="Remove stock item"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <label className="block">
                 <span className="block text-xs font-medium text-slate-700 mb-1">

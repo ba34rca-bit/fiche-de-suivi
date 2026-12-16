@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  CalendarPlus,
   ChevronDown,
   ChevronUp,
   Eye,
@@ -28,6 +29,7 @@ interface ClientsViewProps {
   onViewTicket: (ticket: ServiceTicketRecord) => void;
   onPrintTicket: (ticket: ServiceTicketRecord) => void;
   onAddDeviceForClient: (prefill: ClientPrefill) => void;
+  onScheduleForClient?: (prefill: ClientPrefill) => void;
 }
 
 interface ClientGroup {
@@ -49,6 +51,7 @@ export function ClientsView({
   onViewTicket,
   onPrintTicket,
   onAddDeviceForClient,
+  onScheduleForClient,
 }: ClientsViewProps) {
   const isFr = uiLang === 'fr';
   const [search, setSearch] = useState('');
@@ -60,7 +63,7 @@ export function ClientsView({
       const cleanPhone = (item.clientPhone || '').replace(/[^0-9]/g, '');
       const key = cleanPhone.length >= 6 ? `tel:${cleanPhone}` : `name:${item.clientName.trim().toLowerCase()}`;
       const existing = map.get(key);
-      const due = item.status !== 'delivered' ? Math.max(0, (item.estimatedCost || 0) - (item.depositPaid || 0)) : 0;
+      const due = Math.max(0, (item.estimatedCost || 0) - (item.depositPaid || 0));
       if (existing) {
         existing.tickets.push(item);
         existing.totalBilled += item.estimatedCost || 0;
@@ -195,6 +198,23 @@ export function ClientsView({
                           <MessageCircle className="w-3.5 h-3.5" />
                         </a>
                       </>
+                    )}
+                    {onScheduleForClient && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onScheduleForClient({
+                            clientName: client.clientName,
+                            clientPhone: client.clientPhone,
+                            clientEmail: client.clientEmail,
+                            clientAddress: client.clientAddress,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 border border-slate-200 rounded-lg hover:bg-slate-200 whitespace-nowrap"
+                      >
+                        <CalendarPlus className="w-3.5 h-3.5" />
+                        {isFr ? 'RDV' : 'موعد'}
+                      </button>
                     )}
                     <button
                       type="button"
