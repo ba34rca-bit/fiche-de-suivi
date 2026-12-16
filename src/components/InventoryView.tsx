@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Banknote,
   Minus,
   PackagePlus,
   Plus,
@@ -27,15 +28,27 @@ import type {
   UiLang,
 } from '../types';
 
+export interface InventorySalePayload {
+  item: InventoryItemRecord;
+  qty: number;
+  unitPrice: number;
+  paidAmount: number;
+  clientName: string;
+  clientPhone: string;
+  note: string;
+}
+
 interface InventoryViewProps {
   items: InventoryItemRecord[];
   ownerId: string;
   currency: CurrencyCode;
   uiLang: UiLang;
+  existingClients?: { name: string; phone: string; address: string }[];
   onSaveItem: (data: InventoryItemData, existingId?: string) => Promise<void>;
   onDeleteItem: (item: InventoryItemRecord) => Promise<void>;
   onAdjustQuantity: (item: InventoryItemRecord, delta: number) => Promise<void>;
   onRecordExpense?: (data: ExpenseEntryData) => Promise<void>;
+  onSellItem?: (payload: InventorySalePayload) => Promise<void>;
 }
 
 function mapInventoryCategoryToExpense(cat: InventoryCategory): ExpenseCategory {
@@ -83,10 +96,12 @@ export function InventoryView({
   ownerId,
   currency,
   uiLang,
+  existingClients = [],
   onSaveItem,
   onDeleteItem,
   onAdjustQuantity,
   onRecordExpense,
+  onSellItem,
 }: InventoryViewProps) {
   const isFr = uiLang === 'fr';
   const [search, setSearch] = useState('');
@@ -104,6 +119,17 @@ export function InventoryView({
   const [restockUnitCost, setRestockUnitCost] = useState<number>(0);
   const [restockRecordExpense, setRestockRecordExpense] = useState<boolean>(true);
   const [restocking, setRestocking] = useState(false);
+
+  // Quick direct sale modal state (Stock -> Finances & Archive)
+  const [sellItem, setSellItem] = useState<InventoryItemRecord | null>(null);
+  const [sellQty, setSellQty] = useState<number>(1);
+  const [sellUnitPrice, setSellUnitPrice] = useState<number>(0);
+  const [sellPaidFull, setSellPaidFull] = useState<boolean>(true);
+  const [sellPaidAmount, setSellPaidAmount] = useState<number>(0);
+  const [sellClientName, setSellClientName] = useState<string>('');
+  const [sellClientPhone, setSellClientPhone] = useState<string>('');
+  const [sellNote, setSellNote] = useState<string>('');
+  const [selling, setSelling] = useState(false);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -200,6 +226,30 @@ export function InventoryView({
       setRestockItem(null);
     } finally {
       setRestocking(false);
+    }
+  };
+
+  const handleConfirmSell = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sellItem || !onSellItem || sellQty <= 0) return;
+    setSelling(true);
+    try {
+      const total = Number((sellQty * Math.max(0, sellUnitPrice)).toFixed(2));
+      const paid = sellPaidFull
+        ? total
+        : Math.max(0, Math.min(total, Number(sellPaidAmount) || 0));
+      await onSellItem({
+        item: sellItem,
+        qty: sellQty,
+        unitPrice: Math.max(0, sellUnitPrice),
+        paidAmount: paid,
+        clientName: sellClientName.trim() || (isFr ? 'Client comptoir' : 'زبون المحل'),
+        clientPhone: sellClientPhone.trim() || '0000000000',
+        note: sellNote.trim(),
+      });
+      setSellItem(null);
+    } finally {
+      setSelling(false);
     }
   };
 
@@ -399,6 +449,26 @@ export function InventoryView({
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1">
+                          {onSellItem && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSellItem(item);
+                                setSellQty(1);
+                                setSellUnitPrice(item.salePrice || item.unitCost || 0);
+                                setSellPaidFull(true);
+                                setSellPaidAmount(item.salePrice || item.unitCost || 0);
+                                setSellClientName('');
+                                setSellClientPhone('');
+                                setSellNote('');
+                              }}
+                              title={isFr ? 'Vendre pièce / gaz (- stock, + caisse)' : 'بيع قطعة / غاز (خصم من المخزون + تسجيل في الحسابات)'}
+                              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-blue-800 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100"
+                            >
+                              <Banknote className="w-3.5 h-3.5" />
+                              {isFr ? 'Vendre' : 'بيع'}
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => {
@@ -755,6 +825,214 @@ export function InventoryView({
                 className="px-5 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-60"
               >
                 {restocking ? '...' : isFr ? 'Valider l’entrée' : 'تأكيد الإضافة'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Quick Direct Sale Modal (Stock -> Finances & Archive) */}
+      {sellItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3 sm:p-5 overflow-y-auto">
+          <form
+            onSubmit={handleConfirmSell}
+            className="bg-white border border-slate-200 rounded-2xl w-full max-w-md overflow-hidden shadow-xl"
+          >
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold text-slate-950">
+                  {isFr ? 'Vente directe (Stock → Caisse)' : 'بيع مباشر من المخزون (مخزن ← صندوق)'}
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                  {sellItem.name} ·{' '}
+                  <span dir="ltr" className="font-mono">
+                    {isFr ? 'Dispo:' : 'المتوفر:'} {sellItem.quantity} {sellItem.unit}
+                  </span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSellItem(null)}
+                className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3.5 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block">
+                  <span className="block font-medium text-slate-600 mb-1">
+                    {isFr
+                      ? `Quantité vendue (${sellItem.unit})`
+                      : `الكمية المباعة (${UNIT_LABEL[sellItem.unit].ar})`}
+                  </span>
+                  <input
+                    type="number"
+                    min={0.25}
+                    step="0.25"
+                    dir="ltr"
+                    required
+                    value={sellQty}
+                    onChange={(e) => setSellQty(Math.max(0.25, Number(e.target.value) || 0))}
+                    className="w-full px-3 py-2 font-mono border border-slate-200 rounded-lg"
+                  />
+                </label>
+                <label className="block">
+                  <span className="block font-medium text-slate-600 mb-1">
+                    {isFr
+                      ? `Prix de vente / u (${sellItem.currency})`
+                      : `سعر البيع للوحدة (${sellItem.currency})`}
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    dir="ltr"
+                    required
+                    value={sellUnitPrice}
+                    onChange={(e) => setSellUnitPrice(Math.max(0, Number(e.target.value) || 0))}
+                    className="w-full px-3 py-2 font-mono border border-slate-200 rounded-lg"
+                  />
+                </label>
+              </div>
+
+              {sellQty > sellItem.quantity && (
+                <div className="flex items-center gap-1.5 text-[11px] text-amber-700 font-medium">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {isFr
+                      ? `Quantité supérieure au stock (${sellItem.quantity}) — le stock passera à 0.`
+                      : `الكمية أكبر من المتوفر (${sellItem.quantity}) — سيصبح المخزون 0.`}
+                  </span>
+                </div>
+              )}
+
+              {existingClients.length > 0 && (
+                <label className="block">
+                  <span className="block font-medium text-slate-600 mb-1">
+                    {isFr ? 'Client existant (optionnel)' : 'اختيار زبون مسجّل (اختياري)'}
+                  </span>
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const found = existingClients.find((c) => c.name === e.target.value);
+                      if (!found) return;
+                      setSellClientName(found.name);
+                      setSellClientPhone(found.phone);
+                    }}
+                    className="w-full px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-lg"
+                  >
+                    <option value="">
+                      {isFr ? 'Client comptoir / passage...' : 'زبون المحل (بيع مباشر)...'}
+                    </option>
+                    {existingClients.map((c) => (
+                      <option key={c.name} value={c.name}>
+                        {c.name} {c.phone ? `(${c.phone})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block">
+                  <span className="block font-medium text-slate-600 mb-1">
+                    {isFr ? 'Nom client (optionnel)' : 'اسم الزبون (اختياري)'}
+                  </span>
+                  <input
+                    type="text"
+                    value={sellClientName}
+                    onChange={(e) => setSellClientName(e.target.value)}
+                    placeholder={isFr ? 'Client comptoir' : 'زبون المحل'}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg"
+                  />
+                </label>
+                <label className="block">
+                  <span className="block font-medium text-slate-600 mb-1">
+                    {isFr ? 'Téléphone (optionnel)' : 'الهاتف (اختياري)'}
+                  </span>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={sellClientPhone}
+                    onChange={(e) => setSellClientPhone(e.target.value)}
+                    placeholder="0000000000"
+                    className="w-full px-3 py-2 font-mono border border-slate-200 rounded-lg"
+                  />
+                </label>
+              </div>
+
+              <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-blue-950">
+                    {isFr ? 'Total vente :' : 'إجمالي البيع:'}
+                  </span>
+                  <span dir="ltr" className="font-mono text-sm font-bold text-blue-900">
+                    {formatMoney(sellQty * sellUnitPrice, sellItem.currency)}
+                  </span>
+                </div>
+                <label className="flex items-center gap-2 text-[11px] font-medium text-blue-950 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={sellPaidFull}
+                    onChange={(e) => setSellPaidFull(e.target.checked)}
+                    className="rounded border-blue-400 text-slate-900"
+                  />
+                  <span>
+                    {isFr
+                      ? 'Encaissé comptant en totalité (dans la Caisse)'
+                      : 'تحصيل المبلغ بالكامل فوراً في الصندوق'}
+                  </span>
+                </label>
+                {!sellPaidFull && (
+                  <label className="block pt-1">
+                    <span className="block text-[11px] font-medium text-blue-900 mb-1">
+                      {isFr
+                        ? `Montant payé / avance (${sellItem.currency})`
+                        : `المبلغ المدفوع الآن (${sellItem.currency})`}
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={sellQty * sellUnitPrice}
+                      step="0.01"
+                      dir="ltr"
+                      value={sellPaidAmount}
+                      onChange={(e) => setSellPaidAmount(Math.max(0, Number(e.target.value) || 0))}
+                      className="w-full px-2.5 py-1.5 font-mono bg-white border border-blue-200 rounded-lg"
+                    />
+                  </label>
+                )}
+              </div>
+
+              <label className="block">
+                <span className="block font-medium text-slate-600 mb-1">
+                  {isFr ? 'Note (optionnel)' : 'ملاحظة (اختياري)'}
+                </span>
+                <input
+                  type="text"
+                  value={sellNote}
+                  onChange={(e) => setSellNote(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg"
+                />
+              </label>
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setSellItem(null)}
+                className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg"
+              >
+                {isFr ? 'Annuler' : 'إلغاء'}
+              </button>
+              <button
+                type="submit"
+                disabled={selling || sellQty <= 0}
+                className="px-5 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-60"
+              >
+                {selling ? '...' : isFr ? 'Valider la vente' : 'تأكيد البيع'}
               </button>
             </div>
           </form>

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Banknote,
   Building2,
   Download,
   Eye,
@@ -44,6 +45,7 @@ interface TicketListViewProps {
   onOpenBatchPrint: () => void;
   onOpenBusinessProfile: () => void;
   onStatusChange: (ticket: ServiceTicketRecord, status: TicketStatus) => Promise<void>;
+  onCollectBalance?: (ticket: ServiceTicketRecord) => Promise<void>;
   onDeleteTicket: (ticket: ServiceTicketRecord) => Promise<void>;
   onCreateWarrantyTicket: (ticket: ServiceTicketRecord) => void;
   onLoadSamples: () => Promise<void>;
@@ -67,6 +69,7 @@ export function TicketListView({
   onOpenBatchPrint,
   onOpenBusinessProfile,
   onStatusChange,
+  onCollectBalance,
   onDeleteTicket,
   onCreateWarrantyTicket,
   onLoadSamples,
@@ -77,7 +80,19 @@ export function TicketListView({
   const [statusFilter, setStatusFilter] = useState<'all' | TicketStatus>('all');
   const [categoryFilter, setCategoryFilter] = useState<'all' | EquipmentCategory>('all');
   const [gasFilter, setGasFilter] = useState<string>('all');
+  const [unpaidOnly, setUnpaidOnly] = useState(false);
+  const [collectingId, setCollectingId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<ServiceTicketRecord | null>(null);
+
+  const handleQuickCollect = async (ticket: ServiceTicketRecord) => {
+    if (!onCollectBalance) return;
+    setCollectingId(ticket.id);
+    try {
+      await onCollectBalance(ticket);
+    } finally {
+      setCollectingId(null);
+    }
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -86,6 +101,7 @@ export function TicketListView({
       if (categoryFilter !== 'all' && item.equipmentCategory !== categoryFilter) return false;
       if (gasFilter !== 'all' && item.refrigerantGas.toUpperCase() !== gasFilter.toUpperCase())
         return false;
+      if (unpaidOnly && Math.max(0, item.estimatedCost - item.depositPaid) <= 0) return false;
       if (!q) return true;
       return [
         item.ticketNumber,
@@ -103,14 +119,15 @@ export function TicketListView({
         .toLowerCase()
         .includes(q);
     });
-  }, [tickets, search, statusFilter, categoryFilter, gasFilter]);
+  }, [tickets, search, statusFilter, categoryFilter, gasFilter, unpaidOnly]);
 
   const kpis = useMemo(() => {
     const open = tickets.filter((i) => i.status !== 'delivered' && i.status !== 'ready').length;
     const ready = tickets.filter((i) => i.status === 'ready').length;
     const delivered = tickets.filter((i) => i.status === 'delivered').length;
     const balance = tickets.reduce((acc, i) => acc + Math.max(0, i.estimatedCost - i.depositPaid), 0);
-    return { open, ready, delivered, balance };
+    const unpaidCount = tickets.filter((i) => Math.max(0, i.estimatedCost - i.depositPaid) > 0).length;
+    return { open, ready, delivered, balance, unpaidCount };
   }, [tickets]);
 
   const allFilteredSelected =
@@ -164,15 +181,33 @@ export function TicketListView({
             {kpis.delivered}
           </div>
         </div>
-        <div className="p-5">
-          <div className="text-xs font-medium text-slate-500">{t.kpiBalance}</div>
+        <button
+          type="button"
+          onClick={() => setUnpaidOnly((v) => !v)}
+          className={`p-5 text-start transition-colors ${
+            unpaidOnly ? 'bg-amber-50/90' : 'hover:bg-slate-50/70'
+          }`}
+          title={uiLang === 'fr' ? 'Filtrer les fiches à encaisser' : 'عرض البطاقات غير المدفوعة فقط'}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-slate-500">{t.kpiBalance}</span>
+            {kpis.unpaidCount > 0 && (
+              <span
+                className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded ${
+                  unpaidOnly ? 'bg-amber-600 text-white' : 'bg-amber-100 text-amber-800'
+                }`}
+              >
+                {kpis.unpaidCount}
+              </span>
+            )}
+          </div>
           <div
             dir="ltr"
             className="text-2xl font-bold text-amber-700 font-mono tabular-nums mt-1 rtl:text-right"
           >
             {formatMoney(kpis.balance, defaultCurrency)}
           </div>
-        </div>
+        </button>
       </div>
 
       {/* Toolbar: Search + Category/Gas Filters + Actions */}
@@ -253,29 +288,47 @@ export function TicketListView({
         </div>
       </div>
 
-      {/* Segmented Status Filter Bar */}
-      <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg overflow-x-auto">
-        {filterOptions.map((opt) => {
-          const active = statusFilter === opt;
-          const label = opt === 'all' ? t.filterAll : getStatusLabel(opt, uiLang);
-          const count =
-            opt === 'all' ? tickets.length : tickets.filter((i) => i.status === opt).length;
-          return (
-            <button
-              key={opt}
-              type="button"
-              onClick={() => setStatusFilter(opt)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
-                active
-                  ? 'bg-white text-slate-900 font-semibold shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <span>{label}</span>
-              <span className="font-mono text-[11px] text-slate-400 tabular-nums">{count}</span>
-            </button>
-          );
-        })}
+      {/* Segmented Status Filter Bar + Quick Unpaid Filter */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg overflow-x-auto flex-1">
+          {filterOptions.map((opt) => {
+            const active = statusFilter === opt;
+            const label = opt === 'all' ? t.filterAll : getStatusLabel(opt, uiLang);
+            const count =
+              opt === 'all' ? tickets.length : tickets.filter((i) => i.status === opt).length;
+            return (
+              <button
+                key={opt}
+                type="button"
+                onClick={() => setStatusFilter(opt)}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                  active
+                    ? 'bg-white text-slate-900 font-semibold shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <span>{label}</span>
+                <span className="font-mono text-[11px] text-slate-400 tabular-nums">{count}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {kpis.unpaidCount > 0 && (
+          <button
+            type="button"
+            onClick={() => setUnpaidOnly((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+              unpaidOnly
+                ? 'bg-amber-600 text-white border-amber-600'
+                : 'bg-white text-amber-800 border-amber-200 hover:bg-amber-50'
+            }`}
+          >
+            <Banknote className="w-3.5 h-3.5" />
+            <span>{uiLang === 'fr' ? 'À encaisser' : 'بانتظار التحصيل'}</span>
+            <span className="font-mono text-[11px] opacity-90">({kpis.unpaidCount})</span>
+          </button>
+        )}
       </div>
 
       {/* Loading / Empty / Table */}
@@ -326,6 +379,7 @@ export function TicketListView({
               setStatusFilter('all');
               setCategoryFilter('all');
               setGasFilter('all');
+              setUnpaidOnly(false);
             }}
             className="px-4 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50"
           >
@@ -424,13 +478,29 @@ export function TicketListView({
                       <Printer className="w-4 h-4 mb-0.5" />
                       {uiLang === 'fr' ? 'Imprimer' : 'طباعة'}
                     </button>
-                    <a
-                      href={`tel:${ticket.clientPhone}`}
-                      className="flex flex-col items-center justify-center py-2 text-[10px] font-semibold text-slate-700 border border-slate-200 rounded-lg min-h-[44px]"
-                    >
-                      <Phone className="w-4 h-4 mb-0.5" />
-                      {uiLang === 'fr' ? 'Appel' : 'اتصال'}
-                    </a>
+                    {balance > 0 && onCollectBalance ? (
+                      <button
+                        type="button"
+                        disabled={collectingId === ticket.id}
+                        onClick={() => handleQuickCollect(ticket)}
+                        className="flex flex-col items-center justify-center py-2 text-[10px] font-bold text-emerald-900 bg-emerald-100 border border-emerald-300 rounded-lg hover:bg-emerald-200/80 disabled:opacity-60 min-h-[44px]"
+                      >
+                        <Banknote className="w-4 h-4 mb-0.5" />
+                        {collectingId === ticket.id
+                          ? '...'
+                          : uiLang === 'fr'
+                            ? 'Encaisser'
+                            : 'تحصيل'}
+                      </button>
+                    ) : (
+                      <a
+                        href={`tel:${ticket.clientPhone}`}
+                        className="flex flex-col items-center justify-center py-2 text-[10px] font-semibold text-slate-700 border border-slate-200 rounded-lg min-h-[44px]"
+                      >
+                        <Phone className="w-4 h-4 mb-0.5" />
+                        {uiLang === 'fr' ? 'Appel' : 'اتصال'}
+                      </a>
+                    )}
                     <a
                       href={buildWhatsAppUrl(
                         ticket.clientPhone,
@@ -569,7 +639,27 @@ export function TicketListView({
                         {ticket.receivedDate}
                       </td>
                       <td className="py-2.5 ps-3 pe-4 align-middle whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-0.5">
+                        <div className="flex items-center justify-end gap-1">
+                          {balance > 0 && onCollectBalance && (
+                            <button
+                              type="button"
+                              disabled={collectingId === ticket.id}
+                              onClick={() => handleQuickCollect(ticket)}
+                              title={
+                                uiLang === 'fr'
+                                  ? `Encaisser ${formatMoney(balance, ticket.currency)}`
+                                  : `تحصيل ${formatMoney(balance, ticket.currency)}`
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-900 bg-emerald-100 border border-emerald-300 rounded-lg hover:bg-emerald-200/80 disabled:opacity-60 transition-colors me-1"
+                            >
+                              <Banknote className="w-3.5 h-3.5" />
+                              {collectingId === ticket.id
+                                ? '...'
+                                : uiLang === 'fr'
+                                  ? 'Encaisser'
+                                  : 'تحصيل'}
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => onViewTicket(ticket)}

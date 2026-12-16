@@ -44,7 +44,7 @@ import { type ClientPrefill, ClientsView } from './components/ClientsView';
 import { ContractsView } from './components/ContractsView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FinancesView, type FinanceStockSyncPayload } from './components/FinancesView';
-import { InventoryView } from './components/InventoryView';
+import { InventoryView, type InventorySalePayload } from './components/InventoryView';
 import { LandingStudio } from './components/LandingStudio';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -1041,6 +1041,61 @@ function WorkspaceApp() {
     }
   };
 
+  const handleSellInventoryItem = async (payload: InventorySalePayload) => {
+    if (!uid) return;
+    try {
+      let nextNum = generateFallbackTicketNumber('VNT');
+      if (effectiveBusiness.numberingMode !== 'manual') {
+        const result = await allocateNextTicketNumber(
+          uid,
+          effectiveBusiness.numberingMode,
+          effectiveBusiness.ticketPrefix || 'FC',
+          'autre',
+          existingTicketNumbers,
+        );
+        nextNum = result.allocated;
+        setTicketCounter(result.counter);
+      }
+      const total = Math.max(0, Number((payload.qty * payload.unitPrice).toFixed(2)));
+      const paid = Math.max(0, Math.min(total, Number(payload.paidAmount) || 0));
+      const baseDraft = createEmptyTicketDraft(uid, effectiveBusiness, nextNum);
+      const itemLabel = `${payload.item.name} (${payload.qty} ${payload.item.unit})`;
+      const ticketData = sanitizeTicketPayload({
+        ...baseDraft,
+        ticketNumber: nextNum,
+        status: 'delivered',
+        equipmentCategory: 'autre',
+        clientName: payload.clientName,
+        clientPhone: payload.clientPhone,
+        deviceType: payload.item.name.slice(0, 60),
+        reportedIssue: `${uiLang === 'fr' ? 'Vente directe Stock' : 'بيع مباشر من المخزون'}: ${itemLabel}`.slice(0, 300),
+        servicePerformed: `${payload.item.name} × ${payload.qty} ${payload.item.unit}`.slice(0, 300),
+        estimatedCost: total,
+        depositPaid: paid,
+        warrantyDays: 0,
+        warrantyTerms: '',
+        currency: payload.item.currency,
+        notes: (
+          payload.note ||
+          (uiLang === 'fr' ? 'Vente comptoir depuis Stock' : 'بيع مباشر من المخزون')
+        ).slice(0, 240),
+      });
+      await setDoc(doc(collection(db, 'tickets')), {
+        ...ticketData,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await handleAdjustInventoryQty(payload.item, -payload.qty);
+      showToast(
+        uiLang === 'fr'
+          ? `Vente enregistrée (${ticketData.ticketNumber}) · Stock & Caisse mis à jour`
+          : `تم تسجيل البيع (${ticketData.ticketNumber}) وتحديث المخزون والحسابات`,
+      );
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, 'tickets');
+    }
+  };
+
   // --- Maintenance Contracts ---
   const handleSaveContract = async (data: MaintenanceContractData, existingId?: string) => {
     if (!uid) return;
@@ -1672,6 +1727,7 @@ function WorkspaceApp() {
               onOpenBatchPrint={() => setView('batch')}
               onOpenBusinessProfile={() => setView('business')}
               onStatusChange={handleStatusChange}
+              onCollectBalance={handleCollectBalance}
               onDeleteTicket={handleDeleteTicket}
               onCreateWarrantyTicket={openWarrantyTicket}
               onLoadSamples={handleLoadSamples}
@@ -1770,10 +1826,12 @@ function WorkspaceApp() {
               ownerId={uid}
               currency={effectiveBusiness.defaultCurrency}
               uiLang={uiLang}
+              existingClients={existingClients}
               onSaveItem={handleSaveInventoryItem}
               onDeleteItem={handleDeleteInventoryItem}
               onAdjustQuantity={handleAdjustInventoryQty}
               onRecordExpense={handleAddExpense}
+              onSellItem={handleSellInventoryItem}
             />
           )}
 
