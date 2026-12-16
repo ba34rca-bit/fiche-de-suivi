@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { LocateFixed, MapPin } from 'lucide-react';
-import { FIELD_LIMITS, buildMapsHref, normalizeMapUrlInput } from '../lib/validation';
+import { FIELD_LIMITS, buildMapsHref, resolveMapUrlInput } from '../lib/validation';
 import type { UiLang } from '../types';
 
 interface MapLocationPickerProps {
@@ -23,8 +23,6 @@ export function MapLocationPicker({
   const [geoError, setGeoError] = useState('');
 
   const mapsHref = buildMapsHref(mapUrl, address);
-  const trimmedRaw = (mapUrl ?? '').trim();
-  const hasInvalidRaw = trimmedRaw.length > 0 && !normalizeMapUrlInput(trimmedRaw, FIELD_LIMITS.mapUrlMax);
 
   const handleCaptureGps = () => {
     setGeoError('');
@@ -47,8 +45,8 @@ export function MapLocationPicker({
       () => {
         setGeoError(
           isFr
-            ? 'Autorisez l’accès GPS ou collez un lien Google Maps.'
-            : 'يرجى السماح بصلاحية الموقع أو لصق رابط خرائط Google.',
+            ? 'Autorisez l’accès GPS ou saisissez un lien / nom Google Maps.'
+            : 'يرجى السماح بصلاحية الموقع أو لصق رابط / اسم المكان في خرائط Google.',
         );
         setLocating(false);
       },
@@ -61,8 +59,8 @@ export function MapLocationPicker({
       <span className="block text-xs font-medium text-slate-700">
         {label ??
           (isFr
-            ? 'Lien Google Maps / Coordonnées GPS (optionnel)'
-            : 'رابط خرائط Google أو إحداثيات GPS (اختياري)')}
+            ? 'Localisation Google Maps (lien, nom du lieu ou GPS)'
+            : 'الموقع على خرائط Google (رابط أو اسم المكان أو GPS)')}
       </span>
       <div className="flex flex-wrap sm:flex-nowrap items-stretch gap-1.5">
         <input
@@ -75,15 +73,15 @@ export function MapLocationPicker({
             onChangeMapUrl(e.target.value);
           }}
           onBlur={() => {
-            const normalized = normalizeMapUrlInput(mapUrl, FIELD_LIMITS.mapUrlMax);
-            if (normalized && normalized !== mapUrl) {
-              onChangeMapUrl(normalized);
+            const resolved = resolveMapUrlInput(mapUrl, FIELD_LIMITS.mapUrlMax);
+            if (resolved && resolved !== mapUrl) {
+              onChangeMapUrl(resolved);
             }
           }}
           placeholder={
             isFr
-              ? 'https://maps.app.goo.gl/... ou 36.0715, 4.7634'
-              : 'https://maps.app.goo.gl/... أو 36.0715, 4.7634'
+              ? 'https://maps.app.goo.gl/... ou nom Maps (ex: frigoriste 34)'
+              : 'رابط Maps أو اسم المكان في الخريطة (مثال: frigoriste 34)'
           }
           className="flex-1 min-w-0 px-3 py-2 text-xs font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
         />
@@ -102,7 +100,7 @@ export function MapLocationPicker({
             href={mapsHref}
             target="_blank"
             rel="noopener noreferrer"
-            title={isFr ? 'Vérifier sur Google Maps' : 'فتح ومعاينة في خرائط Google'}
+            title={isFr ? 'Tester sur Google Maps' : 'فتح ومعاينة في خرائط Google'}
             className="inline-flex items-center justify-center gap-1 px-2.5 py-2 text-xs font-semibold text-blue-800 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 whitespace-nowrap"
           >
             <MapPin className="w-3.5 h-3.5" />
@@ -111,13 +109,6 @@ export function MapLocationPicker({
         )}
       </div>
       {geoError && <p className="text-[11px] text-amber-700">{geoError}</p>}
-      {!geoError && hasInvalidRaw && (
-        <p className="text-[11px] text-amber-700">
-          {isFr
-            ? 'Collez un lien Google Maps valide (https://...) ou des coordonnées GPS (ex: 36.0715, 4.7634).'
-            : 'يرجى لصق رابط خرائط Google صحيح أو إحداثيات مثل 36.0715, 4.7634 ليتم حفظه.'}
-        </p>
-      )}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useState } from 'react';
-import { Check, Phone, Plus, Save, X } from 'lucide-react';
+import { Check, MapPin, Phone, Plus, Save, X } from 'lucide-react';
 import { UI_COPY } from '../lib/i18n';
 import { WhatsAppIcon } from './WhatsAppIcon';
 import {
@@ -15,6 +15,7 @@ import {
   ALLOWED_STICKER_SIZES,
   FIELD_LIMITS,
   REGEX_PATTERNS,
+  buildMapsHref,
 } from '../lib/validation';
 import type {
   AccentColorHex,
@@ -223,43 +224,74 @@ export function BusinessProfileView({
           </label>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <label className="block sm:col-span-2">
-            <span className="block text-xs font-medium text-slate-700 mb-1">{t.addressLabel}</span>
-            <input
-              type="text"
-              maxLength={FIELD_LIMITS.addressMax}
-              value={form.address}
-              onChange={(e) => setForm({ ...form, address: e.target.value })}
-              placeholder="شارع الحسن الثاني، رقم 42..."
-              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <label className="block">
+              <span className="block text-xs font-medium text-slate-700 mb-1">
+                {isFr
+                  ? 'Adresse écrite (affichée sur le reçu et suivi client)'
+                  : 'العنوان كتابةً (يظهر للزبون في الوصل وصفحة التتبع)'}
+              </span>
+              <input
+                type="text"
+                maxLength={FIELD_LIMITS.addressMax}
+                value={form.address}
+                onChange={(e) => setForm({ ...form, address: e.target.value })}
+                placeholder={isFr ? 'Ex: Lot 17 octobre, Bordj Bou Arréridj' : 'مثال: حي 17 أكتوبر، برج بوعريريج'}
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+              />
+            </label>
+            <MapLocationPicker
+              mapUrl={form.mapUrl ?? ''}
+              address={form.address}
+              onChangeMapUrl={(next) => setForm({ ...form, mapUrl: next })}
+              uiLang={uiLang}
+              label={
+                isFr
+                  ? 'Lien / Position Google Maps (pour le bouton Itinéraire)'
+                  : 'الموقع على خرائط Google Maps (لزر المسار / الموقع)'
+              }
             />
-          </label>
-          <label className="block">
-            <span className="block text-xs font-medium text-slate-700 mb-1">{t.taxIdLabel}</span>
-            <input
-              type="text"
-              dir="ltr"
-              maxLength={FIELD_LIMITS.taxIdMax}
-              value={form.taxId}
-              onChange={(e) => setForm({ ...form, taxId: e.target.value })}
-              placeholder="ICE 0024819..."
-              className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
-            />
-          </label>
+          </div>
+
+          {(form.address.trim() || (form.mapUrl ?? '').trim()) && (
+            <div className="flex items-center justify-between gap-3 px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <MapPin className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[10px] font-semibold text-slate-500">
+                    {isFr ? 'Aperçu suivi client · Adresse de l’atelier' : 'معاينة صفحة الزبون · عنوان الورشة'}
+                  </div>
+                  <div className="font-semibold text-slate-900 truncate">
+                    {form.address.trim() || (isFr ? 'Localisation Google Maps' : 'الموقع على خرائط Google')}
+                  </div>
+                </div>
+              </div>
+              <a
+                href={buildMapsHref(form.mapUrl ?? '', form.address)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-slate-900 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg shrink-0"
+              >
+                <MapPin className="w-3 h-3" />
+                {isFr ? 'Itinéraire' : 'الموقع'}
+              </a>
+            </div>
+          )}
         </div>
 
-        <MapLocationPicker
-          mapUrl={form.mapUrl ?? ''}
-          address={form.address}
-          onChangeMapUrl={(next) => setForm({ ...form, mapUrl: next })}
-          uiLang={uiLang}
-          label={
-            isFr
-              ? 'Position Google Maps de l’atelier (optionnel — lien ou GPS)'
-              : 'موقع الورشة على خرائط Google (اختياري — رابط أو GPS)'
-          }
-        />
+        <label className="block">
+          <span className="block text-xs font-medium text-slate-700 mb-1">{t.taxIdLabel}</span>
+          <input
+            type="text"
+            dir="ltr"
+            maxLength={FIELD_LIMITS.taxIdMax}
+            value={form.taxId}
+            onChange={(e) => setForm({ ...form, taxId: e.target.value })}
+            placeholder="ICE 0024819..."
+            className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+          />
+        </label>
 
         <label className="block">
           <span className="block text-xs font-medium text-slate-700 mb-1">{t.warrantyNoteLabel}</span>
