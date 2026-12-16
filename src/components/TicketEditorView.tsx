@@ -43,6 +43,7 @@ import type {
   UiLang,
 } from '../types';
 import { DeviceSticker } from './DeviceSticker';
+import { MapLocationPicker } from './MapLocationPicker';
 
 export interface UsedStockLine {
   item: InventoryItemRecord;
@@ -58,7 +59,7 @@ interface TicketEditorViewProps {
   saving: boolean;
   trackToken?: string;
   inventory?: InventoryItemRecord[];
-  existingClients?: { name: string; phone: string; address: string; email?: string }[];
+  existingClients?: { name: string; phone: string; address: string; email?: string; mapUrl?: string }[];
   getPreviewTicketNumber?: (category: EquipmentCategory) => string;
   onBack: () => void;
   onSave: (
@@ -362,6 +363,7 @@ export function TicketEditorView({
                       clientPhone: found.phone || prev.clientPhone,
                       clientAddress: found.address || prev.clientAddress,
                       clientEmail: found.email || prev.clientEmail,
+                      clientMapUrl: found.mapUrl || prev.clientMapUrl,
                     }));
                   }}
                   className="px-2.5 py-1 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700"
@@ -433,6 +435,17 @@ export function TicketEditorView({
                 />
               </label>
             </div>
+            <MapLocationPicker
+              mapUrl={form.clientMapUrl ?? ''}
+              address={form.clientAddress}
+              onChangeMapUrl={(next) => setForm({ ...form, clientMapUrl: next })}
+              uiLang={uiLang}
+              label={
+                uiLang === 'fr'
+                  ? 'Position Google Maps client (optionnel — lien ou GPS)'
+                  : 'موقع الزبون على خرائط Google (اختياري — رابط أو GPS)'
+              }
+            />
           </fieldset>
 
           {/* Reference & Device Section */}

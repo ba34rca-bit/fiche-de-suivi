@@ -26,6 +26,7 @@ import type {
   UiLang,
 } from '../types';
 import { DeviceSticker } from './DeviceSticker';
+import { MapLocationPicker } from './MapLocationPicker';
 
 interface BusinessProfileViewProps {
   profile: BusinessProfileData;
@@ -247,6 +248,18 @@ export function BusinessProfileView({
             />
           </label>
         </div>
+
+        <MapLocationPicker
+          mapUrl={form.mapUrl ?? ''}
+          address={form.address}
+          onChangeMapUrl={(next) => setForm({ ...form, mapUrl: next })}
+          uiLang={uiLang}
+          label={
+            isFr
+              ? 'Position Google Maps de l’atelier (optionnel — lien ou GPS)'
+              : 'موقع الورشة على خرائط Google (اختياري — رابط أو GPS)'
+          }
+        />
 
         <label className="block">
           <span className="block text-xs font-medium text-slate-700 mb-1">{t.warrantyNoteLabel}</span>

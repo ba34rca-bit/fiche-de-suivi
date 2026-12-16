@@ -18,6 +18,7 @@ import {
   sanitizeAppointmentPayload,
 } from '../lib/validation';
 import { buildAppointmentWhatsAppMessage } from '../lib/whatsappTemplates';
+import { MapLocationPicker } from './MapLocationPicker';
 import type {
   AppointmentData,
   AppointmentRecord,
@@ -31,7 +32,7 @@ interface AgendaViewProps {
   business: BusinessProfileData;
   ownerId: string;
   uiLang: UiLang;
-  existingClients?: { name: string; phone: string; address: string }[];
+  existingClients?: { name: string; phone: string; address: string; mapUrl?: string }[];
   prefillDraft?: Partial<AppointmentData> | null;
   onConsumePrefill?: () => void;
   onSaveAppointment: (data: AppointmentData, existingId?: string) => Promise<void>;
@@ -462,6 +463,7 @@ export function AgendaView({
                               clientName: found.name,
                               clientPhone: found.phone || prev.clientPhone,
                               address: found.address || prev.address,
+                              mapUrl: found.mapUrl || prev.mapUrl,
                             }
                           : prev,
                       );
@@ -542,19 +544,17 @@ export function AgendaView({
                 </label>
               </div>
 
-              <label className="block">
-                <span className="block font-medium text-slate-600 mb-1">
-                  {isFr ? 'Lien Google Maps GPS (optionnel, https://...)' : 'رابط الموقع GPS على خرائط Google (اختياري)'}
-                </span>
-                <input
-                  type="url"
-                  dir="ltr"
-                  value={draft.mapUrl}
-                  onChange={(e) => setDraft({ ...draft, mapUrl: e.target.value })}
-                  placeholder="https://maps.google.com/..."
-                  className="w-full px-3 py-2 font-mono border border-slate-200 rounded-lg"
-                />
-              </label>
+              <MapLocationPicker
+                mapUrl={draft.mapUrl}
+                address={draft.address}
+                onChangeMapUrl={(next) => setDraft({ ...draft, mapUrl: next })}
+                uiLang={uiLang}
+                label={
+                  isFr
+                    ? 'Lien Google Maps GPS (optionnel — lien ou coordonnées)'
+                    : 'رابط الموقع على خرائط Google أو GPS (اختياري)'
+                }
+              />
 
               <label className="block">
                 <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Notes' : 'ملاحظات'}</span>

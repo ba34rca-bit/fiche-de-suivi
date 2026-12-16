@@ -18,6 +18,7 @@
         "email": { "type": "string", "maxLength": 120 },
         "website": { "type": "string", "maxLength": 120 },
         "address": { "type": "string", "maxLength": 180 },
+        "mapUrl": { "type": "string", "maxLength": 400, "pattern": "^(|https://.+)$" },
         "taxId": { "type": "string", "maxLength": 60 },
         "warrantyNote": { "type": "string", "maxLength": 240 },
         "defaultCurrency": {
@@ -121,6 +122,7 @@
         "clientPhone": { "type": "string", "minLength": 1, "maxLength": 30 },
         "clientEmail": { "type": "string", "maxLength": 120 },
         "clientAddress": { "type": "string", "maxLength": 160 },
+        "clientMapUrl": { "type": "string", "maxLength": 400, "pattern": "^(|https://.+)$" },
         "equipmentCategory": {
           "type": "string",
           "enum": ["clim", "frigo", "chambre_froide", "vitrine", "pac", "autre"]
@@ -412,6 +414,7 @@
         "companyName": { "type": "string", "minLength": 1, "maxLength": 80 },
         "companyPhone": { "type": "string", "maxLength": 30 },
         "companyAddress": { "type": "string", "maxLength": 180 },
+        "companyMapUrl": { "type": "string", "maxLength": 400, "pattern": "^(|https://.+)$" },
         "accentColor": {
           "type": "string",
           "enum": ["#1D4ED8", "#0F766E", "#111827", "#B45309", "#BE123C"]

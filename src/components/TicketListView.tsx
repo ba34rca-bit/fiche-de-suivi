@@ -6,6 +6,7 @@ import {
   Download,
   Eye,
   LayoutGrid,
+  MapPin,
   MessageCircle,
   Phone,
   Plus,
@@ -19,7 +20,7 @@ import {
 import { exportTicketsToCsv } from '../lib/csv';
 import { STATUS_META, UI_COPY, getStatusLabel } from '../lib/i18n';
 import { CATEGORY_OPTIONS, REFRIGERANT_OPTIONS } from '../lib/presets';
-import { buildWhatsAppUrl, formatMoney } from '../lib/validation';
+import { buildMapsHref, buildWhatsAppUrl, formatMoney } from '../lib/validation';
 import type {
   CurrencyCode,
   EquipmentCategory,
@@ -427,6 +428,19 @@ export function TicketListView({
                       <h3 className="text-sm font-bold text-slate-900 truncate mt-0.5">
                         {ticket.clientName}
                       </h3>
+                      {(ticket.clientAddress || ticket.clientMapUrl) && (
+                        <a
+                          href={buildMapsHref(ticket.clientMapUrl ?? '', ticket.clientAddress)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-700 hover:underline max-w-full truncate"
+                        >
+                          <MapPin className="w-3 h-3 shrink-0" />
+                          <span className="truncate">
+                            {ticket.clientAddress || (uiLang === 'fr' ? 'Position GPS' : 'الموقع على Maps')}
+                          </span>
+                        </a>
+                      )}
                       <p className="text-xs text-slate-500 font-mono truncate">
                         {[ticket.deviceType, ticket.deviceBrand, ticket.capacity, ticket.refrigerantGas]
                           .filter(Boolean)
@@ -584,11 +598,22 @@ export function TicketListView({
                       </td>
                       <td className="py-2.5 px-3 align-middle whitespace-nowrap">
                         <div className="font-medium text-slate-900">{ticket.clientName}</div>
-                        <div
-                          dir="ltr"
-                          className="text-xs font-mono text-slate-500 tabular-nums rtl:text-right"
-                        >
-                          {ticket.clientPhone}
+                        <div className="flex items-center gap-2 text-xs font-mono text-slate-500 tabular-nums">
+                          <span dir="ltr" className="rtl:text-right">
+                            {ticket.clientPhone}
+                          </span>
+                          {(ticket.clientAddress || ticket.clientMapUrl) && (
+                            <a
+                              href={buildMapsHref(ticket.clientMapUrl ?? '', ticket.clientAddress)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={ticket.clientAddress || 'Google Maps'}
+                              className="inline-flex items-center gap-0.5 text-[11px] font-sans font-semibold text-blue-700 hover:underline"
+                            >
+                              <MapPin className="w-3 h-3" />
+                              <span>Maps</span>
+                            </a>
+                          )}
                         </div>
                       </td>
                       <td className="py-2.5 px-3 align-middle">

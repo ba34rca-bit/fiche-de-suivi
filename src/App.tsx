@@ -501,6 +501,17 @@ function WorkspaceApp() {
           setBusinessRecord(fresh.data() as BusinessProfileRecord);
         }
       }
+      const activeSnaps = publicSnapshots.filter((s) => s.publicEnabled);
+      for (const snap of activeSnaps) {
+        await updateDoc(doc(db, 'publicTickets', snap.token), {
+          companyName: clean.companyName,
+          companyPhone: clean.phone,
+          companyAddress: clean.address,
+          companyMapUrl: clean.mapUrl ?? '',
+          accentColor: clean.accentColor,
+          updatedAt: serverTimestamp(),
+        });
+      }
       showToast(t.savedSuccess);
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, path);
@@ -564,6 +575,7 @@ function WorkspaceApp() {
             clientPhone: prefill.clientPhone ?? base.clientPhone,
             clientEmail: prefill.clientEmail ?? base.clientEmail,
             clientAddress: prefill.clientAddress ?? base.clientAddress,
+            clientMapUrl: prefill.clientMapUrl ?? base.clientMapUrl,
             reportedIssue: prefill.reportedIssue ?? base.reportedIssue,
             technicianName: prefill.technicianName ?? base.technicianName,
             notes: prefill.notes ?? base.notes,
@@ -597,6 +609,7 @@ function WorkspaceApp() {
       clientPhone: source.clientPhone,
       clientEmail: source.clientEmail,
       clientAddress: source.clientAddress,
+      clientMapUrl: source.clientMapUrl ?? '',
       equipmentCategory: source.equipmentCategory,
       deviceType: source.deviceType,
       deviceBrand: source.deviceBrand,
@@ -667,6 +680,7 @@ function WorkspaceApp() {
             companyName: effectiveBusiness.companyName,
             companyPhone: effectiveBusiness.phone,
             companyAddress: effectiveBusiness.address,
+            companyMapUrl: effectiveBusiness.mapUrl ?? '',
             accentColor: effectiveBusiness.accentColor,
             deviceType: clean.deviceType,
             deviceBrand: clean.deviceBrand,
@@ -752,6 +766,7 @@ function WorkspaceApp() {
         await updateDoc(doc(db, 'publicTickets', existingSnap.token), {
           status: nextStatus,
           companyAddress: effectiveBusiness.address.trim().slice(0, 180),
+          companyMapUrl: (effectiveBusiness.mapUrl ?? '').trim().slice(0, 400),
           warrantyTerms: (ticket.warrantyTerms ?? '').trim().slice(0, 240),
           estimatedCost: ticket.estimatedCost,
           depositPaid: ticket.depositPaid,
@@ -832,6 +847,8 @@ function WorkspaceApp() {
       const existingSnap = publicSnapshots.find((s) => s.ticketId === ticket.id);
       if (existingSnap && existingSnap.publicEnabled) {
         await updateDoc(doc(db, 'publicTickets', existingSnap.token), {
+          companyAddress: effectiveBusiness.address.trim().slice(0, 180),
+          companyMapUrl: (effectiveBusiness.mapUrl ?? '').trim().slice(0, 400),
           estimatedCost: ticket.estimatedCost,
           depositPaid: ticket.estimatedCost,
           currency: ticket.currency,
@@ -858,6 +875,8 @@ function WorkspaceApp() {
       const existingSnap = publicSnapshots.find((s) => s.ticketId === ticket.id);
       if (existingSnap && existingSnap.publicEnabled) {
         await updateDoc(doc(db, 'publicTickets', existingSnap.token), {
+          companyAddress: effectiveBusiness.address.trim().slice(0, 180),
+          companyMapUrl: (effectiveBusiness.mapUrl ?? '').trim().slice(0, 400),
           estimatedCost: nextEstimated,
           depositPaid: ticket.depositPaid,
           currency: ticket.currency,
@@ -1231,6 +1250,7 @@ function WorkspaceApp() {
       companyName: effectiveBusiness.companyName,
       companyPhone: effectiveBusiness.phone,
       companyAddress: effectiveBusiness.address,
+      companyMapUrl: effectiveBusiness.mapUrl ?? '',
       accentColor: effectiveBusiness.accentColor,
       deviceType: ticket.deviceType,
       deviceBrand: ticket.deviceBrand,
@@ -1349,8 +1369,17 @@ function WorkspaceApp() {
   );
 
   const existingClients = useMemo(() => {
-    const map = new Map<string, { name: string; phone: string; address: string; email?: string }>();
-    const addCandidate = (name: string, phone: string, address: string, email?: string) => {
+    const map = new Map<
+      string,
+      { name: string; phone: string; address: string; email?: string; mapUrl?: string }
+    >();
+    const addCandidate = (
+      name: string,
+      phone: string,
+      address: string,
+      email?: string,
+      mapUrl?: string,
+    ) => {
       const cleanName = (name || '').trim();
       const key = cleanName.toLowerCase();
       if (!key) return;
@@ -1359,19 +1388,24 @@ function WorkspaceApp() {
         if (!prev.phone && phone) prev.phone = phone.trim();
         if (!prev.address && address) prev.address = address.trim();
         if (!prev.email && email) prev.email = email.trim();
+        if (!prev.mapUrl && mapUrl) prev.mapUrl = mapUrl.trim();
       } else {
         map.set(key, {
           name: cleanName,
           phone: (phone || '').trim(),
           address: (address || '').trim(),
           email: (email || '').trim(),
+          mapUrl: (mapUrl || '').trim(),
         });
       }
     };
-    for (const tk of tickets) addCandidate(tk.clientName, tk.clientPhone, tk.clientAddress, tk.clientEmail);
+    for (const tk of tickets)
+      addCandidate(tk.clientName, tk.clientPhone, tk.clientAddress, tk.clientEmail, tk.clientMapUrl);
     for (const q of quotes) addCandidate(q.clientName, q.clientPhone, q.clientAddress);
-    for (const c of contracts) addCandidate(c.clientName, c.clientPhone, c.clientAddress);
-    for (const a of appointments) addCandidate(a.clientName, a.clientPhone, a.address);
+    for (const c of contracts)
+      addCandidate(c.clientName, c.clientPhone, c.clientAddress, undefined, c.mapUrl);
+    for (const a of appointments)
+      addCandidate(a.clientName, a.clientPhone, a.address, undefined, a.mapUrl);
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
   }, [tickets, quotes, contracts, appointments]);
 
@@ -1867,6 +1901,7 @@ function WorkspaceApp() {
                   clientName: prefill.clientName,
                   clientPhone: prefill.clientPhone,
                   address: prefill.clientAddress,
+                  mapUrl: prefill.clientMapUrl ?? '',
                 })
               }
             />
@@ -1892,6 +1927,7 @@ function WorkspaceApp() {
                   clientName: tk.clientName,
                   clientPhone: tk.clientPhone,
                   address: tk.clientAddress,
+                  mapUrl: tk.clientMapUrl ?? '',
                   date: tk.nextMaintenanceDate || new Date().toISOString().slice(0, 10),
                   purpose:
                     (uiLang === 'fr' ? 'Entretien ' : 'صيانة دورية ') +
@@ -2046,6 +2082,7 @@ function WorkspaceApp() {
               clientName: tk.clientName,
               clientPhone: tk.clientPhone,
               address: tk.clientAddress,
+              mapUrl: tk.clientMapUrl ?? '',
               purpose:
                 (uiLang === 'fr' ? 'Intervention ' : 'تدخل تقني ') +
                 `${tk.deviceType} (${tk.ticketNumber})`,

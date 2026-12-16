@@ -50,6 +50,7 @@ export interface BusinessProfileData {
   email: string;
   website: string;
   address: string;
+  mapUrl?: string;
   taxId: string;
   warrantyNote: string;
   defaultCurrency: CurrencyCode;
@@ -88,6 +89,7 @@ export interface ServiceTicketData {
   clientPhone: string;
   clientEmail: string;
   clientAddress: string;
+  clientMapUrl?: string;
   equipmentCategory: EquipmentCategory;
   deviceType: string;
   deviceBrand: string;
@@ -272,6 +274,7 @@ export interface PublicTicketSnapshotData {
   companyName: string;
   companyPhone: string;
   companyAddress?: string;
+  companyMapUrl?: string;
   accentColor: AccentColorHex;
   deviceType: string;
   deviceBrand: string;

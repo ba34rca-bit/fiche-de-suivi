@@ -24,6 +24,7 @@ import {
   sanitizeContractPayload,
 } from '../lib/validation';
 import { buildContractWhatsAppMessage } from '../lib/whatsappTemplates';
+import { MapLocationPicker } from './MapLocationPicker';
 import type {
   BusinessProfileData,
   ContractFrequency,
@@ -40,7 +41,7 @@ interface ContractsViewProps {
   ownerId: string;
   currency: CurrencyCode;
   uiLang: UiLang;
-  existingClients?: { name: string; phone: string; address: string }[];
+  existingClients?: { name: string; phone: string; address: string; mapUrl?: string }[];
   onSaveContract: (data: MaintenanceContractData, existingId?: string) => Promise<void>;
   onDeleteContract: (contract: MaintenanceContractRecord) => Promise<void>;
   onLogVisit: (contract: MaintenanceContractRecord) => Promise<void>;
@@ -487,6 +488,7 @@ export function ContractsView({
                               clientName: found.name,
                               clientPhone: found.phone || prev.clientPhone,
                               clientAddress: found.address || prev.clientAddress,
+                              mapUrl: found.mapUrl || prev.mapUrl,
                             }
                           : prev,
                       );
@@ -549,19 +551,17 @@ export function ContractsView({
                 </label>
               </div>
 
-              <label className="block">
-                <span className="block font-medium text-slate-600 mb-1">
-                  {isFr ? 'Lien Google Maps (optionnel, https://...)' : 'رابط الموقع على خرائط Google (اختياري، https://...)'}
-                </span>
-                <input
-                  type="url"
-                  dir="ltr"
-                  value={draft.mapUrl}
-                  onChange={(e) => setDraft({ ...draft, mapUrl: e.target.value })}
-                  placeholder="https://maps.google.com/..."
-                  className="w-full px-3 py-2 font-mono border border-slate-200 rounded-lg"
-                />
-              </label>
+              <MapLocationPicker
+                mapUrl={draft.mapUrl}
+                address={draft.clientAddress}
+                onChangeMapUrl={(next) => setDraft({ ...draft, mapUrl: next })}
+                uiLang={uiLang}
+                label={
+                  isFr
+                    ? 'Lien Google Maps (optionnel — lien ou coordonnées)'
+                    : 'رابط الموقع على خرائط Google أو GPS (اختياري)'
+                }
+              />
 
               <label className="block">
                 <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Parc d’équipements couverts' : 'الأجهزة المشمولة بالعقد'}</span>

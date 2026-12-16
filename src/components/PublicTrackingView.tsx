@@ -89,7 +89,7 @@ export function PublicTrackingView({
   const todayIso = new Date().toISOString().slice(0, 10);
   const isWarrantyExpired = Boolean(warrantyEndDate && warrantyEndDate < todayIso);
   const workshopAddress = (snapshot?.companyAddress ?? '').trim();
-  const workshopMapsHref = workshopAddress ? buildMapsHref('', workshopAddress) : '';
+  const workshopMapsHref = buildMapsHref(snapshot?.companyMapUrl ?? '', workshopAddress);
 
   return (
     <div dir={isFr ? 'ltr' : 'rtl'} className="min-h-screen bg-[#F1F5F9] text-slate-900 flex flex-col">
@@ -425,7 +425,7 @@ export function PublicTrackingView({
               )}
 
               {/* Workshop Address & Google Maps Directions */}
-              {workshopAddress && (
+              {(workshopAddress || workshopMapsHref) && (
                 <div className="flex items-center justify-between gap-3 pt-3 border-t border-slate-200">
                   <div className="flex items-start gap-2 min-w-0">
                     <MapPin className="w-4 h-4 text-slate-700 shrink-0 mt-0.5" />
@@ -434,7 +434,7 @@ export function PublicTrackingView({
                         {isFr ? 'Adresse de l’atelier' : 'عنوان الورشة'}
                       </div>
                       <div className="text-xs font-semibold text-slate-950 leading-snug break-words">
-                        {workshopAddress}
+                        {workshopAddress || (isFr ? 'Localisation Google Maps' : 'الموقع على خرائط Google')}
                       </div>
                     </div>
                   </div>

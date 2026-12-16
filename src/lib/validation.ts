@@ -39,6 +39,7 @@ export const FIELD_LIMITS = {
   emailMax: 120,
   websiteMax: 120,
   addressMax: 180,
+  mapUrlMax: 400,
   taxIdMax: 60,
   warrantyNoteMax: 240,
   logoUrlMax: 300,
@@ -214,6 +215,7 @@ export function sanitizeBusinessProfilePayload(
     email: clampStr(input.email, FIELD_LIMITS.emailMax),
     website: clampStr(input.website, FIELD_LIMITS.websiteMax),
     address: clampStr(input.address, FIELD_LIMITS.addressMax),
+    mapUrl: normalizeMapUrlInput(input.mapUrl ?? '', FIELD_LIMITS.mapUrlMax),
     taxId: clampStr(input.taxId, FIELD_LIMITS.taxIdMax),
     warrantyNote: clampStr(input.warrantyNote, FIELD_LIMITS.warrantyNoteMax),
     defaultCurrency: ALLOWED_CURRENCIES.includes(input.defaultCurrency)
@@ -282,6 +284,7 @@ export function sanitizeTicketPayload(input: ServiceTicketData): ServiceTicketDa
     clientPhone: clampStr(input.clientPhone, FIELD_LIMITS.clientPhoneMax),
     clientEmail: clampStr(input.clientEmail, FIELD_LIMITS.clientEmailMax),
     clientAddress: clampStr(input.clientAddress, FIELD_LIMITS.clientAddressMax),
+    clientMapUrl: normalizeMapUrlInput(input.clientMapUrl ?? '', FIELD_LIMITS.mapUrlMax),
     equipmentCategory: ALLOWED_CATEGORIES.includes(input.equipmentCategory)
       ? input.equipmentCategory
       : 'clim',
@@ -345,6 +348,40 @@ export function sanitizeExpensePayload(input: ExpenseEntryData): ExpenseEntryDat
 function sanitizeHttpsUrl(raw: string, maxLen = 400): string {
   const clean = clampStr(raw, maxLen);
   return clean === '' || REGEX_PATTERNS.httpsUrl.test(clean) ? clean : '';
+}
+
+export function normalizeMapUrlInput(raw: string, maxLen = 400): string {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return '';
+
+  // 1. Extract an embedded http/https URL (e.g., pasted from Google Maps share text)
+  const embeddedUrl = trimmed.match(/https?:\/\/[^\s]+/i)?.[0];
+  if (embeddedUrl) {
+    const upgraded = embeddedUrl.replace(/^http:\/\//i, 'https://').replace(/[),.;]+$/, '');
+    const clean = clampStr(upgraded, maxLen);
+    return REGEX_PATTERNS.httpsUrl.test(clean) ? clean : '';
+  }
+
+  // 2. Bare Google Maps / short link without https://
+  if (/^(?:maps\.app\.goo\.gl|goo\.gl\/maps|maps\.google\.|www\.google\.[a-z.]+\/maps|google\.[a-z.]+\/maps)\S*$/i.test(trimmed)) {
+    const clean = clampStr(`https://${trimmed}`, maxLen);
+    return REGEX_PATTERNS.httpsUrl.test(clean) ? clean : '';
+  }
+
+  // 3. geo:lat,lng or plain lat,lng GPS coordinates
+  const geoMatch = trimmed.match(/^geo:\s*(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)/i);
+  const coordMatch =
+    geoMatch ||
+    trimmed.match(/^(-?\d{1,3}\.\d+)\s*[,;\s]\s*(-?\d{1,3}\.\d+)$/);
+  if (coordMatch) {
+    const lat = Number(coordMatch[1]);
+    const lng = Number(coordMatch[2]);
+    if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+      return clampStr(`https://www.google.com/maps/search/?api=1&query=${lat},${lng}`, maxLen);
+    }
+  }
+
+  return '';
 }
 
 function sanitizeCode(raw: string, fallbackPrefix: string): string {
@@ -433,7 +470,7 @@ export function sanitizeContractPayload(
     clientName: clampStr(input.clientName, FIELD_LIMITS.clientNameMax),
     clientPhone: clampStr(input.clientPhone, FIELD_LIMITS.clientPhoneMax),
     clientAddress: clampStr(input.clientAddress, FIELD_LIMITS.clientAddressMax),
-    mapUrl: sanitizeHttpsUrl(input.mapUrl, 400),
+    mapUrl: normalizeMapUrlInput(input.mapUrl, FIELD_LIMITS.mapUrlMax),
     siteName: clampStr(input.siteName, 100),
     equipmentSummary: clampStr(input.equipmentSummary, 240),
     frequency: ALLOWED_CONTRACT_FREQUENCIES.includes(input.frequency)
@@ -468,7 +505,7 @@ export function sanitizeAppointmentPayload(input: AppointmentData): AppointmentD
     clientName: clampStr(input.clientName, FIELD_LIMITS.clientNameMax),
     clientPhone: clampStr(input.clientPhone, FIELD_LIMITS.clientPhoneMax),
     address: clampStr(input.address, 180),
-    mapUrl: sanitizeHttpsUrl(input.mapUrl, 400),
+    mapUrl: normalizeMapUrlInput(input.mapUrl, FIELD_LIMITS.mapUrlMax),
     purpose: clampStr(input.purpose, 180),
     technician: clampStr(input.technician, FIELD_LIMITS.technicianNameMax),
     ticketNumber: rawRef,
@@ -487,6 +524,7 @@ export function sanitizePublicSnapshotPayload(
     companyName: clampStr(input.companyName, FIELD_LIMITS.companyNameMax) || 'Service Froid & Clim',
     companyPhone: clampStr(input.companyPhone, FIELD_LIMITS.phoneMax),
     companyAddress: clampStr(input.companyAddress ?? '', FIELD_LIMITS.addressMax),
+    companyMapUrl: normalizeMapUrlInput(input.companyMapUrl ?? '', FIELD_LIMITS.mapUrlMax),
     accentColor: ALLOWED_ACCENT_COLORS.includes(input.accentColor)
       ? input.accentColor
       : '#1D4ED8',
@@ -537,8 +575,10 @@ export function buildPublicTrackingUrl(token: string): string {
 }
 
 export function buildMapsHref(mapUrl: string, address: string): string {
-  const safe = sanitizeHttpsUrl(mapUrl, 400);
-  if (safe) return safe;
+  const directMap = normalizeMapUrlInput(mapUrl, FIELD_LIMITS.mapUrlMax);
+  if (directMap) return directMap;
+  const addrAsMap = normalizeMapUrlInput(address, FIELD_LIMITS.mapUrlMax);
+  if (addrAsMap) return addrAsMap;
   const cleanAddr = (address ?? '').trim();
   if (!cleanAddr) return '';
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(cleanAddr)}`;

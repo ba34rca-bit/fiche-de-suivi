@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronUp,
   Eye,
+  MapPin,
   MessageCircle,
   Phone,
   Plus,
@@ -12,7 +13,7 @@ import {
   Users,
 } from 'lucide-react';
 import { getStatusLabel } from '../lib/i18n';
-import { buildWhatsAppUrl, formatMoney } from '../lib/validation';
+import { buildMapsHref, buildWhatsAppUrl, formatMoney } from '../lib/validation';
 import type { CurrencyCode, ServiceTicketRecord, UiLang } from '../types';
 
 export interface ClientPrefill {
@@ -20,6 +21,7 @@ export interface ClientPrefill {
   clientPhone: string;
   clientEmail: string;
   clientAddress: string;
+  clientMapUrl?: string;
 }
 
 interface ClientsViewProps {
@@ -38,6 +40,7 @@ interface ClientGroup {
   clientPhone: string;
   clientEmail: string;
   clientAddress: string;
+  clientMapUrl: string;
   tickets: ServiceTicketRecord[];
   totalBilled: number;
   balanceDue: number;
@@ -70,6 +73,7 @@ export function ClientsView({
         existing.balanceDue += due;
         if ((item.receivedDate || '') > existing.lastDate) existing.lastDate = item.receivedDate;
         if (!existing.clientAddress && item.clientAddress) existing.clientAddress = item.clientAddress;
+        if (!existing.clientMapUrl && item.clientMapUrl) existing.clientMapUrl = item.clientMapUrl;
         if (!existing.clientEmail && item.clientEmail) existing.clientEmail = item.clientEmail;
       } else {
         map.set(key, {
@@ -78,6 +82,7 @@ export function ClientsView({
           clientPhone: item.clientPhone,
           clientEmail: item.clientEmail,
           clientAddress: item.clientAddress,
+          clientMapUrl: item.clientMapUrl ?? '',
           tickets: [item],
           totalBilled: item.estimatedCost || 0,
           balanceDue: due,
@@ -134,6 +139,7 @@ export function ClientsView({
         <div className="space-y-2.5">
           {filtered.map((client) => {
             const expanded = expandedKey === client.key;
+            const mapsHref = buildMapsHref(client.clientMapUrl, client.clientAddress);
             return (
               <div key={client.key} className="bg-white border border-slate-200 rounded-xl overflow-hidden">
                 <div className="p-4 flex flex-wrap items-center justify-between gap-3">
@@ -199,6 +205,18 @@ export function ClientsView({
                         </a>
                       </>
                     )}
+                    {mapsHref && (
+                      <a
+                        href={mapsHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="p-2 text-blue-700 border border-blue-200 bg-blue-50 rounded-lg hover:bg-blue-100"
+                        title="Google Maps"
+                        aria-label="Google Maps"
+                      >
+                        <MapPin className="w-3.5 h-3.5" />
+                      </a>
+                    )}
                     {onScheduleForClient && (
                       <button
                         type="button"
@@ -208,6 +226,7 @@ export function ClientsView({
                             clientPhone: client.clientPhone,
                             clientEmail: client.clientEmail,
                             clientAddress: client.clientAddress,
+                            clientMapUrl: client.clientMapUrl,
                           })
                         }
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 border border-slate-200 rounded-lg hover:bg-slate-200 whitespace-nowrap"
@@ -224,6 +243,7 @@ export function ClientsView({
                           clientPhone: client.clientPhone,
                           clientEmail: client.clientEmail,
                           clientAddress: client.clientAddress,
+                          clientMapUrl: client.clientMapUrl,
                         })
                       }
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 whitespace-nowrap"
