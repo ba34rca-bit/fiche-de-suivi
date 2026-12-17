@@ -137,6 +137,25 @@ export async function allocateNextTicketNumber(
       return { allocated, counter: base };
     });
   } catch (error) {
+    const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+    const code = (error as { code?: string })?.code ?? '';
+    if (
+      code === 'unavailable' ||
+      code === 'failed-precondition' ||
+      msg.includes('offline') ||
+      msg.includes('network')
+    ) {
+      const prefix = getActivePrefix(mode, customPrefix, category);
+      const existingMax = getMaxExistingSequence(existingTicketNumbers, prefix);
+      const base = createEmptyCounter(uid);
+      const nextVal = existingMax + 1;
+      if (mode === 'category') {
+        base[CATEGORY_FIELD_MAP[category]] = nextVal;
+      } else {
+        base.seq = nextVal;
+      }
+      return { allocated: formatSequentialNumber(prefix, nextVal), counter: base };
+    }
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }

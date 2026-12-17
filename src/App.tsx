@@ -138,7 +138,7 @@ function WorkspaceApp() {
   const [detailTicket, setDetailTicket] = useState<ServiceTicketRecord | null>(null);
   const [printModalTicket, setPrintModalTicket] = useState<ServiceTicketRecord | null>(null);
   const [quickLookup, setQuickLookup] = useState('');
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ text: string; variant: 'success' | 'error' } | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [publicTrackToken, setPublicTrackToken] = useState<string | null>(null);
   const [standaloneLabelsMode, setStandaloneLabelsMode] = useState(false);
@@ -146,14 +146,43 @@ function WorkspaceApp() {
 
   const pendingDeepLinkRef = useRef<string | null>(null);
   const quickLookupInputRef = useRef<HTMLInputElement | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const t = UI_COPY[uiLang];
   const isRtl = uiLang === 'ar';
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 2800);
+  const showToast = useCallback((msg: string, variant: 'success' | 'error' = 'success') => {
+    setToast({ text: msg, variant });
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), variant === 'error' ? 5000 : 2800);
   }, []);
+
+  const notifyWriteError = useCallback(
+    (error: unknown, op: OperationType, path: string | null): never => {
+      const raw = error instanceof Error ? error.message : String(error);
+      const lower = raw.toLowerCase();
+      let friendly: string;
+      if (lower.includes('offline') || lower.includes('unavailable') || lower.includes('network')) {
+        friendly =
+          uiLang === 'ar'
+            ? 'تعذر الحفظ: تأكد من اتصال الإنترنت وحاول مجدداً.'
+            : 'Échec de l’enregistrement : vérifiez votre connexion internet.';
+      } else if (lower.includes('permission') || lower.includes('missing or insufficient')) {
+        friendly =
+          uiLang === 'ar'
+            ? 'تعذر الحفظ بسبب صلاحيات الحساب أو صيغة الحقول.'
+            : 'Enregistrement refusé : vérifiez les champs saisis ou votre session Google.';
+      } else {
+        friendly =
+          uiLang === 'ar'
+            ? 'حدث خطأ أثناء الحفظ. راجع البيانات وحاول مجدداً.'
+            : 'Erreur lors de l’enregistrement. Vérifiez les champs et réessayez.';
+      }
+      showToast(friendly, 'error');
+      return handleFirestoreError(error, op, path);
+    },
+    [showToast, uiLang],
+  );
 
   // Capture ?fiche=REF, ?track=TOKEN and ?mode=labels deep links on initial load
   useEffect(() => {
@@ -478,43 +507,56 @@ function WorkspaceApp() {
   };
 
   const handleSaveBusiness = async (data: BusinessProfileData) => {
-    if (!uid) return;
+    if (!uid) {
+      showToast(
+        uiLang === 'ar' ? 'يرجى تسجيل الدخول أولاً.' : 'Veuillez vous connecter pour enregistrer.',
+        'error',
+      );
+      return;
+    }
     setSaving(true);
     const path = `businessProfiles/${uid}`;
     const clean = sanitizeBusinessProfilePayload({ ...data, ownerId: uid });
     try {
-      if (businessRecord?.createdAt) {
+      const bizRef = doc(db, 'businessProfiles', uid);
+      const existingSnap = await getDoc(bizRef);
+      if (existingSnap.exists()) {
         const { ownerId: _o, ...updatable } = clean;
-        await updateDoc(doc(db, 'businessProfiles', uid), {
+        await updateDoc(bizRef, {
           ...updatable,
           updatedAt: serverTimestamp(),
         });
-        setBusinessRecord({ ...businessRecord, ...clean });
+        const existingData = existingSnap.data() as BusinessProfileRecord;
+        setBusinessRecord({ ...existingData, ...clean });
       } else {
-        await setDoc(doc(db, 'businessProfiles', uid), {
+        await setDoc(bizRef, {
           ...clean,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        const fresh = await getDoc(doc(db, 'businessProfiles', uid));
+        const fresh = await getDoc(bizRef);
         if (fresh.exists()) {
           setBusinessRecord(fresh.data() as BusinessProfileRecord);
         }
       }
       const activeSnaps = publicSnapshots.filter((s) => s.publicEnabled);
       for (const snap of activeSnaps) {
-        await updateDoc(doc(db, 'publicTickets', snap.token), {
-          companyName: clean.companyName,
-          companyPhone: clean.phone,
-          companyAddress: clean.address,
-          companyMapUrl: clean.mapUrl ?? '',
-          accentColor: clean.accentColor,
-          updatedAt: serverTimestamp(),
-        });
+        try {
+          await updateDoc(doc(db, 'publicTickets', snap.token), {
+            companyName: clean.companyName || 'Service Froid & Clim',
+            companyPhone: clean.phone,
+            companyAddress: clean.address,
+            companyMapUrl: clean.mapUrl ?? '',
+            accentColor: clean.accentColor,
+            updatedAt: serverTimestamp(),
+          });
+        } catch (syncErr) {
+          console.warn('Public snapshot business sync warning:', syncErr);
+        }
       }
       showToast(t.savedSuccess);
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, path);
+      notifyWriteError(error, OperationType.WRITE, path);
     } finally {
       setSaving(false);
     }
@@ -673,35 +715,39 @@ function WorkspaceApp() {
         const stockDeducted = await deductUsedStock();
         const existingSnap = publicSnapshots.find((s) => s.ticketId === editingRecord.id);
         if (existingSnap && existingSnap.publicEnabled) {
-          const synced = sanitizePublicSnapshotPayload({
-            ownerId: uid,
-            ticketId: editingRecord.id,
-            ticketNumber: clean.ticketNumber,
-            companyName: effectiveBusiness.companyName,
-            companyPhone: effectiveBusiness.phone,
-            companyAddress: effectiveBusiness.address,
-            companyMapUrl: effectiveBusiness.mapUrl ?? '',
-            accentColor: effectiveBusiness.accentColor,
-            deviceType: clean.deviceType,
-            deviceBrand: clean.deviceBrand,
-            status: clean.status,
-            receivedDate: clean.receivedDate,
-            dueDate: clean.dueDate,
-            nextMaintenanceDate: clean.nextMaintenanceDate,
-            warrantyDays: clean.warrantyDays,
-            warrantyTerms: clean.warrantyTerms ?? '',
-            constat: clean.constat ?? '',
-            serviceSummary: clean.servicePerformed || clean.reportedIssue,
-            estimatedCost: clean.estimatedCost,
-            depositPaid: clean.depositPaid,
-            currency: clean.currency,
-            publicEnabled: true,
-          });
-          const { ownerId: _so, ticketId: _st, ...syncUpdatable } = synced;
-          await updateDoc(doc(db, 'publicTickets', existingSnap.token), {
-            ...syncUpdatable,
-            updatedAt: serverTimestamp(),
-          });
+          try {
+            const synced = sanitizePublicSnapshotPayload({
+              ownerId: uid,
+              ticketId: editingRecord.id,
+              ticketNumber: clean.ticketNumber,
+              companyName: effectiveBusiness.companyName,
+              companyPhone: effectiveBusiness.phone,
+              companyAddress: effectiveBusiness.address,
+              companyMapUrl: effectiveBusiness.mapUrl ?? '',
+              accentColor: effectiveBusiness.accentColor,
+              deviceType: clean.deviceType,
+              deviceBrand: clean.deviceBrand,
+              status: clean.status,
+              receivedDate: clean.receivedDate,
+              dueDate: clean.dueDate,
+              nextMaintenanceDate: clean.nextMaintenanceDate,
+              warrantyDays: clean.warrantyDays,
+              warrantyTerms: clean.warrantyTerms ?? '',
+              constat: clean.constat ?? '',
+              serviceSummary: clean.servicePerformed || clean.reportedIssue,
+              estimatedCost: clean.estimatedCost,
+              depositPaid: clean.depositPaid,
+              currency: clean.currency,
+              publicEnabled: true,
+            });
+            const { ownerId: _so, ticketId: _st, ...syncUpdatable } = synced;
+            await updateDoc(doc(db, 'publicTickets', existingSnap.token), {
+              ...syncUpdatable,
+              updatedAt: serverTimestamp(),
+            });
+          } catch (syncErr) {
+            console.warn('Public snapshot ticket sync warning:', syncErr);
+          }
         }
         showToast(
           stockDeducted
@@ -715,16 +761,11 @@ function WorkspaceApp() {
         }
       } else {
         const newRef = doc(collection(db, 'tickets'));
-        const path = `tickets/${newRef.id}`;
-        try {
-          await setDoc(newRef, {
-            ...clean,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        } catch (innerErr) {
-          handleFirestoreError(innerErr, OperationType.CREATE, path);
-        }
+        await setDoc(newRef, {
+          ...clean,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
         const stockDeducted = await deductUsedStock();
         showToast(
           stockDeducted
@@ -745,7 +786,7 @@ function WorkspaceApp() {
         }
       }
     } catch (error) {
-      handleFirestoreError(
+      notifyWriteError(
         error,
         editingRecord ? OperationType.UPDATE : OperationType.CREATE,
         editingRecord ? `tickets/${editingRecord.id}` : 'tickets',
@@ -764,20 +805,24 @@ function WorkspaceApp() {
       });
       const existingSnap = publicSnapshots.find((s) => s.ticketId === ticket.id);
       if (existingSnap && existingSnap.publicEnabled) {
-        await updateDoc(doc(db, 'publicTickets', existingSnap.token), {
-          status: nextStatus,
-          companyAddress: effectiveBusiness.address.trim().slice(0, 180),
-          companyMapUrl: (effectiveBusiness.mapUrl ?? '').trim().slice(0, 400),
-          warrantyTerms: (ticket.warrantyTerms ?? '').trim().slice(0, 240),
-          estimatedCost: ticket.estimatedCost,
-          depositPaid: ticket.depositPaid,
-          currency: ticket.currency,
-          updatedAt: serverTimestamp(),
-        });
+        try {
+          await updateDoc(doc(db, 'publicTickets', existingSnap.token), {
+            status: nextStatus,
+            companyAddress: effectiveBusiness.address.trim().slice(0, 180),
+            companyMapUrl: (effectiveBusiness.mapUrl ?? '').trim().slice(0, 400),
+            warrantyTerms: (ticket.warrantyTerms ?? '').trim().slice(0, 240),
+            estimatedCost: ticket.estimatedCost,
+            depositPaid: ticket.depositPaid,
+            currency: ticket.currency,
+            updatedAt: serverTimestamp(),
+          });
+        } catch (syncErr) {
+          console.warn('Public snapshot status sync warning:', syncErr);
+        }
       }
       showToast(t.savedSuccess);
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      notifyWriteError(error, OperationType.UPDATE, path);
     }
   };
 
@@ -793,7 +838,7 @@ function WorkspaceApp() {
       if (detailTicket?.id === ticket.id) setDetailTicket(null);
       showToast(t.savedSuccess);
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, path);
+      notifyWriteError(error, OperationType.DELETE, path);
     }
   };
 
@@ -808,7 +853,7 @@ function WorkspaceApp() {
       });
       showToast(t.savedSuccess);
     } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, 'expenses');
+      notifyWriteError(error, OperationType.CREATE, 'expenses');
     }
   };
 
@@ -823,7 +868,7 @@ function WorkspaceApp() {
       });
       showToast(t.savedSuccess);
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `expenses/${expenseId}`);
+      notifyWriteError(error, OperationType.UPDATE, `expenses/${expenseId}`);
     }
   };
 
@@ -832,7 +877,7 @@ function WorkspaceApp() {
       await deleteDoc(doc(db, 'expenses', expenseId));
       showToast(t.savedSuccess);
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, `expenses/${expenseId}`);
+      notifyWriteError(error, OperationType.DELETE, `expenses/${expenseId}`);
     }
   };
 
@@ -847,18 +892,22 @@ function WorkspaceApp() {
       );
       const existingSnap = publicSnapshots.find((s) => s.ticketId === ticket.id);
       if (existingSnap && existingSnap.publicEnabled) {
-        await updateDoc(doc(db, 'publicTickets', existingSnap.token), {
-          companyAddress: effectiveBusiness.address.trim().slice(0, 180),
-          companyMapUrl: (effectiveBusiness.mapUrl ?? '').trim().slice(0, 400),
-          estimatedCost: ticket.estimatedCost,
-          depositPaid: ticket.estimatedCost,
-          currency: ticket.currency,
-          updatedAt: serverTimestamp(),
-        });
+        try {
+          await updateDoc(doc(db, 'publicTickets', existingSnap.token), {
+            companyAddress: effectiveBusiness.address.trim().slice(0, 180),
+            companyMapUrl: (effectiveBusiness.mapUrl ?? '').trim().slice(0, 400),
+            estimatedCost: ticket.estimatedCost,
+            depositPaid: ticket.estimatedCost,
+            currency: ticket.currency,
+            updatedAt: serverTimestamp(),
+          });
+        } catch (syncErr) {
+          console.warn('Public snapshot balance sync warning:', syncErr);
+        }
       }
       showToast(uiLang === 'fr' ? 'Solde encaissé' : 'تم تحصيل الباقي بنجاح');
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `tickets/${ticket.id}`);
+      notifyWriteError(error, OperationType.UPDATE, `tickets/${ticket.id}`);
     }
   };
 
@@ -875,17 +924,21 @@ function WorkspaceApp() {
       );
       const existingSnap = publicSnapshots.find((s) => s.ticketId === ticket.id);
       if (existingSnap && existingSnap.publicEnabled) {
-        await updateDoc(doc(db, 'publicTickets', existingSnap.token), {
-          companyAddress: effectiveBusiness.address.trim().slice(0, 180),
-          companyMapUrl: (effectiveBusiness.mapUrl ?? '').trim().slice(0, 400),
-          estimatedCost: nextEstimated,
-          depositPaid: ticket.depositPaid,
-          currency: ticket.currency,
-          updatedAt: serverTimestamp(),
-        });
+        try {
+          await updateDoc(doc(db, 'publicTickets', existingSnap.token), {
+            companyAddress: effectiveBusiness.address.trim().slice(0, 180),
+            companyMapUrl: (effectiveBusiness.mapUrl ?? '').trim().slice(0, 400),
+            estimatedCost: nextEstimated,
+            depositPaid: ticket.depositPaid,
+            currency: ticket.currency,
+            updatedAt: serverTimestamp(),
+          });
+        } catch (syncErr) {
+          console.warn('Public snapshot cost sync warning:', syncErr);
+        }
       }
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `tickets/${ticket.id}`);
+      notifyWriteError(error, OperationType.UPDATE, `tickets/${ticket.id}`);
     }
   };
 
@@ -909,7 +962,7 @@ function WorkspaceApp() {
       }
       showToast(t.savedSuccess);
     } catch (error) {
-      handleFirestoreError(error, existingId ? OperationType.UPDATE : OperationType.CREATE, 'quotes');
+      notifyWriteError(error, existingId ? OperationType.UPDATE : OperationType.CREATE, 'quotes');
     }
   };
 
@@ -918,7 +971,7 @@ function WorkspaceApp() {
       await deleteDoc(doc(db, 'quotes', quote.id));
       showToast(t.savedSuccess);
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, `quotes/${quote.id}`);
+      notifyWriteError(error, OperationType.DELETE, `quotes/${quote.id}`);
     }
   };
 
@@ -1000,7 +1053,7 @@ function WorkspaceApp() {
       );
       setView('tickets');
     } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, 'tickets');
+      notifyWriteError(error, OperationType.CREATE, 'tickets');
     }
   };
 
@@ -1024,7 +1077,7 @@ function WorkspaceApp() {
       }
       showToast(t.savedSuccess);
     } catch (error) {
-      handleFirestoreError(
+      notifyWriteError(
         error,
         existingId ? OperationType.UPDATE : OperationType.CREATE,
         'inventory',
@@ -1037,7 +1090,7 @@ function WorkspaceApp() {
       await deleteDoc(doc(db, 'inventory', item.id));
       showToast(t.savedSuccess);
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, `inventory/${item.id}`);
+      notifyWriteError(error, OperationType.DELETE, `inventory/${item.id}`);
     }
   };
 
@@ -1049,7 +1102,7 @@ function WorkspaceApp() {
         updatedAt: serverTimestamp(),
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `inventory/${item.id}`);
+      notifyWriteError(error, OperationType.UPDATE, `inventory/${item.id}`);
     }
   };
 
@@ -1112,7 +1165,7 @@ function WorkspaceApp() {
           : `تم تسجيل البيع (${ticketData.ticketNumber}) وتحديث المخزون والحسابات`,
       );
     } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, 'tickets');
+      notifyWriteError(error, OperationType.CREATE, 'tickets');
     }
   };
 
@@ -1136,7 +1189,7 @@ function WorkspaceApp() {
       }
       showToast(t.savedSuccess);
     } catch (error) {
-      handleFirestoreError(
+      notifyWriteError(
         error,
         existingId ? OperationType.UPDATE : OperationType.CREATE,
         'contracts',
@@ -1149,7 +1202,7 @@ function WorkspaceApp() {
       await deleteDoc(doc(db, 'contracts', contract.id));
       showToast(t.savedSuccess);
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, `contracts/${contract.id}`);
+      notifyWriteError(error, OperationType.DELETE, `contracts/${contract.id}`);
     }
   };
 
@@ -1172,7 +1225,7 @@ function WorkspaceApp() {
       });
       showToast(uiLang === 'fr' ? `Visite enregistrée · prochaine : ${nextVisit}` : `تم تسجيل الزيارة · القادمة: ${nextVisit}`);
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `contracts/${contract.id}`);
+      notifyWriteError(error, OperationType.UPDATE, `contracts/${contract.id}`);
     }
   };
 
@@ -1186,7 +1239,7 @@ function WorkspaceApp() {
       });
       showToast(uiLang === 'fr' ? `Renouvelé jusqu’au ${newEnd}` : `تم التجديد حتى ${newEnd}`);
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `contracts/${contract.id}`);
+      notifyWriteError(error, OperationType.UPDATE, `contracts/${contract.id}`);
     }
   };
 
@@ -1210,7 +1263,7 @@ function WorkspaceApp() {
       }
       showToast(t.savedSuccess);
     } catch (error) {
-      handleFirestoreError(
+      notifyWriteError(
         error,
         existingId ? OperationType.UPDATE : OperationType.CREATE,
         'appointments',
@@ -1223,7 +1276,7 @@ function WorkspaceApp() {
       await deleteDoc(doc(db, 'appointments', appt.id));
       showToast(t.savedSuccess);
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, `appointments/${appt.id}`);
+      notifyWriteError(error, OperationType.DELETE, `appointments/${appt.id}`);
     }
   };
 
@@ -1235,7 +1288,7 @@ function WorkspaceApp() {
       });
       showToast(t.savedSuccess);
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `appointments/${appt.id}`);
+      notifyWriteError(error, OperationType.UPDATE, `appointments/${appt.id}`);
     }
   };
 
@@ -1287,7 +1340,7 @@ function WorkspaceApp() {
       );
       return token;
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `publicTickets/${token}`);
+      notifyWriteError(error, OperationType.WRITE, `publicTickets/${token}`);
       return '';
     }
   };
@@ -1300,7 +1353,7 @@ function WorkspaceApp() {
       });
       showToast(uiLang === 'fr' ? 'Lien de suivi désactivé' : 'تم تعطيل رابط التتبع');
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `publicTickets/${token}`);
+      notifyWriteError(error, OperationType.UPDATE, `publicTickets/${token}`);
     }
   };
 
@@ -1321,7 +1374,7 @@ function WorkspaceApp() {
       await batch.commit();
       showToast(t.savedSuccess);
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'tickets');
+      notifyWriteError(error, OperationType.WRITE, 'tickets');
     } finally {
       setLoadingSamples(false);
     }
@@ -2125,8 +2178,12 @@ function WorkspaceApp() {
       <OfflineIndicator uiLang={uiLang} />
 
       {toast && (
-        <div className="no-print fixed bottom-20 md:bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg shadow-lg whitespace-nowrap">
-          {toast}
+        <div
+          className={`no-print fixed bottom-20 md:bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 text-xs font-semibold text-white rounded-lg shadow-lg max-w-[92vw] text-center ${
+            toast.variant === 'error' ? 'bg-red-700' : 'bg-slate-900'
+          }`}
+        >
+          {toast.text}
         </div>
       )}
     </div>

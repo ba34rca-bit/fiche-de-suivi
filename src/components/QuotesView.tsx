@@ -141,6 +141,7 @@ export function QuotesView({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<QuoteData | null>(null);
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
   const [pdfQuote, setPdfQuote] = useState<QuoteRecord | null>(null);
 
   // Rich Devis builder options (UI-level helpers mapped cleanly to existing Firestore fields)
@@ -178,6 +179,7 @@ export function QuotesView({
   }, [quotes]);
 
   const openNew = () => {
+    setFormError('');
     setEditingId(null);
     setDiscountMode('amount');
     setDiscountPercent(0);
@@ -186,6 +188,7 @@ export function QuotesView({
   };
 
   const openEdit = (q: QuoteRecord) => {
+    setFormError('');
     const { id, createdAt: _c, updatedAt: _u, ...rest } = q;
     setEditingId(id);
     setDiscountMode('amount');
@@ -199,6 +202,7 @@ export function QuotesView({
   };
 
   const duplicateQuote = (q: QuoteRecord) => {
+    setFormError('');
     const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = q;
     const today = new Date().toISOString().slice(0, 10);
     setEditingId(null);
@@ -315,7 +319,14 @@ export function QuotesView({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!draft || !draft.clientName.trim()) return;
+    if (!draft) return;
+    setFormError('');
+    if (!draft.clientName.trim()) {
+      setFormError(
+        isFr ? 'Veuillez saisir le nom du client / société.' : 'يرجى إدخال اسم الزبون / الشركة.',
+      );
+      return;
+    }
     const clean = sanitizeQuotePayload({
       ...draft,
       ownerId,
@@ -326,6 +337,12 @@ export function QuotesView({
       await onSaveQuote(clean, editingId ?? undefined);
       setDraft(null);
       setEditingId(null);
+    } catch {
+      setFormError(
+        isFr
+          ? 'Impossible d’enregistrer le devis. Vérifiez votre connexion et réessayez.'
+          : 'تعذر حفظ عرض السعر. تأكد من الاتصال بالإنترنت وأعد المحاولة.',
+      );
     } finally {
       setSaving(false);
     }
@@ -565,6 +582,7 @@ export function QuotesView({
         <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-2 sm:p-5 overflow-y-auto">
           <form
             onSubmit={handleSave}
+            noValidate
             className="bg-white border border-slate-200 rounded-2xl w-full max-w-4xl max-h-[95vh] flex flex-col overflow-hidden shadow-2xl"
           >
             <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
@@ -590,6 +608,11 @@ export function QuotesView({
             </div>
 
             <div className="flex-1 overflow-y-auto p-6 space-y-6 text-xs">
+              {formError && (
+                <div className="px-3.5 py-2.5 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg">
+                  {formError}
+                </div>
+              )}
               {/* Section 1: Référence & Validité */}
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -860,7 +883,6 @@ export function QuotesView({
                       <div key={idx} className="grid grid-cols-12 gap-2 items-center bg-slate-50/70 p-2 rounded-xl border border-slate-200/70">
                         <input
                           type="text"
-                          required
                           value={item.label}
                           onChange={(e) => updateItem(idx, { label: e.target.value })}
                           placeholder={isFr ? 'Ex: Recharge gaz R32, main d’œuvre...' : 'مثال: تعبئة غاز R32، يد عاملة...'}
@@ -869,7 +891,7 @@ export function QuotesView({
                         <input
                           type="number"
                           min={0}
-                          step="0.5"
+                          step="any"
                           dir="ltr"
                           value={item.qty}
                           onChange={(e) => updateItem(idx, { qty: Number(e.target.value) || 0 })}
@@ -879,7 +901,7 @@ export function QuotesView({
                         <input
                           type="number"
                           min={0}
-                          step="0.01"
+                          step="any"
                           dir="ltr"
                           value={item.unitPrice}
                           onChange={(e) => updateItem(idx, { unitPrice: Number(e.target.value) || 0 })}
@@ -952,7 +974,7 @@ export function QuotesView({
                         <input
                           type="number"
                           min={0}
-                          step="0.01"
+                          step="any"
                           dir="ltr"
                           value={draft.discount}
                           onChange={(e) => setDraft({ ...draft, discount: Number(e.target.value) || 0 })}
@@ -963,7 +985,7 @@ export function QuotesView({
                           type="number"
                           min={0}
                           max={100}
-                          step="0.5"
+                          step="any"
                           dir="ltr"
                           value={discountPercent}
                           onChange={(e) => setDiscountPercent(Number(e.target.value) || 0)}
@@ -981,7 +1003,7 @@ export function QuotesView({
                         type="number"
                         min={0}
                         max={100}
-                        step="0.5"
+                        step="any"
                         dir="ltr"
                         value={draft.taxRate}
                         onChange={(e) => setDraft({ ...draft, taxRate: Number(e.target.value) || 0 })}

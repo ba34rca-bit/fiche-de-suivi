@@ -199,7 +199,7 @@ function clampNum(value: number, min: number, max: number): number {
 export function sanitizeBusinessProfilePayload(
   input: BusinessProfileData,
 ): BusinessProfileData {
-  const cleanLogo = clampStr(input.logoUrl, FIELD_LIMITS.logoUrlMax);
+  const cleanLogo = clampStr((input.logoUrl ?? '').replace(/[\r\n]+/g, ''), FIELD_LIMITS.logoUrlMax);
   const validLogo = cleanLogo === '' || REGEX_PATTERNS.httpsUrl.test(cleanLogo) ? cleanLogo : '';
   const rawPrefix = (input.ticketPrefix ?? 'FC')
     .toUpperCase()

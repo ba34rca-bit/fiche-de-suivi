@@ -125,6 +125,7 @@ export function TicketDetailModal({
   const [entryTechnician, setEntryTechnician] = useState(ticket.technicianName || '');
   const [entryCost, setEntryCost] = useState(0);
   const [savingEntry, setSavingEntry] = useState(false);
+  const [entryError, setEntryError] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedTrack, setCopiedTrack] = useState(false);
   const [showReport, setShowReport] = useState(false);
@@ -309,7 +310,13 @@ export function TicketDetailModal({
 
   const handleAddEntry = async (e: FormEvent) => {
     e.preventDefault();
-    if (!entrySummary.trim()) return;
+    setEntryError('');
+    if (!entrySummary.trim()) {
+      setEntryError(
+        isFr ? 'Veuillez décrire l’intervention avant d’ajouter.' : 'يرجى كتابة وصف التدخل أولاً.',
+      );
+      return;
+    }
     setSavingEntry(true);
     try {
       const payload = sanitizeInterventionPayload({
@@ -341,7 +348,12 @@ export function TicketDetailModal({
       setLastAutoCost(null);
       setLastAutoSummary(null);
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, subPath);
+      setEntryError(
+        isFr
+          ? 'Impossible d’enregistrer l’intervention. Vérifiez votre connexion.'
+          : 'تعذر حفظ التدخل. تأكد من الاتصال بالإنترنت وأعد المحاولة.',
+      );
+      console.error('Intervention save error:', err);
     } finally {
       setSavingEntry(false);
     }
@@ -807,7 +819,7 @@ export function TicketDetailModal({
                   <input
                     type="number"
                     min={0}
-                    step="0.05"
+                    step="any"
                     dir="ltr"
                     value={calcGasKg || ''}
                     onChange={(e) => setCalcGasKg(Math.max(0, Number(e.target.value) || 0))}
@@ -860,7 +872,12 @@ export function TicketDetailModal({
               </div>
             )}
 
-            <form onSubmit={handleAddEntry} className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2.5">
+            <form onSubmit={handleAddEntry} noValidate className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2.5">
+              {entryError && (
+                <div className="px-3 py-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg">
+                  {entryError}
+                </div>
+              )}
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 <select
                   value={entryType}
@@ -932,8 +949,8 @@ export function TicketDetailModal({
                     </select>
                     <input
                       type="number"
-                      min={0.25}
-                      step="0.25"
+                      min={0.01}
+                      step="any"
                       dir="ltr"
                       value={selectedStockQty}
                       onChange={(e) =>
@@ -987,7 +1004,7 @@ export function TicketDetailModal({
                 />
                 <button
                   type="submit"
-                  disabled={savingEntry || !entrySummary.trim()}
+                  disabled={savingEntry}
                   className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap"
                 >
                   <Plus className="w-3.5 h-3.5" />

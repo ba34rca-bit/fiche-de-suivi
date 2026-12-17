@@ -106,6 +106,7 @@ export function ContractsView({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<MaintenanceContractData | null>(null);
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
 
   const todayIso = new Date().toISOString().slice(0, 10);
   const soonIso = addMonthsToIsoDate(todayIso, 1);
@@ -134,12 +135,25 @@ export function ContractsView({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!draft || !draft.clientName.trim()) return;
+    if (!draft) return;
+    setFormError('');
+    if (!draft.clientName.trim()) {
+      setFormError(
+        isFr ? 'Veuillez saisir le nom du client / société.' : 'يرجى إدخال اسم الزبون / الشركة.',
+      );
+      return;
+    }
     setSaving(true);
     try {
       await onSaveContract(sanitizeContractPayload({ ...draft, ownerId }), editingId ?? undefined);
       setDraft(null);
       setEditingId(null);
+    } catch {
+      setFormError(
+        isFr
+          ? 'Impossible d’enregistrer le contrat. Vérifiez votre connexion et réessayez.'
+          : 'تعذر حفظ العقد. تأكد من الاتصال بالإنترنت وأعد المحاولة.',
+      );
     } finally {
       setSaving(false);
     }
@@ -161,6 +175,7 @@ export function ContractsView({
         <button
           type="button"
           onClick={() => {
+            setFormError('');
             setEditingId(null);
             setDraft(createEmptyContract(ownerId, currency));
           }}
@@ -234,6 +249,7 @@ export function ContractsView({
           <button
             type="button"
             onClick={() => {
+              setFormError('');
               setEditingId(null);
               setDraft(createEmptyContract(ownerId, currency));
             }}
@@ -376,6 +392,7 @@ export function ContractsView({
                     <button
                       type="button"
                       onClick={() => {
+                        setFormError('');
                         const { id, createdAt: _c, updatedAt: _u, ...rest } = c;
                         setEditingId(id);
                         setDraft(rest);
@@ -404,6 +421,7 @@ export function ContractsView({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3 sm:p-5 overflow-y-auto">
           <form
             onSubmit={handleSave}
+            noValidate
             className="bg-white border border-slate-200 rounded-2xl w-full max-w-2xl max-h-[94vh] flex flex-col overflow-hidden shadow-xl"
           >
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
@@ -429,6 +447,11 @@ export function ContractsView({
             </div>
 
             <div className="flex-1 overflow-y-auto p-5 space-y-3.5 text-xs">
+              {formError && (
+                <div className="px-3.5 py-2.5 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg">
+                  {formError}
+                </div>
+              )}
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 <label className="block">
                   <span className="block font-medium text-slate-600 mb-1">{isFr ? 'N° Contrat' : 'رقم العقد'}</span>
@@ -618,7 +641,7 @@ export function ContractsView({
                   <input
                     type="number"
                     min={0}
-                    step="0.01"
+                    step="any"
                     dir="ltr"
                     value={draft.annualPrice}
                     onChange={(e) => setDraft({ ...draft, annualPrice: Number(e.target.value) || 0 })}

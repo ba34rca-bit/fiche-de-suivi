@@ -230,23 +230,39 @@ export function TicketEditorView({
       if (printAfter) window.print();
       return;
     }
-    if (
-      !form.clientName.trim() ||
-      !form.clientPhone.trim() ||
-      !form.deviceType.trim() ||
-      !form.reportedIssue.trim()
-    ) {
-      setError(t.validationError);
+    const missing: string[] = [];
+    if (!form.clientName.trim()) missing.push(t.clientName.replace('*', '').trim());
+    if (!form.clientPhone.trim()) missing.push(t.clientPhone.replace('*', '').trim());
+    if (!form.deviceType.trim()) missing.push(t.deviceType.replace('*', '').trim());
+    if (!form.reportedIssue.trim()) missing.push(t.reportedIssue.replace('*', '').trim());
+
+    if (missing.length > 0) {
+      setError(
+        uiLang === 'ar'
+          ? `يرجى ملء الحقول الإلزامية: ${missing.join('، ')}`
+          : `Champs obligatoires manquants : ${missing.join(', ')}`,
+      );
       setTimeout(() => {
         errorBannerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }, 40);
       return;
     }
-    await onSave(
-      form,
-      printAfter,
-      usedStock.length > 0 ? usedStock.map((u) => ({ item: u.item, qty: u.qty })) : undefined,
-    );
+    try {
+      await onSave(
+        form,
+        printAfter,
+        usedStock.length > 0 ? usedStock.map((u) => ({ item: u.item, qty: u.qty })) : undefined,
+      );
+    } catch {
+      setError(
+        uiLang === 'ar'
+          ? 'تعذر حفظ التذكرة. تأكد من الاتصال بالإنترنت وصحة البيانات ثم أعد المحاولة.'
+          : 'Impossible d’enregistrer la fiche. Vérifiez votre connexion et les champs puis réessayez.',
+      );
+      setTimeout(() => {
+        errorBannerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 40);
+    }
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -337,6 +353,7 @@ export function TicketEditorView({
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         <form
           onSubmit={handleSubmit}
+          noValidate
           className="no-print xl:col-span-7 bg-white border border-slate-200/90 rounded-2xl divide-y divide-slate-200/80 shadow-2xs"
         >
           {error && (
@@ -922,8 +939,8 @@ export function TicketEditorView({
                   </select>
                   <input
                     type="number"
-                    min={0.25}
-                    step="0.25"
+                    min={0.01}
+                    step="any"
                     dir="ltr"
                     value={pickStockQty}
                     onChange={(e) => setPickStockQty(Math.max(0.25, Number(e.target.value) || 1))}
@@ -1232,7 +1249,12 @@ export function TicketEditorView({
 
       {/* Floating Sticky Action Bar — follows scrolling smoothly on desktop & mobile */}
       {!isLockedDelivered && (
-        <div className="no-print sticky bottom-[4.5rem] md:bottom-4 z-30">
+        <div className="no-print sticky bottom-[4.5rem] md:bottom-4 z-30 space-y-2">
+          {error && (
+            <div className="px-3.5 py-2 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-xl shadow-md">
+              {error}
+            </div>
+          )}
           <div className="bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl shadow-lg px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5 min-w-0 text-xs">
               <span dir="ltr" className="font-mono font-bold text-slate-900 truncate">

@@ -85,9 +85,11 @@ export function AgendaView({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<AppointmentData | null>(null);
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
 
   useEffect(() => {
     if (!prefillDraft) return;
+    setFormError('');
     setEditingId(null);
     setDraft({
       ...createEmptyAppointment(ownerId),
@@ -145,12 +147,27 @@ export function AgendaView({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!draft || !draft.clientName.trim() || !draft.purpose.trim()) return;
+    if (!draft) return;
+    setFormError('');
+    if (!draft.clientName.trim() || !draft.purpose.trim()) {
+      setFormError(
+        isFr
+          ? 'Veuillez saisir le nom du client et l’objet de la visite.'
+          : 'يرجى إدخال اسم الزبون وسبب الزيارة.',
+      );
+      return;
+    }
     setSaving(true);
     try {
       await onSaveAppointment(sanitizeAppointmentPayload({ ...draft, ownerId }), editingId ?? undefined);
       setDraft(null);
       setEditingId(null);
+    } catch {
+      setFormError(
+        isFr
+          ? 'Impossible d’enregistrer le rendez-vous. Vérifiez votre connexion et réessayez.'
+          : 'تعذر حفظ الموعد. تأكد من الاتصال بالإنترنت وأعد المحاولة.',
+      );
     } finally {
       setSaving(false);
     }
@@ -172,6 +189,7 @@ export function AgendaView({
         <button
           type="button"
           onClick={() => {
+            setFormError('');
             setEditingId(null);
             setDraft(createEmptyAppointment(ownerId));
           }}
@@ -236,6 +254,7 @@ export function AgendaView({
           <button
             type="button"
             onClick={() => {
+              setFormError('');
               setEditingId(null);
               setDraft(createEmptyAppointment(ownerId));
             }}
@@ -353,6 +372,7 @@ export function AgendaView({
                         <button
                           type="button"
                           onClick={() => {
+                            setFormError('');
                             const { id, createdAt: _c, updatedAt: _u, ...rest } = a;
                             setEditingId(id);
                             setDraft(rest);
@@ -383,6 +403,7 @@ export function AgendaView({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3 sm:p-5 overflow-y-auto">
           <form
             onSubmit={handleSave}
+            noValidate
             className="bg-white border border-slate-200 rounded-2xl w-full max-w-xl max-h-[94vh] flex flex-col overflow-hidden shadow-xl"
           >
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
@@ -408,6 +429,11 @@ export function AgendaView({
             </div>
 
             <div className="flex-1 overflow-y-auto p-5 space-y-3.5 text-xs">
+              {formError && (
+                <div className="px-3.5 py-2.5 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg">
+                  {formError}
+                </div>
+              )}
               <div className="grid grid-cols-3 gap-3">
                 <label className="block">
                   <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Date *' : 'التاريخ *'}</span>

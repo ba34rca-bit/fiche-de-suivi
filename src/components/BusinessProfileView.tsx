@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Check, MapPin, Phone, Plus, Save, X } from 'lucide-react';
 import { UI_COPY } from '../lib/i18n';
 import { WhatsAppIcon } from './WhatsAppIcon';
@@ -57,6 +57,7 @@ export function BusinessProfileView({
   const [techInput, setTechInput] = useState('');
   const [error, setError] = useState('');
   const [savedFlag, setSavedFlag] = useState(false);
+  const errorBannerRef = useRef<HTMLDivElement | null>(null);
 
   const techniciansList = form.technicians ?? [];
 
@@ -86,9 +87,16 @@ export function BusinessProfileView({
   useEffect(() => {
     const merged = mergeTechLists(profile.technicians, loadPrinterPrefs().technicians);
     setForm({ ...profile, technicians: merged });
+    setError('');
   }, [profile]);
 
   const sampleTicket = createSampleDemoTicket();
+
+  const scrollToError = () => {
+    setTimeout(() => {
+      errorBannerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 40);
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -96,23 +104,35 @@ export function BusinessProfileView({
     setSavedFlag(false);
     if (!form.companyName.trim()) {
       setError(t.validationCompanyError);
+      scrollToError();
       return;
     }
-    const cleanLogo = form.logoUrl.trim();
+    const cleanLogo = (form.logoUrl ?? '').replace(/[\r\n]+/g, '').trim();
     if (cleanLogo !== '' && !REGEX_PATTERNS.httpsUrl.test(cleanLogo)) {
       setError(t.validationLogoError);
+      scrollToError();
       return;
     }
-    await onSave(form);
-    savePrinterPrefs({ ...printerPrefs, technicians: form.technicians ?? [] });
-    setSavedFlag(true);
-    setTimeout(() => setSavedFlag(false), 3000);
+    try {
+      await onSave({ ...form, logoUrl: cleanLogo });
+      savePrinterPrefs({ ...printerPrefs, technicians: form.technicians ?? [] });
+      setSavedFlag(true);
+      setTimeout(() => setSavedFlag(false), 3000);
+    } catch {
+      setError(
+        isFr
+          ? 'Impossible d’enregistrer les paramètres. Vérifiez votre connexion et réessayez.'
+          : 'تعذر حفظ إعدادات المؤسسة. تأكد من الاتصال بالإنترنت وأعد المحاولة.',
+      );
+      scrollToError();
+    }
   };
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
       <form
         onSubmit={handleSubmit}
+        noValidate
         className="xl:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
@@ -131,7 +151,10 @@ export function BusinessProfileView({
         </div>
 
         {error && (
-          <div className="px-3.5 py-2.5 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg">
+          <div
+            ref={errorBannerRef}
+            className="px-3.5 py-2.5 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg"
+          >
             {error}
           </div>
         )}

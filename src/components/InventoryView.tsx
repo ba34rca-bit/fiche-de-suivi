@@ -112,6 +112,7 @@ export function InventoryView({
   const [draft, setDraft] = useState<InventoryItemData | null>(null);
   const [syncExpenseOnSave, setSyncExpenseOnSave] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
 
   // Quick restock modal state
   const [restockItem, setRestockItem] = useState<InventoryItemRecord | null>(null);
@@ -119,6 +120,7 @@ export function InventoryView({
   const [restockUnitCost, setRestockUnitCost] = useState<number>(0);
   const [restockRecordExpense, setRestockRecordExpense] = useState<boolean>(true);
   const [restocking, setRestocking] = useState(false);
+  const [restockError, setRestockError] = useState('');
 
   // Quick direct sale modal state (Stock -> Finances & Archive)
   const [sellItem, setSellItem] = useState<InventoryItemRecord | null>(null);
@@ -130,6 +132,7 @@ export function InventoryView({
   const [sellClientPhone, setSellClientPhone] = useState<string>('');
   const [sellNote, setSellNote] = useState<string>('');
   const [selling, setSelling] = useState(false);
+  const [sellError, setSellError] = useState('');
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -163,7 +166,12 @@ export function InventoryView({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!draft || !draft.name.trim()) return;
+    if (!draft) return;
+    setFormError('');
+    if (!draft.name.trim()) {
+      setFormError(isFr ? 'Veuillez saisir la désignation de l’article.' : 'يرجى إدخال اسم الصنف.');
+      return;
+    }
     setSaving(true);
     try {
       const clean = sanitizeInventoryItemPayload({ ...draft, ownerId });
@@ -185,6 +193,12 @@ export function InventoryView({
       setDraft(null);
       setEditingId(null);
       setOriginalQty(0);
+    } catch {
+      setFormError(
+        isFr
+          ? 'Impossible d’enregistrer l’article. Vérifiez votre connexion et réessayez.'
+          : 'تعذر حفظ الصنف. تأكد من الاتصال بالإنترنت وأعد المحاولة.',
+      );
     } finally {
       setSaving(false);
     }
@@ -192,7 +206,12 @@ export function InventoryView({
 
   const handleConfirmRestock = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!restockItem || restockQty <= 0) return;
+    if (!restockItem) return;
+    setRestockError('');
+    if (restockQty <= 0) {
+      setRestockError(isFr ? 'La quantité ajoutée doit être supérieure à 0.' : 'يجب أن تكون الكمية أكبر من 0.');
+      return;
+    }
     setRestocking(true);
     try {
       if (restockUnitCost !== restockItem.unitCost && restockUnitCost >= 0) {
@@ -224,6 +243,12 @@ export function InventoryView({
         }
       }
       setRestockItem(null);
+    } catch {
+      setRestockError(
+        isFr
+          ? 'Impossible de valider l’entrée en stock. Réessayez.'
+          : 'تعذر تأكيد تزويد المخزون. أعد المحاولة.',
+      );
     } finally {
       setRestocking(false);
     }
@@ -231,7 +256,12 @@ export function InventoryView({
 
   const handleConfirmSell = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!sellItem || !onSellItem || sellQty <= 0) return;
+    if (!sellItem || !onSellItem) return;
+    setSellError('');
+    if (sellQty <= 0) {
+      setSellError(isFr ? 'La quantité vendue doit être supérieure à 0.' : 'يجب أن تكون الكمية المباعة أكبر من 0.');
+      return;
+    }
     setSelling(true);
     try {
       const total = Number((sellQty * Math.max(0, sellUnitPrice)).toFixed(2));
@@ -248,6 +278,12 @@ export function InventoryView({
         note: sellNote.trim(),
       });
       setSellItem(null);
+    } catch {
+      setSellError(
+        isFr
+          ? 'Impossible d’enregistrer la vente. Vérifiez votre connexion et réessayez.'
+          : 'تعذر تسجيل عملية البيع. تأكد من الاتصال بالإنترنت وأعد المحاولة.',
+      );
     } finally {
       setSelling(false);
     }
@@ -269,6 +305,7 @@ export function InventoryView({
         <button
           type="button"
           onClick={() => {
+            setFormError('');
             setEditingId(null);
             setOriginalQty(0);
             setSyncExpenseOnSave(true);
@@ -359,6 +396,7 @@ export function InventoryView({
           <button
             type="button"
             onClick={() => {
+              setFormError('');
               setEditingId(null);
               setOriginalQty(0);
               setSyncExpenseOnSave(true);
@@ -453,6 +491,7 @@ export function InventoryView({
                             <button
                               type="button"
                               onClick={() => {
+                                setSellError('');
                                 setSellItem(item);
                                 setSellQty(1);
                                 setSellUnitPrice(item.salePrice || item.unitCost || 0);
@@ -472,6 +511,7 @@ export function InventoryView({
                           <button
                             type="button"
                             onClick={() => {
+                              setRestockError('');
                               setRestockItem(item);
                               setRestockQty(1);
                               setRestockUnitCost(item.unitCost || 0);
@@ -486,6 +526,7 @@ export function InventoryView({
                           <button
                             type="button"
                             onClick={() => {
+                              setFormError('');
                               const { id, createdAt: _c, updatedAt: _u, ...rest } = item;
                               setEditingId(id);
                               setOriginalQty(item.quantity);
@@ -519,6 +560,7 @@ export function InventoryView({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3 sm:p-5 overflow-y-auto">
           <form
             onSubmit={handleSave}
+            noValidate
             className="bg-white border border-slate-200 rounded-2xl w-full max-w-xl overflow-hidden shadow-xl"
           >
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
@@ -544,6 +586,11 @@ export function InventoryView({
             </div>
 
             <div className="p-5 space-y-3.5 text-xs">
+              {formError && (
+                <div className="px-3.5 py-2.5 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg">
+                  {formError}
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <label className="block sm:col-span-2">
                   <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Désignation *' : 'اسم الصنف *'}</span>
@@ -606,7 +653,7 @@ export function InventoryView({
                   <input
                     type="number"
                     min={0}
-                    step="0.5"
+                    step="any"
                     dir="ltr"
                     value={draft.quantity}
                     onChange={(e) => setDraft({ ...draft, quantity: Number(e.target.value) || 0 })}
@@ -618,7 +665,7 @@ export function InventoryView({
                   <input
                     type="number"
                     min={0}
-                    step="0.5"
+                    step="any"
                     dir="ltr"
                     value={draft.minThreshold}
                     onChange={(e) => setDraft({ ...draft, minThreshold: Number(e.target.value) || 0 })}
@@ -630,7 +677,7 @@ export function InventoryView({
                   <input
                     type="number"
                     min={0}
-                    step="0.01"
+                    step="any"
                     dir="ltr"
                     value={draft.unitCost}
                     onChange={(e) => setDraft({ ...draft, unitCost: Number(e.target.value) || 0 })}
@@ -642,7 +689,7 @@ export function InventoryView({
                   <input
                     type="number"
                     min={0}
-                    step="0.01"
+                    step="any"
                     dir="ltr"
                     value={draft.salePrice}
                     onChange={(e) => setDraft({ ...draft, salePrice: Number(e.target.value) || 0 })}
@@ -737,6 +784,7 @@ export function InventoryView({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3 sm:p-5 overflow-y-auto">
           <form
             onSubmit={handleConfirmRestock}
+            noValidate
             className="bg-white border border-slate-200 rounded-2xl w-full max-w-md overflow-hidden shadow-xl"
           >
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
@@ -756,6 +804,11 @@ export function InventoryView({
             </div>
 
             <div className="p-5 space-y-3.5 text-xs">
+              {restockError && (
+                <div className="px-3.5 py-2.5 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg">
+                  {restockError}
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <label className="block">
                   <span className="block font-medium text-slate-600 mb-1">
@@ -763,12 +816,12 @@ export function InventoryView({
                   </span>
                   <input
                     type="number"
-                    min={0.5}
-                    step="0.5"
+                    min={0}
+                    step="any"
                     dir="ltr"
                     required
                     value={restockQty}
-                    onChange={(e) => setRestockQty(Math.max(0.5, Number(e.target.value) || 0))}
+                    onChange={(e) => setRestockQty(Math.max(0, Number(e.target.value) || 0))}
                     className="w-full px-3 py-2 font-mono border border-slate-200 rounded-lg"
                   />
                 </label>
@@ -779,7 +832,7 @@ export function InventoryView({
                   <input
                     type="number"
                     min={0}
-                    step="0.01"
+                    step="any"
                     dir="ltr"
                     value={restockUnitCost}
                     onChange={(e) => setRestockUnitCost(Math.max(0, Number(e.target.value) || 0))}
@@ -836,6 +889,7 @@ export function InventoryView({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3 sm:p-5 overflow-y-auto">
           <form
             onSubmit={handleConfirmSell}
+            noValidate
             className="bg-white border border-slate-200 rounded-2xl w-full max-w-md overflow-hidden shadow-xl"
           >
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
@@ -860,6 +914,11 @@ export function InventoryView({
             </div>
 
             <div className="p-5 space-y-3.5 text-xs">
+              {sellError && (
+                <div className="px-3.5 py-2.5 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg">
+                  {sellError}
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <label className="block">
                   <span className="block font-medium text-slate-600 mb-1">
@@ -869,12 +928,12 @@ export function InventoryView({
                   </span>
                   <input
                     type="number"
-                    min={0.25}
-                    step="0.25"
+                    min={0}
+                    step="any"
                     dir="ltr"
                     required
                     value={sellQty}
-                    onChange={(e) => setSellQty(Math.max(0.25, Number(e.target.value) || 0))}
+                    onChange={(e) => setSellQty(Math.max(0, Number(e.target.value) || 0))}
                     className="w-full px-3 py-2 font-mono border border-slate-200 rounded-lg"
                   />
                 </label>
@@ -887,7 +946,7 @@ export function InventoryView({
                   <input
                     type="number"
                     min={0}
-                    step="0.01"
+                    step="any"
                     dir="ltr"
                     required
                     value={sellUnitPrice}
@@ -995,8 +1054,7 @@ export function InventoryView({
                     <input
                       type="number"
                       min={0}
-                      max={sellQty * sellUnitPrice}
-                      step="0.01"
+                      step="any"
                       dir="ltr"
                       value={sellPaidAmount}
                       onChange={(e) => setSellPaidAmount(Math.max(0, Number(e.target.value) || 0))}
