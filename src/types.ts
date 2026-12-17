@@ -100,6 +100,7 @@ export interface ServiceTicketData {
   conditionNotes: string;
   accessories: string[];
   reportedIssue: string;
+  constat?: string;
   servicePerformed: string;
   technicianName: string;
   receivedDate: string;
@@ -284,6 +285,7 @@ export interface PublicTicketSnapshotData {
   nextMaintenanceDate: string;
   warrantyDays: number;
   warrantyTerms?: string;
+  constat?: string;
   serviceSummary: string;
   estimatedCost?: number;
   depositPaid?: number;

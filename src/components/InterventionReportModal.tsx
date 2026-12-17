@@ -363,6 +363,14 @@ export function InterventionReportModal({
                   </div>
                   <p className="text-sm text-slate-900 leading-relaxed">{ticket.reportedIssue}</p>
                 </div>
+                {(ticket.constat ?? '').trim().length > 0 && (
+                  <div className="pt-3 border-t border-slate-100">
+                    <div className="text-xs font-medium text-slate-500 mb-1">
+                      {isFr ? 'Constat / Diagnostic' : 'نتائج المعاينة (Constat)'}
+                    </div>
+                    <p className="text-sm text-slate-900 leading-relaxed">{ticket.constat}</p>
+                  </div>
+                )}
                 {ticket.servicePerformed && (
                   <div className="pt-3 border-t border-slate-100">
                     <div className="text-xs font-medium text-slate-500 mb-1">

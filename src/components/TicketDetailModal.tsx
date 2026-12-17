@@ -674,6 +674,12 @@ export function TicketDetailModal({
               <span className="text-xs font-semibold text-slate-500">{t.reportedIssue}</span>
               <p className="text-slate-800 mt-0.5">{ticket.reportedIssue}</p>
             </div>
+            {(ticket.constat ?? '').trim().length > 0 && (
+              <div>
+                <span className="text-xs font-semibold text-slate-500">{t.constatLabel}</span>
+                <p className="text-slate-800 mt-0.5">{ticket.constat}</p>
+              </div>
+            )}
             {ticket.servicePerformed && (
               <div>
                 <span className="text-xs font-semibold text-slate-500">{t.servicePerformed}</span>

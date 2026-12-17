@@ -207,7 +207,7 @@ service cloud.firestore {
           'clientName', 'clientPhone', 'clientEmail', 'clientAddress', 'clientMapUrl',
           'equipmentCategory', 'deviceType', 'deviceBrand', 'deviceModel',
           'capacity', 'refrigerantGas', 'serialNumber',
-          'conditionNotes', 'accessories', 'reportedIssue', 'servicePerformed',
+          'conditionNotes', 'accessories', 'reportedIssue', 'constat', 'servicePerformed',
           'technicianName', 'receivedDate', 'dueDate', 'nextMaintenanceDate',
           'warrantyDays', 'warrantyTerms', 'estimatedCost', 'depositPaid', 'currency', 'notes',
           'stickerSize', 'stickerTheme', 'stickerLang', 'parentTicketNumber',
@@ -234,6 +234,7 @@ service cloud.firestore {
         && isBoundedString(data.conditionNotes, 0, 160)
         && isValidAccessoriesList(data.accessories)
         && isBoundedString(data.reportedIssue, 1, 300)
+        && (!('constat' in data) || isBoundedString(data.constat, 0, 300))
         && isBoundedString(data.servicePerformed, 0, 300)
         && isBoundedString(data.technicianName, 0, 60)
         && isBoundedString(data.receivedDate, 10, 20)
@@ -452,7 +453,7 @@ service cloud.firestore {
           'ownerId', 'ticketId', 'ticketNumber', 'companyName', 'companyPhone', 'companyAddress', 'companyMapUrl',
           'accentColor', 'deviceType', 'deviceBrand', 'status',
           'receivedDate', 'dueDate', 'nextMaintenanceDate', 'warrantyDays', 'warrantyTerms',
-          'serviceSummary', 'estimatedCost', 'depositPaid', 'currency',
+          'constat', 'serviceSummary', 'estimatedCost', 'depositPaid', 'currency',
           'publicEnabled', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
@@ -476,6 +477,7 @@ service cloud.firestore {
         && (data.nextMaintenanceDate == '' || data.nextMaintenanceDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
         && (data.warrantyDays is number && data.warrantyDays >= 0 && data.warrantyDays <= 3650)
         && (!('warrantyTerms' in data) || isBoundedString(data.warrantyTerms, 0, 240))
+        && (!('constat' in data) || isBoundedString(data.constat, 0, 300))
         && isBoundedString(data.serviceSummary, 0, 240)
         && (!('estimatedCost' in data) || (data.estimatedCost is number && data.estimatedCost >= 0 && data.estimatedCost <= 10000000))
         && (!('depositPaid' in data) || (data.depositPaid is number && data.depositPaid >= 0 && data.depositPaid <= 10000000))
@@ -573,7 +575,7 @@ service cloud.firestore {
             'clientName', 'clientPhone', 'clientEmail', 'clientAddress', 'clientMapUrl',
             'equipmentCategory', 'deviceType', 'deviceBrand', 'deviceModel',
             'capacity', 'refrigerantGas', 'serialNumber',
-            'conditionNotes', 'accessories', 'reportedIssue', 'servicePerformed',
+            'conditionNotes', 'accessories', 'reportedIssue', 'constat', 'servicePerformed',
             'technicianName', 'receivedDate', 'dueDate', 'nextMaintenanceDate',
             'warrantyDays', 'warrantyTerms', 'estimatedCost', 'depositPaid', 'currency', 'notes',
             'stickerSize', 'stickerTheme', 'stickerLang', 'parentTicketNumber',
@@ -581,7 +583,7 @@ service cloud.firestore {
           ])) ||
           // Action 2: Quick workflow status / payment update
           (incoming().diff(existing()).affectedKeys().hasOnly([
-            'status', 'depositPaid', 'servicePerformed', 'notes', 'updatedAt'
+            'status', 'depositPaid', 'constat', 'servicePerformed', 'notes', 'updatedAt'
           ]))
         );
       allow delete: if isVerified()
@@ -798,7 +800,7 @@ service cloud.firestore {
           'ticketNumber', 'companyName', 'companyPhone', 'companyAddress', 'companyMapUrl', 'accentColor',
           'deviceType', 'deviceBrand', 'status',
           'receivedDate', 'dueDate', 'nextMaintenanceDate', 'warrantyDays', 'warrantyTerms',
-          'serviceSummary', 'estimatedCost', 'depositPaid', 'currency',
+          'constat', 'serviceSummary', 'estimatedCost', 'depositPaid', 'currency',
           'publicEnabled', 'updatedAt'
         ]);
       allow delete: if isVerified()

@@ -491,42 +491,66 @@ export async function exportStickerToPng(opts: {
     }
 
     // Service demandé
+    const hasConstat = (ticket.constat ?? '').trim().length > 0;
+    const textMaxLines = hasConstat ? 2 : 3;
+
     ctx.textAlign = startAlign;
     ctx.fillStyle = muted;
     ctx.font = fontSans(600, 22 * s);
     ctx.fillText(labels.issue, startX, y);
-    y += Math.round(34 * s);
+    y += Math.round(32 * s);
 
     ctx.fillStyle = ink;
-    ctx.font = fontSans(500, 28 * s);
-    const issueLines = wrapText(ctx, ticket.reportedIssue || '—', innerW, 3);
+    ctx.font = fontSans(500, 27 * s);
+    const issueLines = wrapText(ctx, ticket.reportedIssue || '—', innerW, textMaxLines);
     for (const ln of issueLines) {
       ctx.fillText(ln, startX, y);
-      y += Math.round(38 * s);
+      y += Math.round(36 * s);
     }
-    y += Math.round(16 * s);
+    y += Math.round(14 * s);
     ctx.fillStyle = line;
     ctx.fillRect(padX, y, innerW, Math.max(1.5, Math.round(2 * s)));
-    y += Math.round(30 * s);
+    y += Math.round(24 * s);
+
+    // Constat / Diagnostic (only when filled)
+    if (hasConstat) {
+      ctx.textAlign = startAlign;
+      ctx.fillStyle = muted;
+      ctx.font = fontSans(600, 22 * s);
+      ctx.fillText(labels.constat, startX, y);
+      y += Math.round(32 * s);
+
+      ctx.fillStyle = ink;
+      ctx.font = fontSans(500, 27 * s);
+      const constatLines = wrapText(ctx, ticket.constat ?? '', innerW, 2);
+      for (const ln of constatLines) {
+        ctx.fillText(ln, startX, y);
+        y += Math.round(36 * s);
+      }
+      y += Math.round(14 * s);
+      ctx.fillStyle = line;
+      ctx.fillRect(padX, y, innerW, Math.max(1.5, Math.round(2 * s)));
+      y += Math.round(24 * s);
+    }
 
     // Travaux effectués
     ctx.textAlign = startAlign;
     ctx.fillStyle = muted;
     ctx.font = fontSans(600, 22 * s);
     ctx.fillText(labels.workDone, startX, y);
-    y += Math.round(34 * s);
+    y += Math.round(32 * s);
 
     ctx.fillStyle = ink;
-    ctx.font = fontSans(500, 28 * s);
-    const workLines = wrapText(ctx, ticket.servicePerformed || '—', innerW, 3);
+    ctx.font = fontSans(500, 27 * s);
+    const workLines = wrapText(ctx, ticket.servicePerformed || '—', innerW, textMaxLines);
     for (const ln of workLines) {
       ctx.fillText(ln, startX, y);
-      y += Math.round(38 * s);
+      y += Math.round(36 * s);
     }
-    y += Math.round(22 * s);
+    y += Math.round(18 * s);
     ctx.fillStyle = line;
     ctx.fillRect(padX, y, innerW, Math.max(1.5, Math.round(2 * s)));
-    y += Math.round(36 * s);
+    y += Math.round(30 * s);
 
     // Financial Summary Boxes + Real QR Code
     const qrBoxSize = Math.round(230 * s);
@@ -806,7 +830,7 @@ export async function exportStickerToPng(opts: {
       y += Math.round(28 * s);
     }
 
-    const work = ticket.reportedIssue || ticket.servicePerformed || '';
+    const work = ticket.reportedIssue || ticket.constat || ticket.servicePerformed || '';
     if (work) {
       ctx.fillStyle = muted;
       ctx.font = fontSans(500, Math.round(20 * s));

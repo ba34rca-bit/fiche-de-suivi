@@ -533,7 +533,7 @@ export function DeviceSticker({
               </div>
             )}
 
-            {/* Service Requested & Work Performed */}
+            {/* Service Requested, Constat & Work Performed */}
             <div className={`${isFullSheet ? 'space-y-3' : 'space-y-2'}`}>
               <div>
                 <div className={`text-[9.5px] font-semibold ${mutedText} mb-1`}>{labels.issue}</div>
@@ -544,12 +544,21 @@ export function DeviceSticker({
                 </div>
               </div>
 
+              {!isMedium && (ticket.constat ?? '').trim().length > 0 && (
+                <div>
+                  <div className={`text-[9.5px] font-semibold ${mutedText} mb-1`}>{labels.constat}</div>
+                  <div className={`text-[12px] leading-relaxed ${strongText} pb-2 border-b ${sectionBorder}`}>
+                    {ticket.constat}
+                  </div>
+                </div>
+              )}
+
               {!isMedium && (ticket.servicePerformed || showSignatures) && (
                 <div>
                   <div className={`text-[9.5px] font-semibold ${mutedText} mb-1`}>{labels.workDone}</div>
                   <div
                     className={`text-[12px] leading-relaxed ${strongText} ${
-                      showSignatures ? 'min-h-[38px]' : ''
+                      showSignatures ? 'min-h-[34px]' : ''
                     } pb-2 border-b ${sectionBorder}`}
                   >
                     {ticket.servicePerformed || '—'}
