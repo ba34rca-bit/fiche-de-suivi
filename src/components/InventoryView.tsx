@@ -14,6 +14,7 @@ import {
   ALLOWED_CURRENCIES,
   ALLOWED_INVENTORY_CATEGORIES,
   ALLOWED_INVENTORY_UNITS,
+  formatCurrencyCode,
   formatMoney,
   sanitizeInventoryItemPayload,
 } from '../lib/validation';
@@ -728,8 +729,10 @@ export function InventoryView({
                     min={0}
                     step="any"
                     dir="ltr"
-                    value={draft.unitCost}
-                    onChange={(e) => setDraft({ ...draft, unitCost: Number(e.target.value) || 0 })}
+                    placeholder="0"
+                    value={draft.unitCost === 0 ? '' : draft.unitCost}
+                    onWheel={(e) => e.currentTarget.blur()}
+                    onChange={(e) => setDraft({ ...draft, unitCost: Math.max(0, Number(e.target.value) || 0) })}
                     className="w-full px-2.5 py-2 font-mono border border-slate-200 rounded-lg"
                   />
                 </label>
@@ -740,8 +743,10 @@ export function InventoryView({
                     min={0}
                     step="any"
                     dir="ltr"
-                    value={draft.salePrice}
-                    onChange={(e) => setDraft({ ...draft, salePrice: Number(e.target.value) || 0 })}
+                    placeholder="0"
+                    value={draft.salePrice === 0 ? '' : draft.salePrice}
+                    onWheel={(e) => e.currentTarget.blur()}
+                    onChange={(e) => setDraft({ ...draft, salePrice: Math.max(0, Number(e.target.value) || 0) })}
                     className="w-full px-2.5 py-2 font-mono border border-slate-200 rounded-lg"
                   />
                   <span className="block text-[10px] text-slate-400 mt-0.5">
@@ -769,7 +774,7 @@ export function InventoryView({
                   >
                     {ALLOWED_CURRENCIES.map((c) => (
                       <option key={c} value={c}>
-                        {c}
+                        {c === 'DZD' ? 'DA (DZD)' : c}
                       </option>
                     ))}
                   </select>
@@ -893,14 +898,18 @@ export function InventoryView({
                 </label>
                 <label className="block">
                   <span className="block font-medium text-slate-600 mb-1">
-                    {isFr ? `Prix d'achat / u (${restockItem.currency})` : `سعر الشراء للوحدة (${restockItem.currency})`}
+                    {isFr
+                      ? `Prix d'achat / u (${formatCurrencyCode(restockItem.currency)})`
+                      : `سعر الشراء للوحدة (${formatCurrencyCode(restockItem.currency)})`}
                   </span>
                   <input
                     type="number"
                     min={0}
                     step="any"
                     dir="ltr"
-                    value={restockUnitCost}
+                    placeholder="0"
+                    value={restockUnitCost === 0 ? '' : restockUnitCost}
+                    onWheel={(e) => e.currentTarget.blur()}
                     onChange={(e) => setRestockUnitCost(Math.max(0, Number(e.target.value) || 0))}
                     className="w-full px-3 py-2 font-mono border border-slate-200 rounded-lg"
                   />
@@ -1023,8 +1032,8 @@ export function InventoryView({
                 <label className="block">
                   <span className="block font-medium text-slate-600 mb-1">
                     {isFr
-                      ? `Prix de vente / u (${sellItem.currency})`
-                      : `سعر البيع للوحدة (${sellItem.currency})`}
+                      ? `Prix de vente / u (${formatCurrencyCode(sellItem.currency)})`
+                      : `سعر البيع للوحدة (${formatCurrencyCode(sellItem.currency)})`}
                   </span>
                   <input
                     type="number"
@@ -1032,7 +1041,9 @@ export function InventoryView({
                     step="any"
                     dir="ltr"
                     required
-                    value={sellUnitPrice}
+                    placeholder="0"
+                    value={sellUnitPrice === 0 ? '' : sellUnitPrice}
+                    onWheel={(e) => e.currentTarget.blur()}
                     onChange={(e) => setSellUnitPrice(Math.max(0, Number(e.target.value) || 0))}
                     className="w-full px-3 py-2 font-mono border border-slate-200 rounded-lg"
                   />
@@ -1131,15 +1142,17 @@ export function InventoryView({
                   <label className="block pt-1">
                     <span className="block text-[11px] font-medium text-blue-900 mb-1">
                       {isFr
-                        ? `Montant payé / avance (${sellItem.currency})`
-                        : `المبلغ المدفوع الآن (${sellItem.currency})`}
+                        ? `Montant payé / avance (${formatCurrencyCode(sellItem.currency)})`
+                        : `المبلغ المدفوع الآن (${formatCurrencyCode(sellItem.currency)})`}
                     </span>
                     <input
                       type="number"
                       min={0}
                       step="any"
                       dir="ltr"
-                      value={sellPaidAmount}
+                      placeholder="0"
+                      value={sellPaidAmount === 0 ? '' : sellPaidAmount}
+                      onWheel={(e) => e.currentTarget.blur()}
                       onChange={(e) => setSellPaidAmount(Math.max(0, Number(e.target.value) || 0))}
                       className="w-full px-2.5 py-1.5 font-mono bg-white border border-blue-200 rounded-lg"
                     />

@@ -48,6 +48,7 @@ import {
   buildFicheDeepLink,
   buildMapsHref,
   buildPublicTrackingUrl,
+  formatCurrencyCode,
   formatMoney,
   sanitizeInterventionPayload,
 } from '../lib/validation';
@@ -871,8 +872,9 @@ export function TicketDetailModal({
                     step="any"
                     dir="ltr"
                     value={calcPartPrice || ''}
+                    onWheel={(e) => e.currentTarget.blur()}
                     onChange={(e) => setCalcPartPrice(Math.max(0, Number(e.target.value) || 0))}
-                    placeholder={ticket.currency}
+                    placeholder={formatCurrencyCode(ticket.currency)}
                     className="px-2 py-1.5 bg-white border border-slate-200 rounded font-mono text-xs"
                   />
                 </div>
@@ -943,9 +945,10 @@ export function TicketDetailModal({
                   min={0}
                   step="any"
                   dir="ltr"
-                  value={entryCost}
+                  value={entryCost === 0 ? '' : entryCost}
+                  onWheel={(e) => e.currentTarget.blur()}
                   onChange={(e) => setEntryCost(Math.max(0, Number(e.target.value) || 0))}
-                  placeholder={ticket.currency}
+                  placeholder={formatCurrencyCode(ticket.currency)}
                   className="col-span-2 sm:col-span-1 px-2.5 py-2 text-xs font-mono bg-white border border-slate-200 rounded-lg"
                 />
               </div>

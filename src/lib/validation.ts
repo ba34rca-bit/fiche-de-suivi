@@ -680,12 +680,16 @@ export function buildFicheDeepLink(ticketNumber: string): string {
   return `${base}?fiche=${encodeURIComponent(ticketNumber)}`;
 }
 
+export function formatCurrencyCode(currency: CurrencyCode): string {
+  return currency === 'DZD' ? 'DA' : currency;
+}
+
 export function formatMoney(amount: number, currency: CurrencyCode): string {
   const safe = Number.isFinite(amount) ? amount : 0;
-  return `${safe.toLocaleString('en-US', {
-    minimumFractionDigits: safe % 1 === 0 ? 0 : 2,
-    maximumFractionDigits: 2,
-  })} ${currency}`;
+  const rounded = Math.round(safe * 100) / 100;
+  const clean = rounded === 0 ? 0 : rounded;
+  const formatted = Number.isInteger(clean) ? String(clean) : clean.toFixed(2);
+  return `${formatted} ${formatCurrencyCode(currency)}`;
 }
 
 export function buildWhatsAppUrl(

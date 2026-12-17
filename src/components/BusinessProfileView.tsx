@@ -450,7 +450,7 @@ export function BusinessProfileView({
               >
                 {ALLOWED_CURRENCIES.map((cur) => (
                   <option key={cur} value={cur}>
-                    {cur}
+                    {cur === 'DZD' ? 'DA (DZD)' : cur}
                   </option>
                 ))}
               </select>

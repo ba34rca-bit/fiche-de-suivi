@@ -763,8 +763,10 @@ export function ContractsView({
                     min={0}
                     step="any"
                     dir="ltr"
-                    value={draft.annualPrice}
-                    onChange={(e) => setDraft({ ...draft, annualPrice: Number(e.target.value) || 0 })}
+                    placeholder="0"
+                    value={draft.annualPrice === 0 ? '' : draft.annualPrice}
+                    onWheel={(e) => e.currentTarget.blur()}
+                    onChange={(e) => setDraft({ ...draft, annualPrice: Math.max(0, Number(e.target.value) || 0) })}
                     className="w-full px-2.5 py-2 font-mono border border-slate-200 rounded-lg"
                   />
                 </label>
@@ -777,7 +779,7 @@ export function ContractsView({
                   >
                     {ALLOWED_CURRENCIES.map((c) => (
                       <option key={c} value={c}>
-                        {c}
+                        {c === 'DZD' ? 'DA (DZD)' : c}
                       </option>
                     ))}
                   </select>

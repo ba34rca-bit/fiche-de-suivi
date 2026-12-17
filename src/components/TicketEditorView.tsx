@@ -1177,7 +1177,9 @@ export function TicketEditorView({
                   min={0}
                   step="any"
                   dir="ltr"
-                  value={form.estimatedCost}
+                  placeholder="0"
+                  value={form.estimatedCost === 0 ? '' : form.estimatedCost}
+                  onWheel={(e) => e.currentTarget.blur()}
                   onChange={(e) =>
                     setForm({ ...form, estimatedCost: Math.max(0, Number(e.target.value) || 0) })
                   }
@@ -1193,7 +1195,9 @@ export function TicketEditorView({
                   min={0}
                   step="any"
                   dir="ltr"
-                  value={form.depositPaid}
+                  placeholder="0"
+                  value={form.depositPaid === 0 ? '' : form.depositPaid}
+                  onWheel={(e) => e.currentTarget.blur()}
                   onChange={(e) =>
                     setForm({ ...form, depositPaid: Math.max(0, Number(e.target.value) || 0) })
                   }
@@ -1211,7 +1215,7 @@ export function TicketEditorView({
                 >
                   {ALLOWED_CURRENCIES.map((cur) => (
                     <option key={cur} value={cur}>
-                      {cur}
+                      {cur === 'DZD' ? 'DA (DZD)' : cur}
                     </option>
                   ))}
                 </select>

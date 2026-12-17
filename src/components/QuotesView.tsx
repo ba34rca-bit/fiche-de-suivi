@@ -19,6 +19,7 @@ import {
   ALLOWED_QUOTE_STATUSES,
   REGEX_PATTERNS,
   buildWhatsAppUrl,
+  formatCurrencyCode,
   formatMoney,
   generateFallbackTicketNumber,
   sanitizeQuotePayload,
@@ -990,10 +991,11 @@ export function QuotesView({
                           min={0}
                           step="any"
                           dir="ltr"
-                          value={item.unitPrice}
-                          onChange={(e) => updateItem(idx, { unitPrice: Number(e.target.value) || 0 })}
+                          value={item.unitPrice === 0 ? '' : item.unitPrice}
+                          onWheel={(e) => e.currentTarget.blur()}
+                          onChange={(e) => updateItem(idx, { unitPrice: Math.max(0, Number(e.target.value) || 0) })}
                           className="col-span-4 sm:col-span-2 px-2 py-2 font-mono text-end bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-slate-900"
-                          placeholder="0.00"
+                          placeholder="0"
                         />
                         <div dir="ltr" className="col-span-3 sm:col-span-2 text-end font-mono font-bold text-slate-900 tabular-nums text-[11px] truncate">
                           {formatMoney(lineTotal, draft.currency)}
@@ -1046,7 +1048,7 @@ export function QuotesView({
                             onClick={() => setDiscountMode('amount')}
                             className={`px-1.5 py-0.5 ${discountMode === 'amount' ? 'bg-slate-900 text-white' : 'bg-white text-slate-500'}`}
                           >
-                            {draft.currency}
+                            {formatCurrencyCode(draft.currency)}
                           </button>
                           <button
                             type="button"
@@ -1063,8 +1065,10 @@ export function QuotesView({
                           min={0}
                           step="any"
                           dir="ltr"
-                          value={draft.discount}
-                          onChange={(e) => setDraft({ ...draft, discount: Number(e.target.value) || 0 })}
+                          placeholder="0"
+                          value={draft.discount === 0 ? '' : draft.discount}
+                          onWheel={(e) => e.currentTarget.blur()}
+                          onChange={(e) => setDraft({ ...draft, discount: Math.max(0, Number(e.target.value) || 0) })}
                           className="w-full px-2.5 py-2 font-mono bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
                         />
                       ) : (
@@ -1074,8 +1078,9 @@ export function QuotesView({
                           max={100}
                           step="any"
                           dir="ltr"
-                          value={discountPercent}
-                          onChange={(e) => setDiscountPercent(Number(e.target.value) || 0)}
+                          value={discountPercent === 0 ? '' : discountPercent}
+                          onWheel={(e) => e.currentTarget.blur()}
+                          onChange={(e) => setDiscountPercent(Math.max(0, Number(e.target.value) || 0))}
                           className="w-full px-2.5 py-2 font-mono bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
                           placeholder="%"
                         />
@@ -1092,8 +1097,10 @@ export function QuotesView({
                         max={100}
                         step="any"
                         dir="ltr"
-                        value={draft.taxRate}
-                        onChange={(e) => setDraft({ ...draft, taxRate: Number(e.target.value) || 0 })}
+                        placeholder="0"
+                        value={draft.taxRate === 0 ? '' : draft.taxRate}
+                        onWheel={(e) => e.currentTarget.blur()}
+                        onChange={(e) => setDraft({ ...draft, taxRate: Math.max(0, Number(e.target.value) || 0) })}
                         className="w-full px-2.5 py-2 font-mono bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
                       />
                     </label>
@@ -1109,7 +1116,7 @@ export function QuotesView({
                       >
                         {ALLOWED_CURRENCIES.map((c) => (
                           <option key={c} value={c}>
-                            {c}
+                            {c === 'DZD' ? 'DA (DZD)' : c}
                           </option>
                         ))}
                       </select>

@@ -11,7 +11,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { ALLOWED_EXPENSE_CATEGORIES, REGEX_PATTERNS, formatMoney } from '../lib/validation';
+import { ALLOWED_EXPENSE_CATEGORIES, REGEX_PATTERNS, formatCurrencyCode, formatMoney } from '../lib/validation';
 import type {
   BusinessProfileData,
   CurrencyCode,
@@ -833,7 +833,9 @@ export function FinancesView({
                   fieldErrors.expAmount ? 'text-red-700' : 'text-slate-600'
                 }`}
               >
-                {isFr ? `Montant (${currency}) *` : `المبلغ (${currency}) *`}
+                {isFr
+                  ? `Montant (${formatCurrencyCode(currency)}) *`
+                  : `المبلغ (${formatCurrencyCode(currency)}) *`}
               </span>
               <input
                 id="fin-field-expAmount"
@@ -843,11 +845,12 @@ export function FinancesView({
                 dir="ltr"
                 required
                 value={expAmount}
+                onWheel={(e) => e.currentTarget.blur()}
                 onChange={(e) => {
                   clearFieldError('expAmount');
                   setExpAmount(e.target.value);
                 }}
-                placeholder="0.00"
+                placeholder="0"
                 className={`w-full px-3 py-2 text-xs font-mono border rounded-xl focus:bg-white focus:outline-none ${
                   fieldErrors.expAmount
                     ? 'border-red-500 bg-red-50/40 focus:border-red-600 ring-2 ring-red-100'
@@ -989,7 +992,9 @@ export function FinancesView({
                       </label>
                       <label className="sm:col-span-3 block">
                         <span className="block text-[11px] font-medium text-slate-600 mb-1">
-                          {isFr ? `Prix vente client (${currency})` : `سعر البيع للزبون (${currency})`}
+                          {isFr
+                            ? `Prix vente client (${formatCurrencyCode(currency)})`
+                            : `سعر البيع للزبون (${formatCurrencyCode(currency)})`}
                         </span>
                         <input
                           type="number"
@@ -997,8 +1002,9 @@ export function FinancesView({
                           step="any"
                           dir="ltr"
                           value={stockSalePrice}
+                          onWheel={(e) => e.currentTarget.blur()}
                           onChange={(e) => setStockSalePrice(e.target.value)}
-                          placeholder="0.00"
+                          placeholder="0"
                           className="w-full px-2.5 py-1.5 font-mono bg-white border border-slate-200 rounded-lg"
                         />
                       </label>
