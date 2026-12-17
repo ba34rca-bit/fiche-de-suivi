@@ -123,7 +123,9 @@ export function TicketListView({
   }, [tickets, search, statusFilter, categoryFilter, gasFilter, unpaidOnly]);
 
   const kpis = useMemo(() => {
-    const open = tickets.filter((i) => i.status !== 'delivered' && i.status !== 'ready').length;
+    const open = tickets.filter(
+      (i) => i.status !== 'delivered' && i.status !== 'ready' && i.status !== 'unrepairable',
+    ).length;
     const ready = tickets.filter((i) => i.status === 'ready').length;
     const delivered = tickets.filter((i) => i.status === 'delivered').length;
     const balance = tickets.reduce((acc, i) => acc + Math.max(0, i.estimatedCost - i.depositPaid), 0);
@@ -142,6 +144,7 @@ export function TicketListView({
     'in_progress',
     'ready',
     'delivered',
+    'unrepairable',
   ];
 
   return (

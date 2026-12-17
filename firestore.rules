@@ -48,7 +48,7 @@ service cloud.firestore {
     }
 
     function isValidStatus(val) {
-      return val is string && val in ['received', 'diagnosing', 'waiting_parts', 'in_progress', 'ready', 'delivered'];
+      return val is string && val in ['received', 'diagnosing', 'waiting_parts', 'in_progress', 'ready', 'delivered', 'unrepairable'];
     }
 
     function isValidEquipmentCategory(val) {

@@ -59,6 +59,16 @@ export function buildTicketWhatsAppTemplates(
     });
   }
 
+  if (ticket.status === 'unrepairable') {
+    templates.unshift({
+      id: 'unrepairable',
+      label: isFr ? 'Appareil non réparable' : 'الجهاز غير قابل للتصليح',
+      message: isFr
+        ? `Bonjour ${ticket.clientName},\nAprès diagnostic de votre appareil (${ticket.deviceType}${ticket.deviceBrand ? ' ' + ticket.deviceBrand : ''}) — Réf. ${ticket.ticketNumber}, nous vous informons qu’il est malheureusement non réparable.${ticket.constat ? `\nConstat : ${ticket.constat}` : ''}\n${balance > 0 ? `Frais à régler : ${formatMoney(balance, ticket.currency)}.\n` : ''}${trackUrl ? `Suivi : ${trackUrl}\n` : ''}Vous pouvez passer le récupérer à l’atelier.\n${company}${business.phone ? ' · ' + business.phone : ''}`
+        : `مرحباً ${ticket.clientName}،\nبعد فحص جهازكم (${ticket.deviceType}${ticket.deviceBrand ? ' ' + ticket.deviceBrand : ''}) — المرجع ${ticket.ticketNumber}، نعلمكم أن الجهاز غير قابل للتصليح.${ticket.constat ? `\nنتيجة المعاينة: ${ticket.constat}` : ''}\n${balance > 0 ? `المبلغ المستحق: ${formatMoney(balance, ticket.currency)}.\n` : ''}${trackUrl ? `رابط التتبع: ${trackUrl}\n` : ''}يمكنكم الحضور إلى الورشة لاستلامه.\n${company}${business.phone ? ' · ' + business.phone : ''}`,
+    });
+  }
+
   return templates;
 }
 

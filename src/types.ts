@@ -12,7 +12,8 @@ export type TicketStatus =
   | 'waiting_parts'
   | 'in_progress'
   | 'ready'
-  | 'delivered';
+  | 'delivered'
+  | 'unrepairable';
 export type TicketPriority = 'normal' | 'urgent';
 export type EquipmentCategory =
   | 'clim'

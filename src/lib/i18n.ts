@@ -10,6 +10,7 @@ export const STATUS_META: Record<
   in_progress: { fr: 'En cours', ar: 'قيد الصيانة', colorClass: 'text-blue-700' },
   ready: { fr: 'Prêt', ar: 'جاهز للاستلام', colorClass: 'text-emerald-700' },
   delivered: { fr: 'Livré', ar: 'تم التسليم', colorClass: 'text-zinc-600' },
+  unrepairable: { fr: 'Non réparable', ar: 'غير قابل للتصليح', colorClass: 'text-rose-700' },
 };
 
 export const PRIORITY_LABEL: Record<TicketPriority, { fr: string; ar: string }> = {

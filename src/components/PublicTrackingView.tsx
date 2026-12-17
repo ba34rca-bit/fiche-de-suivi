@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { doc, getDoc } from 'firebase/firestore';
 import {
+  AlertTriangle,
   Check,
   CheckCircle2,
   Globe,
@@ -76,7 +77,11 @@ export function PublicTrackingView({
     };
   }, [token]);
 
-  const currentIdx = snapshot ? Math.max(0, STEPS.indexOf(snapshot.status)) : 0;
+  const isUnrepairable = snapshot?.status === 'unrepairable';
+  const visibleSteps: TicketStatus[] = isUnrepairable
+    ? ['received', 'diagnosing', 'unrepairable']
+    : STEPS;
+  const currentIdx = snapshot ? Math.max(0, visibleSteps.indexOf(snapshot.status)) : 0;
   const totalCost = Number(snapshot?.estimatedCost ?? 0);
   const depositPaid = Number(snapshot?.depositPaid ?? 0);
   const remainingBalance = Math.max(0, totalCost - depositPaid);
@@ -188,13 +193,33 @@ export function PublicTrackingView({
                 </div>
               )}
 
+              {snapshot.status === 'unrepairable' && (
+                <div className="flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl bg-rose-700 text-white">
+                  <AlertTriangle className="w-4.5 h-4.5 shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold leading-snug">
+                      {isFr ? 'Appareil non réparable' : 'الجهاز غير قابل للتصليح'}
+                    </div>
+                    <div className="text-[11px] text-rose-50 leading-snug mt-0.5">
+                      {isFr
+                        ? 'Après diagnostic, cet appareil ne peut pas être réparé. Contactez l’atelier pour le récupérer.'
+                        : 'بعد الفحص تبيّن أن الجهاز غير قابل للتصليح. يرجى التواصل مع الورشة لاستلامه.'}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Current Status Summary */}
               <div className="flex flex-wrap items-start justify-between gap-2 pb-3.5 border-b border-slate-200">
                 <div>
                   <div className="text-[11px] font-semibold text-slate-600">
                     {isFr ? 'Statut actuel' : 'الحالة الحالية'}
                   </div>
-                  <div className="text-lg font-bold text-slate-950 leading-tight mt-0.5">
+                  <div
+                    className={`text-lg font-bold leading-tight mt-0.5 ${
+                      isUnrepairable ? 'text-rose-700' : 'text-slate-950'
+                    }`}
+                  >
                     {getStatusLabel(snapshot.status, uiLang)}
                   </div>
                 </div>
@@ -245,31 +270,46 @@ export function PublicTrackingView({
 
               {/* Compact High-Contrast Progress Timeline */}
               <ol className="space-y-1">
-                {STEPS.map((step, idx) => {
+                {visibleSteps.map((step, idx) => {
                   const done = idx <= currentIdx;
                   const active = idx === currentIdx;
+                  const isUnrepStep = step === 'unrepairable';
                   return (
                     <li
                       key={step}
                       className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg transition-colors ${
-                        active ? 'bg-slate-100 border border-slate-200' : ''
+                        active
+                          ? isUnrepStep
+                            ? 'bg-rose-50 border border-rose-200'
+                            : 'bg-slate-100 border border-slate-200'
+                          : ''
                       }`}
                     >
                       <span
                         className={`w-5.5 h-5.5 rounded-full flex items-center justify-center shrink-0 text-[11px] font-bold border ${
                           active
-                            ? 'bg-slate-950 text-white border-slate-950'
+                            ? isUnrepStep
+                              ? 'bg-rose-700 text-white border-rose-700'
+                              : 'bg-slate-950 text-white border-slate-950'
                             : done
                               ? 'bg-emerald-700 text-white border-emerald-700'
                               : 'bg-white text-slate-600 border-slate-300'
                         }`}
                       >
-                        {done ? <Check className="w-3.5 h-3.5 stroke-[2.5]" /> : idx + 1}
+                        {isUnrepStep ? (
+                          <AlertTriangle className="w-3 h-3" />
+                        ) : done ? (
+                          <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                        ) : (
+                          idx + 1
+                        )}
                       </span>
                       <span
                         className={`text-sm leading-snug ${
                           active
-                            ? 'font-bold text-slate-950'
+                            ? isUnrepStep
+                              ? 'font-bold text-rose-800'
+                              : 'font-bold text-slate-950'
                             : done
                               ? 'font-semibold text-slate-800'
                               : 'font-medium text-slate-600'

@@ -104,6 +104,7 @@ export const ALLOWED_STATUSES: TicketStatus[] = [
   'in_progress',
   'ready',
   'delivered',
+  'unrepairable',
 ];
 export const ALLOWED_PRIORITIES: TicketPriority[] = ['normal', 'urgent'];
 export const ALLOWED_CATEGORIES: EquipmentCategory[] = [

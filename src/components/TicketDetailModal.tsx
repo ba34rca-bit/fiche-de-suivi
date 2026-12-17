@@ -425,7 +425,7 @@ export function TicketDetailModal({
                 {ticket.ticketNumber}
               </span>
               <span aria-hidden="true" className="text-slate-300">·</span>
-              <span className="text-xs font-semibold text-slate-700">
+              <span className={`text-xs font-semibold ${STATUS_META[ticket.status].colorClass}`}>
                 {getStatusLabel(ticket.status, uiLang)}
               </span>
             </div>
@@ -454,11 +454,15 @@ export function TicketDetailModal({
               <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                 {isFr ? 'Avancement (1 clic)' : 'تحديث الحالة (بنقرة واحدة)'}
               </div>
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-1">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                 {ALLOWED_STATUSES.map((st, idx) => {
                   const currentIdx = ALLOWED_STATUSES.indexOf(ticket.status);
                   const active = ticket.status === st;
-                  const passed = idx < currentIdx;
+                  const passed =
+                    ticket.status !== 'unrepairable' &&
+                    st !== 'unrepairable' &&
+                    idx < currentIdx;
+                  const isUnrepairableBtn = st === 'unrepairable';
                   const locked = false;
                   return (
                     <button
@@ -466,14 +470,18 @@ export function TicketDetailModal({
                       type="button"
                       disabled={updatingStatus || locked}
                       onClick={() => handleStepStatus(st)}
-                      className={`px-2 py-1.5 text-[10px] rounded-md border transition-colors whitespace-nowrap truncate ${
+                      className={`px-2 py-1.5 text-[11px] rounded-md border transition-colors whitespace-nowrap truncate ${
                         active
-                          ? 'bg-slate-900 text-white border-slate-900 font-semibold'
+                          ? isUnrepairableBtn
+                            ? 'bg-rose-700 text-white border-rose-700 font-semibold'
+                            : 'bg-slate-900 text-white border-slate-900 font-semibold'
                           : passed
                             ? 'bg-slate-100 text-slate-900 border-slate-300 font-medium'
-                            : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'
+                            : isUnrepairableBtn
+                              ? 'bg-rose-50/70 text-rose-800 border-rose-200 hover:bg-rose-100'
+                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                       } disabled:opacity-70`}
-                      title={STATUS_META[st].fr}
+                      title={isFr ? STATUS_META[st].fr : STATUS_META[st].ar}
                     >
                       {getStatusLabel(st, uiLang)}
                     </button>

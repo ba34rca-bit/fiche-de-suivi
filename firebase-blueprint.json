@@ -115,7 +115,7 @@
         "ticketNumber": { "type": "string", "minLength": 3, "maxLength": 32, "pattern": "^[A-Z0-9-]+$" },
         "status": {
           "type": "string",
-          "enum": ["received", "diagnosing", "waiting_parts", "in_progress", "ready", "delivered"]
+          "enum": ["received", "diagnosing", "waiting_parts", "in_progress", "ready", "delivered", "unrepairable"]
         },
         "priority": { "type": "string", "enum": ["normal", "urgent"] },
         "clientName": { "type": "string", "minLength": 1, "maxLength": 80 },
@@ -424,7 +424,7 @@
         "deviceBrand": { "type": "string", "maxLength": 50 },
         "status": {
           "type": "string",
-          "enum": ["received", "diagnosing", "waiting_parts", "in_progress", "ready", "delivered"]
+          "enum": ["received", "diagnosing", "waiting_parts", "in_progress", "ready", "delivered", "unrepairable"]
         },
         "receivedDate": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
         "dueDate": { "type": "string", "maxLength": 20, "pattern": "^(|[0-9]{4}-[0-9]{2}-[0-9]{2})$" },
