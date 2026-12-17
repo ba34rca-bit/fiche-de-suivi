@@ -1,6 +1,8 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
+  type DocumentData,
+  type DocumentReference,
   addDoc,
   collection,
   deleteDoc,
@@ -61,7 +63,9 @@ import {
   OperationType,
   auth,
   db,
+  getFriendlyWriteErrorMessage,
   handleFirestoreError,
+  isPermissionDeniedError,
   signInWithGoogle,
   signOutUser,
   testConnection,
@@ -115,6 +119,7 @@ function WorkspaceApp() {
   const [uiLang, setUiLang] = useState<UiLang>('fr');
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const uid = user?.uid ?? null;
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState('');
 
@@ -159,40 +164,82 @@ function WorkspaceApp() {
 
   const notifyWriteError = useCallback(
     (error: unknown, op: OperationType, path: string | null): never => {
-      const raw = error instanceof Error ? error.message : String(error);
-      const lower = raw.toLowerCase();
-      const currentUser = auth.currentUser;
-      let friendly: string;
-      if (!currentUser) {
-        friendly =
-          uiLang === 'ar'
-            ? 'انتهت جلسة تسجيل الدخول. يرجى تسجيل الدخول بحساب Google ثم إعادة المحاولة.'
-            : 'Session Google expirée. Reconnectez-vous avec Google puis réessayez.';
-      } else if (currentUser.emailVerified === false) {
-        friendly =
-          uiLang === 'ar'
-            ? 'حساب Google غير مفعّل (البريد غير مؤكد).'
-            : 'Votre adresse e-mail Google n’est pas vérifiée.';
-      } else if (lower.includes('offline') || lower.includes('unavailable') || lower.includes('network')) {
-        friendly =
-          uiLang === 'ar'
-            ? 'تعذر الحفظ: تأكد من اتصال الإنترنت وحاول مجدداً.'
-            : 'Échec de l’enregistrement : vérifiez votre connexion internet.';
-      } else if (lower.includes('permission') || lower.includes('missing or insufficient')) {
-        friendly =
-          uiLang === 'ar'
-            ? `تعذر الحفظ (${path ?? 'قاعدة البيانات'}): تأكد من صحة الحقول المطلوبة أو أعد تسجيل الدخول.`
-            : `Enregistrement refusé (${path ?? 'données'}) : vérifiez les champs obligatoires ou reconnectez-vous.`;
-      } else {
-        friendly =
-          uiLang === 'ar'
-            ? 'حدث خطأ أثناء الحفظ. راجع البيانات وحاول مجدداً.'
-            : 'Erreur lors de l’enregistrement. Vérifiez les champs et réessayez.';
-      }
+      const friendly = getFriendlyWriteErrorMessage(error, uiLang);
       showToast(friendly, 'error');
       return handleFirestoreError(error, op, path);
     },
     [showToast, uiLang],
+  );
+
+  const requireUid = useCallback(
+    (path: string, op: OperationType = OperationType.WRITE): string => {
+      const activeUid = uid ?? auth.currentUser?.uid ?? null;
+      if (!activeUid) {
+        return notifyWriteError(new Error('No authenticated user'), op, path);
+      }
+      return activeUid;
+    },
+    [uid, notifyWriteError],
+  );
+
+  const safeUpdateOrRepairDoc = useCallback(
+    async <T extends object>({
+      ref,
+      patch,
+      activeUid,
+      fullClean,
+      fullUpdatable,
+    }: {
+      ref: DocumentReference<DocumentData>;
+      patch: Record<string, unknown>;
+      activeUid: string;
+      fullClean: T;
+      fullUpdatable?: Record<string, unknown>;
+    }): Promise<{ repaired: boolean }> => {
+      try {
+        await updateDoc(ref, {
+          ...patch,
+          updatedAt: serverTimestamp(),
+        });
+        return { repaired: false };
+      } catch (err) {
+        if (
+          !isPermissionDeniedError(err) ||
+          auth.currentUser?.uid !== activeUid ||
+          !auth.currentUser?.emailVerified
+        ) {
+          throw err;
+        }
+        if (fullUpdatable) {
+          try {
+            await updateDoc(ref, {
+              ...fullUpdatable,
+              updatedAt: serverTimestamp(),
+            });
+            return { repaired: true };
+          } catch (fullErr) {
+            if (!isPermissionDeniedError(fullErr)) {
+              throw fullErr;
+            }
+          }
+        }
+        const snap = await getDoc(ref);
+        if (snap.exists()) {
+          const existingOwner = snap.data()?.ownerId;
+          if (existingOwner && existingOwner !== activeUid) {
+            throw err;
+          }
+          await deleteDoc(ref);
+        }
+        await setDoc(ref, {
+          ...fullClean,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return { repaired: true };
+      }
+    },
+    [],
   );
 
   // Capture ?fiche=REF, ?track=TOKEN and ?mode=labels deep links on initial load
@@ -236,8 +283,6 @@ function WorkspaceApp() {
     });
     return unsub;
   }, []);
-
-  const uid = user?.uid ?? null;
 
   useEffect(() => {
     if (!authReady || !uid) {
@@ -518,50 +563,31 @@ function WorkspaceApp() {
   };
 
   const handleSaveBusiness = async (data: BusinessProfileData) => {
-    if (!uid) {
-      showToast(
-        uiLang === 'ar' ? 'يرجى تسجيل الدخول أولاً.' : 'Veuillez vous connecter pour enregistrer.',
-        'error',
-      );
-      return;
-    }
+    const activeUid = requireUid(`businessProfiles/${uid ?? 'unknown'}`, OperationType.WRITE);
     setSaving(true);
-    const path = `businessProfiles/${uid}`;
-    const clean = sanitizeBusinessProfilePayload({ ...data, ownerId: uid });
+    const path = `businessProfiles/${activeUid}`;
+    const clean = sanitizeBusinessProfilePayload({ ...data, ownerId: activeUid });
     try {
-      const bizRef = doc(db, 'businessProfiles', uid);
-      const existingSnap = await getDoc(bizRef);
-      if (existingSnap.exists()) {
-        const existingData = existingSnap.data() as Partial<BusinessProfileRecord>;
-        if (!existingData?.createdAt || !existingData?.ownerId) {
-          await deleteDoc(bizRef);
-          await setDoc(bizRef, {
-            ...clean,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          const fresh = await getDoc(bizRef);
-          if (fresh.exists()) {
-            setBusinessRecord(fresh.data() as BusinessProfileRecord);
-          }
-        } else {
-          const { ownerId: _o, ...updatable } = clean;
-          await updateDoc(bizRef, {
-            ...updatable,
-            updatedAt: serverTimestamp(),
-          });
-          setBusinessRecord({ ...(existingData as BusinessProfileRecord), ...clean });
-        }
-      } else {
-        await setDoc(bizRef, {
+      const bizRef = doc(db, 'businessProfiles', activeUid);
+      const { ownerId: _o, ...updatable } = clean;
+      await safeUpdateOrRepairDoc({
+        ref: bizRef,
+        patch: updatable,
+        activeUid,
+        fullClean: clean,
+      });
+      const fresh = await getDoc(bizRef);
+      if (fresh.exists()) {
+        const freshData = fresh.data() as Partial<BusinessProfileRecord>;
+        setBusinessRecord({
           ...clean,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
+          ...freshData,
+          ownerId: activeUid,
+          createdAt: freshData.createdAt ?? null,
+          updatedAt: freshData.updatedAt ?? null,
         });
-        const fresh = await getDoc(bizRef);
-        if (fresh.exists()) {
-          setBusinessRecord(fresh.data() as BusinessProfileRecord);
-        }
+      } else {
+        setBusinessRecord({ ...clean, createdAt: null, updatedAt: null });
       }
       const activeSnaps = publicSnapshots.filter((s) => s.publicEnabled);
       for (const snap of activeSnaps) {
@@ -698,13 +724,16 @@ function WorkspaceApp() {
     printAfter: boolean,
     usedStock?: { item: InventoryItemRecord; qty: number }[],
   ) => {
-    if (!uid) return;
+    const activeUid = requireUid(
+      editingRecord ? `tickets/${editingRecord.id}` : 'tickets',
+      editingRecord ? OperationType.UPDATE : OperationType.CREATE,
+    );
     setSaving(true);
     try {
       let finalTicketNumber = data.ticketNumber;
       if (!editingRecord && effectiveBusiness.numberingMode !== 'manual') {
         const result = await allocateNextTicketNumber(
-          uid,
+          activeUid,
           effectiveBusiness.numberingMode,
           effectiveBusiness.ticketPrefix || 'FC',
           data.equipmentCategory,
@@ -716,7 +745,7 @@ function WorkspaceApp() {
 
       const clean = sanitizeTicketPayload({
         ...data,
-        ownerId: uid,
+        ownerId: activeUid,
         ticketNumber: finalTicketNumber,
       });
 
@@ -737,16 +766,18 @@ function WorkspaceApp() {
 
       if (editingRecord) {
         const { ownerId: _o, ticketNumber: _t, ...updatable } = clean;
-        await updateDoc(doc(db, 'tickets', editingRecord.id), {
-          ...updatable,
-          updatedAt: serverTimestamp(),
+        await safeUpdateOrRepairDoc({
+          ref: doc(db, 'tickets', editingRecord.id),
+          patch: updatable,
+          activeUid,
+          fullClean: clean,
         });
         const stockDeducted = await deductUsedStock();
         const existingSnap = publicSnapshots.find((s) => s.ticketId === editingRecord.id);
         if (existingSnap && existingSnap.publicEnabled) {
           try {
             const synced = sanitizePublicSnapshotPayload({
-              ownerId: uid,
+              ownerId: activeUid,
               ticketId: editingRecord.id,
               ticketNumber: clean.ticketNumber,
               companyName: effectiveBusiness.companyName,
@@ -770,9 +801,11 @@ function WorkspaceApp() {
               publicEnabled: true,
             });
             const { ownerId: _so, ticketId: _st, ...syncUpdatable } = synced;
-            await updateDoc(doc(db, 'publicTickets', existingSnap.token), {
-              ...syncUpdatable,
-              updatedAt: serverTimestamp(),
+            await safeUpdateOrRepairDoc({
+              ref: doc(db, 'publicTickets', existingSnap.token),
+              patch: syncUpdatable,
+              activeUid,
+              fullClean: synced,
             });
           } catch (syncErr) {
             console.warn('Public snapshot ticket sync warning:', syncErr);
@@ -827,23 +860,64 @@ function WorkspaceApp() {
 
   const handleStatusChange = async (ticket: ServiceTicketRecord, nextStatus: TicketStatus) => {
     const path = `tickets/${ticket.id}`;
+    const activeUid = requireUid(path, OperationType.UPDATE);
     try {
-      await updateDoc(doc(db, 'tickets', ticket.id), {
+      const { id: _id, createdAt: _c, updatedAt: _u, ...ticketFields } = ticket;
+      const clean = sanitizeTicketPayload({
+        ...ticketFields,
+        ownerId: activeUid,
         status: nextStatus,
-        updatedAt: serverTimestamp(),
+      });
+      const { ownerId: _o, ticketNumber: _t, ...fullUpdatable } = clean;
+      await safeUpdateOrRepairDoc({
+        ref: doc(db, 'tickets', ticket.id),
+        patch: { status: nextStatus },
+        activeUid,
+        fullClean: clean,
+        fullUpdatable,
       });
       const existingSnap = publicSnapshots.find((s) => s.ticketId === ticket.id);
       if (existingSnap && existingSnap.publicEnabled) {
         try {
-          await updateDoc(doc(db, 'publicTickets', existingSnap.token), {
+          const synced = sanitizePublicSnapshotPayload({
+            ownerId: activeUid,
+            ticketId: ticket.id,
+            ticketNumber: clean.ticketNumber,
+            companyName: effectiveBusiness.companyName,
+            companyPhone: effectiveBusiness.phone,
+            companyAddress: effectiveBusiness.address,
+            companyMapUrl: effectiveBusiness.mapUrl ?? '',
+            accentColor: effectiveBusiness.accentColor,
+            deviceType: clean.deviceType,
+            deviceBrand: clean.deviceBrand,
             status: nextStatus,
-            companyAddress: effectiveBusiness.address.trim().slice(0, 180),
-            companyMapUrl: (effectiveBusiness.mapUrl ?? '').trim().slice(0, 400),
-            warrantyTerms: (ticket.warrantyTerms ?? '').trim().slice(0, 240),
-            estimatedCost: ticket.estimatedCost,
-            depositPaid: ticket.depositPaid,
-            currency: ticket.currency,
-            updatedAt: serverTimestamp(),
+            receivedDate: clean.receivedDate,
+            dueDate: clean.dueDate,
+            nextMaintenanceDate: clean.nextMaintenanceDate,
+            warrantyDays: clean.warrantyDays,
+            warrantyTerms: clean.warrantyTerms ?? '',
+            constat: clean.constat ?? '',
+            serviceSummary: clean.servicePerformed || clean.reportedIssue,
+            estimatedCost: clean.estimatedCost,
+            depositPaid: clean.depositPaid,
+            currency: clean.currency,
+            publicEnabled: true,
+          });
+          const { ownerId: _so, ticketId: _st, ...syncUpdatable } = synced;
+          await safeUpdateOrRepairDoc({
+            ref: doc(db, 'publicTickets', existingSnap.token),
+            patch: {
+              status: nextStatus,
+              companyAddress: effectiveBusiness.address.trim().slice(0, 180),
+              companyMapUrl: (effectiveBusiness.mapUrl ?? '').trim().slice(0, 400),
+              warrantyTerms: (clean.warrantyTerms ?? '').trim().slice(0, 240),
+              estimatedCost: clean.estimatedCost,
+              depositPaid: clean.depositPaid,
+              currency: clean.currency,
+            },
+            activeUid,
+            fullClean: synced,
+            fullUpdatable: syncUpdatable,
           });
         } catch (syncErr) {
           console.warn('Public snapshot status sync warning:', syncErr);
@@ -857,6 +931,7 @@ function WorkspaceApp() {
 
   const handleDeleteTicket = async (ticket: ServiceTicketRecord) => {
     const path = `tickets/${ticket.id}`;
+    requireUid(path, OperationType.DELETE);
     try {
       await deleteDoc(doc(db, 'tickets', ticket.id));
       const linkedSnap = publicSnapshots.find((s) => s.ticketId === ticket.id);
@@ -872,8 +947,8 @@ function WorkspaceApp() {
   };
 
   const handleAddExpense = async (data: ExpenseEntryData) => {
-    if (!uid) return;
-    const clean = sanitizeExpensePayload({ ...data, ownerId: uid });
+    const activeUid = requireUid('expenses', OperationType.CREATE);
+    const clean = sanitizeExpensePayload({ ...data, ownerId: activeUid });
     try {
       await addDoc(collection(db, 'expenses'), {
         ...clean,
@@ -887,13 +962,15 @@ function WorkspaceApp() {
   };
 
   const handleUpdateExpense = async (expenseId: string, data: ExpenseEntryData) => {
-    if (!uid) return;
-    const clean = sanitizeExpensePayload({ ...data, ownerId: uid });
+    const activeUid = requireUid(`expenses/${expenseId}`, OperationType.UPDATE);
+    const clean = sanitizeExpensePayload({ ...data, ownerId: activeUid });
     const { ownerId: _o, ...updatable } = clean;
     try {
-      await updateDoc(doc(db, 'expenses', expenseId), {
-        ...updatable,
-        updatedAt: serverTimestamp(),
+      await safeUpdateOrRepairDoc({
+        ref: doc(db, 'expenses', expenseId),
+        patch: updatable,
+        activeUid,
+        fullClean: clean,
       });
       showToast(t.savedSuccess);
     } catch (error) {
@@ -902,6 +979,7 @@ function WorkspaceApp() {
   };
 
   const handleDeleteExpense = async (expenseId: string) => {
+    requireUid(`expenses/${expenseId}`, OperationType.DELETE);
     try {
       await deleteDoc(doc(db, 'expenses', expenseId));
       showToast(t.savedSuccess);
@@ -911,24 +989,66 @@ function WorkspaceApp() {
   };
 
   const handleCollectBalance = async (ticket: ServiceTicketRecord) => {
+    const path = `tickets/${ticket.id}`;
+    const activeUid = requireUid(path, OperationType.UPDATE);
     try {
-      await updateDoc(doc(db, 'tickets', ticket.id), {
+      const { id: _id, createdAt: _c, updatedAt: _u, ...ticketFields } = ticket;
+      const clean = sanitizeTicketPayload({
+        ...ticketFields,
+        ownerId: activeUid,
         depositPaid: ticket.estimatedCost,
-        updatedAt: serverTimestamp(),
+      });
+      const { ownerId: _o, ticketNumber: _t, ...fullUpdatable } = clean;
+      await safeUpdateOrRepairDoc({
+        ref: doc(db, 'tickets', ticket.id),
+        patch: { depositPaid: clean.estimatedCost },
+        activeUid,
+        fullClean: clean,
+        fullUpdatable,
       });
       setDetailTicket((prev) =>
-        prev && prev.id === ticket.id ? { ...prev, depositPaid: ticket.estimatedCost } : prev,
+        prev && prev.id === ticket.id ? { ...prev, depositPaid: clean.estimatedCost } : prev,
       );
       const existingSnap = publicSnapshots.find((s) => s.ticketId === ticket.id);
       if (existingSnap && existingSnap.publicEnabled) {
         try {
-          await updateDoc(doc(db, 'publicTickets', existingSnap.token), {
-            companyAddress: effectiveBusiness.address.trim().slice(0, 180),
-            companyMapUrl: (effectiveBusiness.mapUrl ?? '').trim().slice(0, 400),
-            estimatedCost: ticket.estimatedCost,
-            depositPaid: ticket.estimatedCost,
-            currency: ticket.currency,
-            updatedAt: serverTimestamp(),
+          const synced = sanitizePublicSnapshotPayload({
+            ownerId: activeUid,
+            ticketId: ticket.id,
+            ticketNumber: clean.ticketNumber,
+            companyName: effectiveBusiness.companyName,
+            companyPhone: effectiveBusiness.phone,
+            companyAddress: effectiveBusiness.address,
+            companyMapUrl: effectiveBusiness.mapUrl ?? '',
+            accentColor: effectiveBusiness.accentColor,
+            deviceType: clean.deviceType,
+            deviceBrand: clean.deviceBrand,
+            status: clean.status,
+            receivedDate: clean.receivedDate,
+            dueDate: clean.dueDate,
+            nextMaintenanceDate: clean.nextMaintenanceDate,
+            warrantyDays: clean.warrantyDays,
+            warrantyTerms: clean.warrantyTerms ?? '',
+            constat: clean.constat ?? '',
+            serviceSummary: clean.servicePerformed || clean.reportedIssue,
+            estimatedCost: clean.estimatedCost,
+            depositPaid: clean.depositPaid,
+            currency: clean.currency,
+            publicEnabled: true,
+          });
+          const { ownerId: _so, ticketId: _st, ...syncUpdatable } = synced;
+          await safeUpdateOrRepairDoc({
+            ref: doc(db, 'publicTickets', existingSnap.token),
+            patch: {
+              companyAddress: effectiveBusiness.address.trim().slice(0, 180),
+              companyMapUrl: (effectiveBusiness.mapUrl ?? '').trim().slice(0, 400),
+              estimatedCost: clean.estimatedCost,
+              depositPaid: clean.depositPaid,
+              currency: clean.currency,
+            },
+            activeUid,
+            fullClean: synced,
+            fullUpdatable: syncUpdatable,
           });
         } catch (syncErr) {
           console.warn('Public snapshot balance sync warning:', syncErr);
@@ -936,51 +1056,96 @@ function WorkspaceApp() {
       }
       showToast(uiLang === 'fr' ? 'Solde encaissé' : 'تم تحصيل الباقي بنجاح');
     } catch (error) {
-      notifyWriteError(error, OperationType.UPDATE, `tickets/${ticket.id}`);
+      notifyWriteError(error, OperationType.UPDATE, path);
     }
   };
 
   const handleAddCostToTicket = async (ticket: ServiceTicketRecord, addedAmount: number) => {
     if (addedAmount <= 0) return;
-    const nextEstimated = Number(((ticket.estimatedCost || 0) + addedAmount).toFixed(2));
+    const path = `tickets/${ticket.id}`;
+    const activeUid = requireUid(path, OperationType.UPDATE);
+    const nextEstimatedRaw = Number(((ticket.estimatedCost || 0) + addedAmount).toFixed(2));
     try {
-      await updateDoc(doc(db, 'tickets', ticket.id), {
-        estimatedCost: nextEstimated,
-        updatedAt: serverTimestamp(),
+      const { id: _id, createdAt: _c, updatedAt: _u, ...ticketFields } = ticket;
+      const clean = sanitizeTicketPayload({
+        ...ticketFields,
+        ownerId: activeUid,
+        estimatedCost: nextEstimatedRaw,
+      });
+      const { ownerId: _o, ticketNumber: _t, ...fullUpdatable } = clean;
+      await safeUpdateOrRepairDoc({
+        ref: doc(db, 'tickets', ticket.id),
+        patch: { estimatedCost: clean.estimatedCost },
+        activeUid,
+        fullClean: clean,
+        fullUpdatable,
       });
       setDetailTicket((prev) =>
-        prev && prev.id === ticket.id ? { ...prev, estimatedCost: nextEstimated } : prev,
+        prev && prev.id === ticket.id ? { ...prev, estimatedCost: clean.estimatedCost } : prev,
       );
       const existingSnap = publicSnapshots.find((s) => s.ticketId === ticket.id);
       if (existingSnap && existingSnap.publicEnabled) {
         try {
-          await updateDoc(doc(db, 'publicTickets', existingSnap.token), {
-            companyAddress: effectiveBusiness.address.trim().slice(0, 180),
-            companyMapUrl: (effectiveBusiness.mapUrl ?? '').trim().slice(0, 400),
-            estimatedCost: nextEstimated,
-            depositPaid: ticket.depositPaid,
-            currency: ticket.currency,
-            updatedAt: serverTimestamp(),
+          const synced = sanitizePublicSnapshotPayload({
+            ownerId: activeUid,
+            ticketId: ticket.id,
+            ticketNumber: clean.ticketNumber,
+            companyName: effectiveBusiness.companyName,
+            companyPhone: effectiveBusiness.phone,
+            companyAddress: effectiveBusiness.address,
+            companyMapUrl: effectiveBusiness.mapUrl ?? '',
+            accentColor: effectiveBusiness.accentColor,
+            deviceType: clean.deviceType,
+            deviceBrand: clean.deviceBrand,
+            status: clean.status,
+            receivedDate: clean.receivedDate,
+            dueDate: clean.dueDate,
+            nextMaintenanceDate: clean.nextMaintenanceDate,
+            warrantyDays: clean.warrantyDays,
+            warrantyTerms: clean.warrantyTerms ?? '',
+            constat: clean.constat ?? '',
+            serviceSummary: clean.servicePerformed || clean.reportedIssue,
+            estimatedCost: clean.estimatedCost,
+            depositPaid: clean.depositPaid,
+            currency: clean.currency,
+            publicEnabled: true,
+          });
+          const { ownerId: _so, ticketId: _st, ...syncUpdatable } = synced;
+          await safeUpdateOrRepairDoc({
+            ref: doc(db, 'publicTickets', existingSnap.token),
+            patch: {
+              companyAddress: effectiveBusiness.address.trim().slice(0, 180),
+              companyMapUrl: (effectiveBusiness.mapUrl ?? '').trim().slice(0, 400),
+              estimatedCost: clean.estimatedCost,
+              depositPaid: clean.depositPaid,
+              currency: clean.currency,
+            },
+            activeUid,
+            fullClean: synced,
+            fullUpdatable: syncUpdatable,
           });
         } catch (syncErr) {
           console.warn('Public snapshot cost sync warning:', syncErr);
         }
       }
     } catch (error) {
-      notifyWriteError(error, OperationType.UPDATE, `tickets/${ticket.id}`);
+      notifyWriteError(error, OperationType.UPDATE, path);
     }
   };
 
   // --- Quotes (Devis) ---
   const handleSaveQuote = async (data: QuoteData, existingId?: string) => {
-    if (!uid) return;
-    const clean = sanitizeQuotePayload({ ...data, ownerId: uid });
+    const path = existingId ? `quotes/${existingId}` : 'quotes';
+    const activeUid = requireUid(path, existingId ? OperationType.UPDATE : OperationType.CREATE);
+    const clean = sanitizeQuotePayload({ ...data, ownerId: activeUid });
     try {
       if (existingId) {
         const { ownerId: _o, ...updatable } = clean;
-        await updateDoc(doc(db, 'quotes', existingId), {
-          ...updatable,
-          updatedAt: serverTimestamp(),
+        await safeUpdateOrRepairDoc({
+          ref: doc(db, 'quotes', existingId),
+          patch: updatable,
+          activeUid,
+          fullClean: clean,
         });
       } else {
         await addDoc(collection(db, 'quotes'), {
@@ -991,11 +1156,12 @@ function WorkspaceApp() {
       }
       showToast(t.savedSuccess);
     } catch (error) {
-      notifyWriteError(error, existingId ? OperationType.UPDATE : OperationType.CREATE, 'quotes');
+      notifyWriteError(error, existingId ? OperationType.UPDATE : OperationType.CREATE, path);
     }
   };
 
   const handleDeleteQuote = async (quote: QuoteRecord) => {
+    requireUid(`quotes/${quote.id}`, OperationType.DELETE);
     try {
       await deleteDoc(doc(db, 'quotes', quote.id));
       showToast(t.savedSuccess);
@@ -1005,12 +1171,12 @@ function WorkspaceApp() {
   };
 
   const handleConvertQuoteToTicket = async (quote: QuoteRecord) => {
-    if (!uid) return;
+    const activeUid = requireUid('tickets', OperationType.CREATE);
     try {
       let nextNum = generateFallbackTicketNumber(effectiveBusiness.ticketPrefix || 'FC');
       if (effectiveBusiness.numberingMode !== 'manual') {
         const result = await allocateNextTicketNumber(
-          uid,
+          activeUid,
           effectiveBusiness.numberingMode,
           effectiveBusiness.ticketPrefix || 'FC',
           quote.equipmentCategory,
@@ -1019,7 +1185,7 @@ function WorkspaceApp() {
         nextNum = result.allocated;
         setTicketCounter(result.counter);
       }
-      const baseDraft = createEmptyTicketDraft(uid, effectiveBusiness, nextNum);
+      const baseDraft = createEmptyTicketDraft(activeUid, effectiveBusiness, nextNum);
       const summary = quote.items.map((i) => `${i.label} (${i.qty}×)`).join(', ');
       const ticketData = sanitizeTicketPayload({
         ...baseDraft,
@@ -1039,10 +1205,23 @@ function WorkspaceApp() {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      await updateDoc(doc(db, 'quotes', quote.id), {
+      const { id: _qid, createdAt: _qc, updatedAt: _qu, ...quoteFields } = quote;
+      const quoteClean = sanitizeQuotePayload({
+        ...quoteFields,
+        ownerId: activeUid,
         status: 'converted',
         convertedTicketNumber: ticketData.ticketNumber,
-        updatedAt: serverTimestamp(),
+      });
+      const { ownerId: _qo, ...quoteFullUpdatable } = quoteClean;
+      await safeUpdateOrRepairDoc({
+        ref: doc(db, 'quotes', quote.id),
+        patch: {
+          status: 'converted',
+          convertedTicketNumber: ticketData.ticketNumber,
+        },
+        activeUid,
+        fullClean: quoteClean,
+        fullUpdatable: quoteFullUpdatable,
       });
 
       // Automatically deduct matching stock items referenced in quote lines
@@ -1088,14 +1267,17 @@ function WorkspaceApp() {
 
   // --- Inventory (Stock) ---
   const handleSaveInventoryItem = async (data: InventoryItemData, existingId?: string) => {
-    if (!uid) return;
-    const clean = sanitizeInventoryItemPayload({ ...data, ownerId: uid });
+    const path = existingId ? `inventory/${existingId}` : 'inventory';
+    const activeUid = requireUid(path, existingId ? OperationType.UPDATE : OperationType.CREATE);
+    const clean = sanitizeInventoryItemPayload({ ...data, ownerId: activeUid });
     try {
       if (existingId) {
         const { ownerId: _o, ...updatable } = clean;
-        await updateDoc(doc(db, 'inventory', existingId), {
-          ...updatable,
-          updatedAt: serverTimestamp(),
+        await safeUpdateOrRepairDoc({
+          ref: doc(db, 'inventory', existingId),
+          patch: updatable,
+          activeUid,
+          fullClean: clean,
         });
       } else {
         await addDoc(collection(db, 'inventory'), {
@@ -1106,15 +1288,12 @@ function WorkspaceApp() {
       }
       showToast(t.savedSuccess);
     } catch (error) {
-      notifyWriteError(
-        error,
-        existingId ? OperationType.UPDATE : OperationType.CREATE,
-        'inventory',
-      );
+      notifyWriteError(error, existingId ? OperationType.UPDATE : OperationType.CREATE, path);
     }
   };
 
   const handleDeleteInventoryItem = async (item: InventoryItemRecord) => {
+    requireUid(`inventory/${item.id}`, OperationType.DELETE);
     try {
       await deleteDoc(doc(db, 'inventory', item.id));
       showToast(t.savedSuccess);
@@ -1124,14 +1303,26 @@ function WorkspaceApp() {
   };
 
   const handleAdjustInventoryQty = async (item: InventoryItemRecord, delta: number) => {
+    const path = `inventory/${item.id}`;
+    const activeUid = requireUid(path, OperationType.UPDATE);
     const nextQty = Math.max(0, Number((item.quantity + delta).toFixed(2)));
+    const { id: _id, createdAt: _c, updatedAt: _u, ...itemFields } = item;
+    const clean = sanitizeInventoryItemPayload({
+      ...itemFields,
+      ownerId: activeUid,
+      quantity: nextQty,
+    });
+    const { ownerId: _o, ...fullUpdatable } = clean;
     try {
-      await updateDoc(doc(db, 'inventory', item.id), {
-        quantity: nextQty,
-        updatedAt: serverTimestamp(),
+      await safeUpdateOrRepairDoc({
+        ref: doc(db, 'inventory', item.id),
+        patch: { quantity: clean.quantity },
+        activeUid,
+        fullClean: clean,
+        fullUpdatable,
       });
     } catch (error) {
-      notifyWriteError(error, OperationType.UPDATE, `inventory/${item.id}`);
+      notifyWriteError(error, OperationType.UPDATE, path);
     }
   };
 
@@ -1144,12 +1335,12 @@ function WorkspaceApp() {
   };
 
   const handleSellInventoryItem = async (payload: InventorySalePayload) => {
-    if (!uid) return;
+    const activeUid = requireUid('tickets', OperationType.CREATE);
     try {
       let nextNum = generateFallbackTicketNumber('VNT');
       if (effectiveBusiness.numberingMode !== 'manual') {
         const result = await allocateNextTicketNumber(
-          uid,
+          activeUid,
           effectiveBusiness.numberingMode,
           effectiveBusiness.ticketPrefix || 'FC',
           'autre',
@@ -1160,7 +1351,7 @@ function WorkspaceApp() {
       }
       const total = Math.max(0, Number((payload.qty * payload.unitPrice).toFixed(2)));
       const paid = Math.max(0, Math.min(total, Number(payload.paidAmount) || 0));
-      const baseDraft = createEmptyTicketDraft(uid, effectiveBusiness, nextNum);
+      const baseDraft = createEmptyTicketDraft(activeUid, effectiveBusiness, nextNum);
       const itemLabel = `${payload.item.name} (${payload.qty} ${payload.item.unit})`;
       const ticketData = sanitizeTicketPayload({
         ...baseDraft,
@@ -1200,14 +1391,17 @@ function WorkspaceApp() {
 
   // --- Maintenance Contracts ---
   const handleSaveContract = async (data: MaintenanceContractData, existingId?: string) => {
-    if (!uid) return;
-    const clean = sanitizeContractPayload({ ...data, ownerId: uid });
+    const path = existingId ? `contracts/${existingId}` : 'contracts';
+    const activeUid = requireUid(path, existingId ? OperationType.UPDATE : OperationType.CREATE);
+    const clean = sanitizeContractPayload({ ...data, ownerId: activeUid });
     try {
       if (existingId) {
         const { ownerId: _o, ...updatable } = clean;
-        await updateDoc(doc(db, 'contracts', existingId), {
-          ...updatable,
-          updatedAt: serverTimestamp(),
+        await safeUpdateOrRepairDoc({
+          ref: doc(db, 'contracts', existingId),
+          patch: updatable,
+          activeUid,
+          fullClean: clean,
         });
       } else {
         await addDoc(collection(db, 'contracts'), {
@@ -1218,15 +1412,12 @@ function WorkspaceApp() {
       }
       showToast(t.savedSuccess);
     } catch (error) {
-      notifyWriteError(
-        error,
-        existingId ? OperationType.UPDATE : OperationType.CREATE,
-        'contracts',
-      );
+      notifyWriteError(error, existingId ? OperationType.UPDATE : OperationType.CREATE, path);
     }
   };
 
   const handleDeleteContract = async (contract: MaintenanceContractRecord) => {
+    requireUid(`contracts/${contract.id}`, OperationType.DELETE);
     try {
       await deleteDoc(doc(db, 'contracts', contract.id));
       showToast(t.savedSuccess);
@@ -1236,6 +1427,8 @@ function WorkspaceApp() {
   };
 
   const handleLogContractVisit = async (contract: MaintenanceContractRecord) => {
+    const path = `contracts/${contract.id}`;
+    const activeUid = requireUid(path, OperationType.UPDATE);
     const freqMonths =
       contract.frequency === 'monthly'
         ? 1
@@ -1246,42 +1439,77 @@ function WorkspaceApp() {
             : 12;
     const today = new Date().toISOString().slice(0, 10);
     const nextVisit = addMonthsToIsoDate(contract.nextVisitDate || today, freqMonths);
+    const { id: _id, createdAt: _c, updatedAt: _u, ...contractFields } = contract;
+    const clean = sanitizeContractPayload({
+      ...contractFields,
+      ownerId: activeUid,
+      visitsDone: contract.visitsDone + 1,
+      nextVisitDate: nextVisit,
+    });
+    const { ownerId: _o, ...fullUpdatable } = clean;
     try {
-      await updateDoc(doc(db, 'contracts', contract.id), {
-        visitsDone: contract.visitsDone + 1,
-        nextVisitDate: nextVisit,
-        updatedAt: serverTimestamp(),
+      await safeUpdateOrRepairDoc({
+        ref: doc(db, 'contracts', contract.id),
+        patch: {
+          visitsDone: clean.visitsDone,
+          nextVisitDate: clean.nextVisitDate,
+        },
+        activeUid,
+        fullClean: clean,
+        fullUpdatable,
       });
-      showToast(uiLang === 'fr' ? `Visite enregistrée · prochaine : ${nextVisit}` : `تم تسجيل الزيارة · القادمة: ${nextVisit}`);
+      showToast(
+        uiLang === 'fr'
+          ? `Visite enregistrée · prochaine : ${nextVisit}`
+          : `تم تسجيل الزيارة · القادمة: ${nextVisit}`,
+      );
     } catch (error) {
-      notifyWriteError(error, OperationType.UPDATE, `contracts/${contract.id}`);
+      notifyWriteError(error, OperationType.UPDATE, path);
     }
   };
 
   const handleRenewContract = async (contract: MaintenanceContractRecord) => {
+    const path = `contracts/${contract.id}`;
+    const activeUid = requireUid(path, OperationType.UPDATE);
     const newEnd = addMonthsToIsoDate(contract.endDate, 12);
+    const { id: _id, createdAt: _c, updatedAt: _u, ...contractFields } = contract;
+    const clean = sanitizeContractPayload({
+      ...contractFields,
+      ownerId: activeUid,
+      endDate: newEnd,
+      status: 'active',
+    });
+    const { ownerId: _o, ...fullUpdatable } = clean;
     try {
-      await updateDoc(doc(db, 'contracts', contract.id), {
-        endDate: newEnd,
-        status: 'active',
-        updatedAt: serverTimestamp(),
+      await safeUpdateOrRepairDoc({
+        ref: doc(db, 'contracts', contract.id),
+        patch: {
+          endDate: clean.endDate,
+          status: 'active',
+        },
+        activeUid,
+        fullClean: clean,
+        fullUpdatable,
       });
       showToast(uiLang === 'fr' ? `Renouvelé jusqu’au ${newEnd}` : `تم التجديد حتى ${newEnd}`);
     } catch (error) {
-      notifyWriteError(error, OperationType.UPDATE, `contracts/${contract.id}`);
+      notifyWriteError(error, OperationType.UPDATE, path);
     }
   };
 
   // --- Appointments (Agenda GPS) ---
   const handleSaveAppointment = async (data: AppointmentData, existingId?: string) => {
-    if (!uid) return;
-    const clean = sanitizeAppointmentPayload({ ...data, ownerId: uid });
+    const path = existingId ? `appointments/${existingId}` : 'appointments';
+    const activeUid = requireUid(path, existingId ? OperationType.UPDATE : OperationType.CREATE);
+    const clean = sanitizeAppointmentPayload({ ...data, ownerId: activeUid });
     try {
       if (existingId) {
         const { ownerId: _o, ...updatable } = clean;
-        await updateDoc(doc(db, 'appointments', existingId), {
-          ...updatable,
-          updatedAt: serverTimestamp(),
+        await safeUpdateOrRepairDoc({
+          ref: doc(db, 'appointments', existingId),
+          patch: updatable,
+          activeUid,
+          fullClean: clean,
         });
       } else {
         await addDoc(collection(db, 'appointments'), {
@@ -1292,15 +1520,12 @@ function WorkspaceApp() {
       }
       showToast(t.savedSuccess);
     } catch (error) {
-      notifyWriteError(
-        error,
-        existingId ? OperationType.UPDATE : OperationType.CREATE,
-        'appointments',
-      );
+      notifyWriteError(error, existingId ? OperationType.UPDATE : OperationType.CREATE, path);
     }
   };
 
   const handleDeleteAppointment = async (appt: AppointmentRecord) => {
+    requireUid(`appointments/${appt.id}`, OperationType.DELETE);
     try {
       await deleteDoc(doc(db, 'appointments', appt.id));
       showToast(t.savedSuccess);
@@ -1310,24 +1535,37 @@ function WorkspaceApp() {
   };
 
   const handleSetAppointmentStatus = async (appt: AppointmentRecord, status: AppointmentStatus) => {
+    const path = `appointments/${appt.id}`;
+    const activeUid = requireUid(path, OperationType.UPDATE);
+    const { id: _id, createdAt: _c, updatedAt: _u, ...apptFields } = appt;
+    const clean = sanitizeAppointmentPayload({
+      ...apptFields,
+      ownerId: activeUid,
+      status,
+    });
+    const { ownerId: _o, ...fullUpdatable } = clean;
     try {
-      await updateDoc(doc(db, 'appointments', appt.id), {
-        status,
-        updatedAt: serverTimestamp(),
+      await safeUpdateOrRepairDoc({
+        ref: doc(db, 'appointments', appt.id),
+        patch: { status },
+        activeUid,
+        fullClean: clean,
+        fullUpdatable,
       });
       showToast(t.savedSuccess);
     } catch (error) {
-      notifyWriteError(error, OperationType.UPDATE, `appointments/${appt.id}`);
+      notifyWriteError(error, OperationType.UPDATE, path);
     }
   };
 
   // --- Public Tracking Link (Zero-PII Split Collection) ---
   const handleEnablePublicTracking = async (ticket: ServiceTicketRecord): Promise<string> => {
-    if (!uid) return '';
     const existingSnap = publicSnapshots.find((s) => s.ticketId === ticket.id);
     const token = existingSnap?.token || generatePublicTrackingToken();
+    const path = `publicTickets/${token}`;
+    const activeUid = requireUid(path, OperationType.WRITE);
     const payload = sanitizePublicSnapshotPayload({
-      ownerId: uid,
+      ownerId: activeUid,
       ticketId: ticket.id,
       ticketNumber: ticket.ticketNumber,
       companyName: effectiveBusiness.companyName,
@@ -1353,9 +1591,11 @@ function WorkspaceApp() {
     try {
       if (existingSnap) {
         const { ownerId: _o, ticketId: _tid, ...updatable } = payload;
-        await updateDoc(doc(db, 'publicTickets', token), {
-          ...updatable,
-          updatedAt: serverTimestamp(),
+        await safeUpdateOrRepairDoc({
+          ref: doc(db, 'publicTickets', token),
+          patch: updatable,
+          activeUid,
+          fullClean: payload,
         });
       } else {
         await setDoc(doc(db, 'publicTickets', token), {
@@ -1369,20 +1609,40 @@ function WorkspaceApp() {
       );
       return token;
     } catch (error) {
-      notifyWriteError(error, OperationType.WRITE, `publicTickets/${token}`);
+      notifyWriteError(error, OperationType.WRITE, path);
       return '';
     }
   };
 
   const handleDisablePublicTracking = async (token: string) => {
+    const path = `publicTickets/${token}`;
+    const activeUid = requireUid(path, OperationType.UPDATE);
     try {
-      await updateDoc(doc(db, 'publicTickets', token), {
-        publicEnabled: false,
-        updatedAt: serverTimestamp(),
-      });
+      const existingSnap = publicSnapshots.find((s) => s.token === token);
+      if (existingSnap) {
+        const { token: _tk, createdAt: _c, updatedAt: _u, ...snapFields } = existingSnap;
+        const clean = sanitizePublicSnapshotPayload({
+          ...snapFields,
+          ownerId: activeUid,
+          publicEnabled: false,
+        });
+        const { ownerId: _o, ticketId: _tid, ...fullUpdatable } = clean;
+        await safeUpdateOrRepairDoc({
+          ref: doc(db, 'publicTickets', token),
+          patch: { publicEnabled: false },
+          activeUid,
+          fullClean: clean,
+          fullUpdatable,
+        });
+      } else {
+        await updateDoc(doc(db, 'publicTickets', token), {
+          publicEnabled: false,
+          updatedAt: serverTimestamp(),
+        });
+      }
       showToast(uiLang === 'fr' ? 'Lien de suivi désactivé' : 'تم تعطيل رابط التتبع');
     } catch (error) {
-      notifyWriteError(error, OperationType.UPDATE, `publicTickets/${token}`);
+      notifyWriteError(error, OperationType.UPDATE, path);
     }
   };
 

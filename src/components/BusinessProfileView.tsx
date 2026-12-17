@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Check, MapPin, Phone, Plus, Save, X } from 'lucide-react';
+import { getFriendlyWriteErrorMessage } from '../lib/firebase';
 import { UI_COPY } from '../lib/i18n';
 import { WhatsAppIcon } from './WhatsAppIcon';
 import {
@@ -152,12 +153,8 @@ export function BusinessProfileView({
       savePrinterPrefs({ ...printerPrefs, technicians: form.technicians ?? [] });
       setSavedFlag(true);
       setTimeout(() => setSavedFlag(false), 3000);
-    } catch {
-      setError(
-        isFr
-          ? 'Impossible d’enregistrer les paramètres. Vérifiez votre connexion ou session Google et réessayez.'
-          : 'تعذر حفظ إعدادات المؤسسة. تأكد من الاتصال بالإنترنت أو إعادة تسجيل الدخول ثم أعد المحاولة.',
-      );
+    } catch (err) {
+      setError(getFriendlyWriteErrorMessage(err, uiLang));
       scrollToError();
     }
   };

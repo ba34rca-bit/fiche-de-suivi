@@ -10,6 +10,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { getFriendlyWriteErrorMessage } from '../lib/firebase';
 import {
   ALLOWED_CURRENCIES,
   ALLOWED_INVENTORY_CATEGORIES,
@@ -207,12 +208,8 @@ export function InventoryView({
       setDraft(null);
       setEditingId(null);
       setOriginalQty(0);
-    } catch {
-      setFormError(
-        isFr
-          ? 'Impossible d’enregistrer l’article. Vérifiez votre connexion et réessayez.'
-          : 'تعذر حفظ الصنف. تأكد من الاتصال بالإنترنت وأعد المحاولة.',
-      );
+    } catch (err) {
+      setFormError(getFriendlyWriteErrorMessage(err, uiLang));
     } finally {
       setSaving(false);
     }
@@ -263,12 +260,8 @@ export function InventoryView({
         }
       }
       setRestockItem(null);
-    } catch {
-      setRestockError(
-        isFr
-          ? 'Impossible de valider l’entrée en stock. Réessayez.'
-          : 'تعذر تأكيد تزويد المخزون. أعد المحاولة.',
-      );
+    } catch (err) {
+      setRestockError(getFriendlyWriteErrorMessage(err, uiLang));
     } finally {
       setRestocking(false);
     }
@@ -304,12 +297,8 @@ export function InventoryView({
         note: sellNote.trim(),
       });
       setSellItem(null);
-    } catch {
-      setSellError(
-        isFr
-          ? 'Impossible d’enregistrer la vente. Vérifiez votre connexion et réessayez.'
-          : 'تعذر تسجيل عملية البيع. تأكد من الاتصال بالإنترنت وأعد المحاولة.',
-      );
+    } catch (err) {
+      setSellError(getFriendlyWriteErrorMessage(err, uiLang));
     } finally {
       setSelling(false);
     }

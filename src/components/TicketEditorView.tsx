@@ -11,6 +11,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { getFriendlyWriteErrorMessage } from '../lib/firebase';
 import { STATUS_META, UI_COPY, getStatusLabel } from '../lib/i18n';
 import {
   CATEGORY_OPTIONS,
@@ -324,12 +325,8 @@ export function TicketEditorView({
         printAfter,
         usedStock.length > 0 ? usedStock.map((u) => ({ item: u.item, qty: u.qty })) : undefined,
       );
-    } catch {
-      setError(
-        uiLang === 'ar'
-          ? 'تعذر حفظ التذكرة. تأكد من الاتصال بالإنترنت أو إعادة تسجيل الدخول ثم أعد المحاولة.'
-          : 'Impossible d’enregistrer la fiche. Vérifiez votre connexion ou session Google puis réessayez.',
-      );
+    } catch (err) {
+      setError(getFriendlyWriteErrorMessage(err, uiLang));
       setTimeout(() => {
         errorBannerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }, 40);

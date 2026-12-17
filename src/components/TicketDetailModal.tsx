@@ -30,7 +30,12 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { OperationType, db, handleFirestoreError } from '../lib/firebase';
+import {
+  OperationType,
+  db,
+  getFriendlyWriteErrorMessage,
+  handleFirestoreError,
+} from '../lib/firebase';
 import { STATUS_META, UI_COPY, getStatusLabel } from '../lib/i18n';
 import {
   type DevicePhotoTag,
@@ -361,11 +366,7 @@ export function TicketDetailModal({
       setLastAutoCost(null);
       setLastAutoSummary(null);
     } catch (err) {
-      setEntryError(
-        isFr
-          ? 'Impossible d’enregistrer l’intervention. Vérifiez votre connexion.'
-          : 'تعذر حفظ التدخل. تأكد من الاتصال بالإنترنت وأعد المحاولة.',
-      );
+      setEntryError(getFriendlyWriteErrorMessage(err, uiLang));
       console.error('Intervention save error:', err);
     } finally {
       setSavingEntry(false);

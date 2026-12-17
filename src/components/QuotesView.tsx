@@ -13,6 +13,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { getFriendlyWriteErrorMessage } from '../lib/firebase';
 import { CATEGORY_OPTIONS } from '../lib/presets';
 import {
   ALLOWED_CURRENCIES,
@@ -377,12 +378,8 @@ export function QuotesView({
       await onSaveQuote(clean, editingId ?? undefined);
       setDraft(null);
       setEditingId(null);
-    } catch {
-      setFormError(
-        isFr
-          ? 'Impossible d’enregistrer le devis. Vérifiez votre connexion et réessayez.'
-          : 'تعذر حفظ عرض السعر. تأكد من الاتصال بالإنترنت وأعد المحاولة.',
-      );
+    } catch (err) {
+      setFormError(getFriendlyWriteErrorMessage(err, uiLang));
     } finally {
       setSaving(false);
     }

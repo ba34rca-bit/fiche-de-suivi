@@ -10,6 +10,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { getFriendlyWriteErrorMessage } from '../lib/firebase';
 import { loadPrinterPrefs } from '../lib/printerPrefs';
 import {
   ALLOWED_APPOINTMENT_STATUSES,
@@ -192,12 +193,8 @@ export function AgendaView({
       await onSaveAppointment(sanitizeAppointmentPayload({ ...draft, ownerId }), editingId ?? undefined);
       setDraft(null);
       setEditingId(null);
-    } catch {
-      setFormError(
-        isFr
-          ? 'Impossible d’enregistrer le rendez-vous. Vérifiez votre connexion et réessayez.'
-          : 'تعذر حفظ الموعد. تأكد من الاتصال بالإنترنت وأعد المحاولة.',
-      );
+    } catch (err) {
+      setFormError(getFriendlyWriteErrorMessage(err, uiLang));
     } finally {
       setSaving(false);
     }

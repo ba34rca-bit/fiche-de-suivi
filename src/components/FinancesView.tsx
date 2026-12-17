@@ -11,6 +11,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { getFriendlyWriteErrorMessage } from '../lib/firebase';
 import { ALLOWED_EXPENSE_CATEGORIES, REGEX_PATTERNS, formatCurrencyCode, formatMoney } from '../lib/validation';
 import type {
   BusinessProfileData,
@@ -417,12 +418,8 @@ export function FinancesView({
         }
       }
       resetExpenseForm();
-    } catch {
-      setFormError(
-        isFr
-          ? 'Impossible d’enregistrer la dépense. Vérifiez votre connexion et réessayez.'
-          : 'تعذر حفظ المصروف. تأكد من الاتصال بالإنترنت وأعد المحاولة.',
-      );
+    } catch (err) {
+      setFormError(getFriendlyWriteErrorMessage(err, uiLang));
     } finally {
       setSavingExpense(false);
     }

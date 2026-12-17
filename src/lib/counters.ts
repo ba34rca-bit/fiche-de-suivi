@@ -1,6 +1,6 @@
-import { doc, runTransaction, serverTimestamp } from 'firebase/firestore';
+import { deleteDoc, doc, getDoc, runTransaction, serverTimestamp, setDoc } from 'firebase/firestore';
 import type { EquipmentCategory, NumberingMode, TicketCounterData } from '../types';
-import { OperationType, db, handleFirestoreError } from './firebase';
+import { OperationType, auth, db, handleFirestoreError, isPermissionDeniedError } from './firebase';
 import { CATEGORY_CODE_PREFIX, formatSequentialNumber } from './validation';
 
 const CATEGORY_FIELD_MAP: Record<
@@ -156,6 +156,17 @@ export async function allocateNextTicketNumber(
         base[CATEGORY_FIELD_MAP[category]] = nextVal;
       } else {
         base.seq = nextVal;
+      }
+      if (isPermissionDeniedError(error) && auth.currentUser?.uid === uid && auth.currentUser?.emailVerified) {
+        try {
+          const snap = await getDoc(ref);
+          if (snap.exists() && (!snap.data()?.ownerId || snap.data()?.ownerId === uid)) {
+            await deleteDoc(ref);
+          }
+          await setDoc(ref, { ...base, updatedAt: serverTimestamp() });
+        } catch {
+          // Best-effort counter repair; keep local allocation so ticket save proceeds
+        }
       }
       return { allocated: formatSequentialNumber(prefix, nextVal), counter: base };
     }

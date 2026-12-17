@@ -12,6 +12,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { getFriendlyWriteErrorMessage } from '../lib/firebase';
 import {
   ALLOWED_CONTRACT_FREQUENCIES,
   ALLOWED_CONTRACT_STATUSES,
@@ -188,12 +189,8 @@ export function ContractsView({
       await onSaveContract(sanitizeContractPayload({ ...draft, ownerId }), editingId ?? undefined);
       setDraft(null);
       setEditingId(null);
-    } catch {
-      setFormError(
-        isFr
-          ? 'Impossible d’enregistrer le contrat. Vérifiez votre connexion et réessayez.'
-          : 'تعذر حفظ العقد. تأكد من الاتصال بالإنترنت وأعد المحاولة.',
-      );
+    } catch (err) {
+      setFormError(getFriendlyWriteErrorMessage(err, uiLang));
     } finally {
       setSaving(false);
     }

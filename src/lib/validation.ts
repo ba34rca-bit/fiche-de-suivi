@@ -414,13 +414,12 @@ export function sanitizeQuotePayload(input: QuoteData): QuoteData {
       unitPrice: Number(clampNum(Number(item.unitPrice), 0, FIELD_LIMITS.costMax).toFixed(2)),
     }))
     .filter((item) => item.label.length > 0);
-  const subtotal = Number(
-    items.reduce((sum, item) => sum + item.qty * item.unitPrice, 0).toFixed(2),
-  );
+  const rawSubtotal = items.reduce((sum, item) => sum + item.qty * item.unitPrice, 0);
+  const subtotal = Number(clampNum(rawSubtotal, 0, 100000000).toFixed(2));
   const discount = Number(clampNum(Number(input.discount), 0, FIELD_LIMITS.costMax).toFixed(2));
   const taxRate = Number(clampNum(Number(input.taxRate), 0, 100).toFixed(2));
   const taxable = Math.max(0, subtotal - discount);
-  const total = Number((taxable + taxable * (taxRate / 100)).toFixed(2));
+  const total = Number(clampNum(taxable + taxable * (taxRate / 100), 0, 100000000).toFixed(2));
 
   const rawConverted = (input.convertedTicketNumber ?? '')
     .toUpperCase()
