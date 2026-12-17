@@ -113,6 +113,7 @@ export function InventoryView({
   const [syncExpenseOnSave, setSyncExpenseOnSave] = useState(true);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<'name', string>>>({});
 
   // Quick restock modal state
   const [restockItem, setRestockItem] = useState<InventoryItemRecord | null>(null);
@@ -121,6 +122,7 @@ export function InventoryView({
   const [restockRecordExpense, setRestockRecordExpense] = useState<boolean>(true);
   const [restocking, setRestocking] = useState(false);
   const [restockError, setRestockError] = useState('');
+  const [restockFieldError, setRestockFieldError] = useState('');
 
   // Quick direct sale modal state (Stock -> Finances & Archive)
   const [sellItem, setSellItem] = useState<InventoryItemRecord | null>(null);
@@ -133,6 +135,7 @@ export function InventoryView({
   const [sellNote, setSellNote] = useState<string>('');
   const [selling, setSelling] = useState(false);
   const [sellError, setSellError] = useState('');
+  const [sellFieldError, setSellFieldError] = useState('');
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -168,8 +171,18 @@ export function InventoryView({
     e.preventDefault();
     if (!draft) return;
     setFormError('');
+    setFieldErrors({});
     if (!draft.name.trim()) {
-      setFormError(isFr ? 'Veuillez saisir la désignation de l’article.' : 'يرجى إدخال اسم الصنف.');
+      const msg = isFr ? 'Veuillez saisir la désignation de l’article.' : 'يرجى إدخال اسم الصنف.';
+      setFieldErrors({ name: msg });
+      setFormError(msg);
+      setTimeout(() => {
+        const el = document.getElementById('inv-field-name');
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          el.focus();
+        }
+      }, 40);
       return;
     }
     setSaving(true);
@@ -208,8 +221,14 @@ export function InventoryView({
     e.preventDefault();
     if (!restockItem) return;
     setRestockError('');
+    setRestockFieldError('');
     if (restockQty <= 0) {
-      setRestockError(isFr ? 'La quantité ajoutée doit être supérieure à 0.' : 'يجب أن تكون الكمية أكبر من 0.');
+      const msg = isFr
+        ? 'La quantité ajoutée doit être supérieure à 0.'
+        : 'يجب أن تكون الكمية أكبر من 0.';
+      setRestockFieldError(msg);
+      setRestockError(msg);
+      setTimeout(() => document.getElementById('inv-field-restockQty')?.focus(), 40);
       return;
     }
     setRestocking(true);
@@ -258,8 +277,14 @@ export function InventoryView({
     e.preventDefault();
     if (!sellItem || !onSellItem) return;
     setSellError('');
+    setSellFieldError('');
     if (sellQty <= 0) {
-      setSellError(isFr ? 'La quantité vendue doit être supérieure à 0.' : 'يجب أن تكون الكمية المباعة أكبر من 0.');
+      const msg = isFr
+        ? 'La quantité vendue doit être supérieure à 0.'
+        : 'يجب أن تكون الكمية المباعة أكبر من 0.';
+      setSellFieldError(msg);
+      setSellError(msg);
+      setTimeout(() => document.getElementById('inv-field-sellQty')?.focus(), 40);
       return;
     }
     setSelling(true);
@@ -306,6 +331,7 @@ export function InventoryView({
           type="button"
           onClick={() => {
             setFormError('');
+            setFieldErrors({});
             setEditingId(null);
             setOriginalQty(0);
             setSyncExpenseOnSave(true);
@@ -397,6 +423,7 @@ export function InventoryView({
             type="button"
             onClick={() => {
               setFormError('');
+              setFieldErrors({});
               setEditingId(null);
               setOriginalQty(0);
               setSyncExpenseOnSave(true);
@@ -492,6 +519,7 @@ export function InventoryView({
                               type="button"
                               onClick={() => {
                                 setSellError('');
+                                setSellFieldError('');
                                 setSellItem(item);
                                 setSellQty(1);
                                 setSellUnitPrice(item.salePrice || item.unitCost || 0);
@@ -512,6 +540,7 @@ export function InventoryView({
                             type="button"
                             onClick={() => {
                               setRestockError('');
+                              setRestockFieldError('');
                               setRestockItem(item);
                               setRestockQty(1);
                               setRestockUnitCost(item.unitCost || 0);
@@ -527,6 +556,7 @@ export function InventoryView({
                             type="button"
                             onClick={() => {
                               setFormError('');
+                              setFieldErrors({});
                               const { id, createdAt: _c, updatedAt: _u, ...rest } = item;
                               setEditingId(id);
                               setOriginalQty(item.quantity);
@@ -593,15 +623,34 @@ export function InventoryView({
               )}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <label className="block sm:col-span-2">
-                  <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Désignation *' : 'اسم الصنف *'}</span>
+                  <span
+                    className={`block font-medium mb-1 ${
+                      fieldErrors.name ? 'text-red-700 font-semibold' : 'text-slate-600'
+                    }`}
+                  >
+                    {isFr ? 'Désignation *' : 'اسم الصنف *'}
+                  </span>
                   <input
+                    id="inv-field-name"
                     type="text"
                     required
                     value={draft.name}
-                    onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                    onChange={(e) => {
+                      if (fieldErrors.name) setFieldErrors({});
+                      setDraft({ ...draft, name: e.target.value });
+                    }}
                     placeholder={isFr ? 'Ex: Gaz R410A (11.3kg), Condensateur 35µF...' : 'مثال: غاز R410A، مكثف 35µF...'}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg"
+                    className={`w-full px-3 py-2 border rounded-lg focus:outline-none ${
+                      fieldErrors.name
+                        ? 'border-red-500 bg-red-50/40 focus:border-red-600 ring-2 ring-red-100'
+                        : 'border-slate-200 focus:border-slate-900'
+                    }`}
                   />
+                  {fieldErrors.name && (
+                    <span className="block text-[11px] font-medium text-red-600 mt-1">
+                      {fieldErrors.name}
+                    </span>
+                  )}
                 </label>
                 <label className="block">
                   <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Réf / SKU' : 'الرمز'}</span>
@@ -811,19 +860,36 @@ export function InventoryView({
               )}
               <div className="grid grid-cols-2 gap-3">
                 <label className="block">
-                  <span className="block font-medium text-slate-600 mb-1">
-                    {isFr ? `Quantité ajoutée (${restockItem.unit})` : `الكمية المضافة (${UNIT_LABEL[restockItem.unit].ar})`}
+                  <span
+                    className={`block font-medium mb-1 ${
+                      restockFieldError ? 'text-red-700 font-semibold' : 'text-slate-600'
+                    }`}
+                  >
+                    {isFr ? `Quantité ajoutée (${restockItem.unit}) *` : `الكمية المضافة (${UNIT_LABEL[restockItem.unit].ar}) *`}
                   </span>
                   <input
+                    id="inv-field-restockQty"
                     type="number"
                     min={0}
                     step="any"
                     dir="ltr"
                     required
                     value={restockQty}
-                    onChange={(e) => setRestockQty(Math.max(0, Number(e.target.value) || 0))}
-                    className="w-full px-3 py-2 font-mono border border-slate-200 rounded-lg"
+                    onChange={(e) => {
+                      if (restockFieldError) setRestockFieldError('');
+                      setRestockQty(Math.max(0, Number(e.target.value) || 0));
+                    }}
+                    className={`w-full px-3 py-2 font-mono border rounded-lg focus:outline-none ${
+                      restockFieldError
+                        ? 'border-red-500 bg-red-50/40 focus:border-red-600 ring-2 ring-red-100'
+                        : 'border-slate-200 focus:border-slate-900'
+                    }`}
                   />
+                  {restockFieldError && (
+                    <span className="block text-[11px] font-medium text-red-600 mt-1">
+                      {restockFieldError}
+                    </span>
+                  )}
                 </label>
                 <label className="block">
                   <span className="block font-medium text-slate-600 mb-1">
@@ -874,7 +940,7 @@ export function InventoryView({
               </button>
               <button
                 type="submit"
-                disabled={restocking || restockQty <= 0}
+                disabled={restocking}
                 className="px-5 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-60"
               >
                 {restocking ? '...' : isFr ? 'Valider l’entrée' : 'تأكيد الإضافة'}
@@ -921,21 +987,38 @@ export function InventoryView({
               )}
               <div className="grid grid-cols-2 gap-3">
                 <label className="block">
-                  <span className="block font-medium text-slate-600 mb-1">
+                  <span
+                    className={`block font-medium mb-1 ${
+                      sellFieldError ? 'text-red-700 font-semibold' : 'text-slate-600'
+                    }`}
+                  >
                     {isFr
-                      ? `Quantité vendue (${sellItem.unit})`
-                      : `الكمية المباعة (${UNIT_LABEL[sellItem.unit].ar})`}
+                      ? `Quantité vendue (${sellItem.unit}) *`
+                      : `الكمية المباعة (${UNIT_LABEL[sellItem.unit].ar}) *`}
                   </span>
                   <input
+                    id="inv-field-sellQty"
                     type="number"
                     min={0}
                     step="any"
                     dir="ltr"
                     required
                     value={sellQty}
-                    onChange={(e) => setSellQty(Math.max(0, Number(e.target.value) || 0))}
-                    className="w-full px-3 py-2 font-mono border border-slate-200 rounded-lg"
+                    onChange={(e) => {
+                      if (sellFieldError) setSellFieldError('');
+                      setSellQty(Math.max(0, Number(e.target.value) || 0));
+                    }}
+                    className={`w-full px-3 py-2 font-mono border rounded-lg focus:outline-none ${
+                      sellFieldError
+                        ? 'border-red-500 bg-red-50/40 focus:border-red-600 ring-2 ring-red-100'
+                        : 'border-slate-200 focus:border-slate-900'
+                    }`}
                   />
+                  {sellFieldError && (
+                    <span className="block text-[11px] font-medium text-red-600 mt-1">
+                      {sellFieldError}
+                    </span>
+                  )}
                 </label>
                 <label className="block">
                   <span className="block font-medium text-slate-600 mb-1">
@@ -1087,7 +1170,7 @@ export function InventoryView({
               </button>
               <button
                 type="submit"
-                disabled={selling || sellQty <= 0}
+                disabled={selling}
                 className="px-5 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-60"
               >
                 {selling ? '...' : isFr ? 'Valider la vente' : 'تأكيد البيع'}

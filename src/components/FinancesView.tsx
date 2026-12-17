@@ -11,7 +11,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { ALLOWED_EXPENSE_CATEGORIES, formatMoney } from '../lib/validation';
+import { ALLOWED_EXPENSE_CATEGORIES, REGEX_PATTERNS, formatMoney } from '../lib/validation';
 import type {
   BusinessProfileData,
   CurrencyCode,
@@ -132,6 +132,9 @@ export function FinancesView({
   const [expNote, setExpNote] = useState('');
   const [savingExpense, setSavingExpense] = useState(false);
   const [formError, setFormError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<Record<'expDate' | 'expLabel' | 'expAmount' | 'stockAddQty', string>>
+  >({});
   const [collectingId, setCollectingId] = useState<string | null>(null);
 
   // Optional Finance -> Stock bidirectional sync state
@@ -277,8 +280,18 @@ export function FinancesView({
   const isStockEligibleCategory =
     expCategory === 'gaz' || expCategory === 'pieces' || expCategory === 'outillage';
 
+  const clearFieldError = (key: 'expDate' | 'expLabel' | 'expAmount' | 'stockAddQty') => {
+    setFieldErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
+
   const resetExpenseForm = () => {
     setFormError('');
+    setFieldErrors({});
     setEditingExpenseId(null);
     setExpDate(new Date().toISOString().slice(0, 10));
     setExpCategory('gaz');
@@ -294,6 +307,7 @@ export function FinancesView({
 
   const startEditExpense = (ex: ExpenseEntryRecord) => {
     setFormError('');
+    setFieldErrors({});
     setEditingExpenseId(ex.id);
     setExpDate(ex.date);
     setExpCategory(ex.category);
@@ -307,15 +321,46 @@ export function FinancesView({
   const handleSubmitExpense = async (e: FormEvent) => {
     e.preventDefault();
     setFormError('');
+    setFieldErrors({});
     const numericAmount = Number(expAmount);
+    const nextErrors: Partial<
+      Record<'expDate' | 'expLabel' | 'expAmount' | 'stockAddQty', string>
+    > = {};
+
+    if (!REGEX_PATTERNS.date.test(expDate)) {
+      nextErrors.expDate = isFr ? 'Date requise.' : 'التاريخ إلزامي.';
+    }
     if (!expLabel.trim()) {
-      setFormError(isFr ? 'Veuillez saisir le libellé de la dépense.' : 'يرجى إدخال بيان المصروف.');
-      return;
+      nextErrors.expLabel = isFr
+        ? 'Veuillez saisir le libellé de la dépense.'
+        : 'يرجى إدخال بيان المصروف.';
     }
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
-      setFormError(
-        isFr ? 'Veuillez saisir un montant valide supérieur à 0.' : 'يرجى إدخال مبلغ صحيح أكبر من 0.',
-      );
+      nextErrors.expAmount = isFr
+        ? 'Montant valide supérieur à 0 requis.'
+        : 'يرجى إدخال مبلغ صحيح أكبر من 0.';
+    }
+    if (
+      !editingExpenseId &&
+      syncToStock &&
+      isStockEligibleCategory &&
+      onSyncStockFromExpense &&
+      stockAddQty <= 0
+    ) {
+      nextErrors.stockAddQty = isFr ? 'Quantité > 0 requise.' : 'الكمية يجب أن تكون أكبر من 0.';
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      setFormError(Object.values(nextErrors)[0] || '');
+      const firstKey = Object.keys(nextErrors)[0];
+      setTimeout(() => {
+        const el = firstKey ? document.getElementById(`fin-field-${firstKey}`) : null;
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          el.focus();
+        }
+      }, 40);
       return;
     }
     setSavingExpense(true);
@@ -702,16 +747,33 @@ export function FinancesView({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-start">
             <label className="lg:col-span-2 block">
-              <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+              <span
+                className={`block text-[11px] font-semibold mb-1 ${
+                  fieldErrors.expDate ? 'text-red-700' : 'text-slate-600'
+                }`}
+              >
                 {isFr ? 'Date *' : 'التاريخ *'}
               </span>
               <input
+                id="fin-field-expDate"
                 type="date"
                 value={expDate}
-                onChange={(e) => setExpDate(e.target.value)}
+                onChange={(e) => {
+                  clearFieldError('expDate');
+                  setExpDate(e.target.value);
+                }}
                 required
-                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
+                className={`w-full px-3 py-2 text-xs font-mono border rounded-xl focus:bg-white focus:outline-none ${
+                  fieldErrors.expDate
+                    ? 'border-red-500 bg-red-50/40 focus:border-red-600 ring-2 ring-red-100'
+                    : 'bg-slate-50 border-slate-200 focus:border-slate-900'
+                }`}
               />
+              {fieldErrors.expDate && (
+                <span className="block text-[11px] font-medium text-red-600 mt-1">
+                  {fieldErrors.expDate}
+                </span>
+              )}
             </label>
 
             <label className="lg:col-span-2 block">
@@ -732,37 +794,71 @@ export function FinancesView({
             </label>
 
             <label className="lg:col-span-3 block">
-              <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+              <span
+                className={`block text-[11px] font-semibold mb-1 ${
+                  fieldErrors.expLabel ? 'text-red-700' : 'text-slate-600'
+                }`}
+              >
                 {isFr ? 'Libellé / Description *' : 'بيان المصروف *'}
               </span>
               <input
+                id="fin-field-expLabel"
                 type="text"
                 maxLength={100}
                 required
                 value={expLabel}
-                onChange={(e) => setExpLabel(e.target.value)}
+                onChange={(e) => {
+                  clearFieldError('expLabel');
+                  setExpLabel(e.target.value);
+                }}
                 placeholder={
                   isFr ? 'Ex : Bouteille R32 10kg, condensateur...' : 'مثال: قارورة غاز R32، مكثف، وقود...'
                 }
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
+                className={`w-full px-3 py-2 text-xs border rounded-xl focus:bg-white focus:outline-none ${
+                  fieldErrors.expLabel
+                    ? 'border-red-500 bg-red-50/40 focus:border-red-600 ring-2 ring-red-100'
+                    : 'bg-slate-50 border-slate-200 focus:border-slate-900'
+                }`}
               />
+              {fieldErrors.expLabel && (
+                <span className="block text-[11px] font-medium text-red-600 mt-1">
+                  {fieldErrors.expLabel}
+                </span>
+              )}
             </label>
 
             <label className="lg:col-span-2 block">
-              <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+              <span
+                className={`block text-[11px] font-semibold mb-1 ${
+                  fieldErrors.expAmount ? 'text-red-700' : 'text-slate-600'
+                }`}
+              >
                 {isFr ? `Montant (${currency}) *` : `المبلغ (${currency}) *`}
               </span>
               <input
+                id="fin-field-expAmount"
                 type="number"
                 min={0.01}
                 step="any"
                 dir="ltr"
                 required
                 value={expAmount}
-                onChange={(e) => setExpAmount(e.target.value)}
+                onChange={(e) => {
+                  clearFieldError('expAmount');
+                  setExpAmount(e.target.value);
+                }}
                 placeholder="0.00"
-                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
+                className={`w-full px-3 py-2 text-xs font-mono border rounded-xl focus:bg-white focus:outline-none ${
+                  fieldErrors.expAmount
+                    ? 'border-red-500 bg-red-50/40 focus:border-red-600 ring-2 ring-red-100'
+                    : 'bg-slate-50 border-slate-200 focus:border-slate-900'
+                }`}
               />
+              {fieldErrors.expAmount && (
+                <span className="block text-[11px] font-medium text-red-600 mt-1">
+                  {fieldErrors.expAmount}
+                </span>
+              )}
             </label>
 
             <label className="lg:col-span-2 block">
@@ -824,6 +920,7 @@ export function FinancesView({
                         setStockTargetId(val);
                         const chosen = inventory.find((it) => it.id === val);
                         if (chosen && !expLabel.trim()) {
+                          clearFieldError('expLabel');
                           setExpLabel(chosen.name);
                         }
                       }}
@@ -841,18 +938,35 @@ export function FinancesView({
                   </label>
 
                   <label className="sm:col-span-2 block">
-                    <span className="block text-[11px] font-medium text-slate-600 mb-1">
-                      {isFr ? 'Qté achetée' : 'الكمية'}
+                    <span
+                      className={`block text-[11px] font-medium mb-1 ${
+                        fieldErrors.stockAddQty ? 'text-red-700 font-semibold' : 'text-slate-600'
+                      }`}
+                    >
+                      {isFr ? 'Qté achetée *' : 'الكمية *'}
                     </span>
                     <input
+                      id="fin-field-stockAddQty"
                       type="number"
                       min={0}
                       step="any"
                       dir="ltr"
                       value={stockAddQty}
-                      onChange={(e) => setStockAddQty(Math.max(0, Number(e.target.value) || 0))}
-                      className="w-full px-2.5 py-1.5 font-mono bg-white border border-slate-200 rounded-lg"
+                      onChange={(e) => {
+                        clearFieldError('stockAddQty');
+                        setStockAddQty(Math.max(0, Number(e.target.value) || 0));
+                      }}
+                      className={`w-full px-2.5 py-1.5 font-mono border rounded-lg focus:outline-none ${
+                        fieldErrors.stockAddQty
+                          ? 'border-red-500 bg-red-50/40 focus:border-red-600 ring-2 ring-red-100'
+                          : 'bg-white border-slate-200 focus:border-slate-900'
+                      }`}
                     />
+                    {fieldErrors.stockAddQty && (
+                      <span className="block text-[10px] font-medium text-red-600 mt-1">
+                        {fieldErrors.stockAddQty}
+                      </span>
+                    )}
                   </label>
 
                   {stockTargetId === '__new__' && (

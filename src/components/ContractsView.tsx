@@ -16,6 +16,7 @@ import {
   ALLOWED_CONTRACT_FREQUENCIES,
   ALLOWED_CONTRACT_STATUSES,
   ALLOWED_CURRENCIES,
+  REGEX_PATTERNS,
   addMonthsToIsoDate,
   buildMapsHref,
   buildWhatsAppUrl,
@@ -107,6 +108,9 @@ export function ContractsView({
   const [draft, setDraft] = useState<MaintenanceContractData | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<Record<'contractNumber' | 'clientName' | 'startDate' | 'endDate', string>>
+  >({});
 
   const todayIso = new Date().toISOString().slice(0, 10);
   const soonIso = addMonthsToIsoDate(todayIso, 1);
@@ -133,14 +137,50 @@ export function ContractsView({
     return { activeCount: active.length, annualRecurring, visitsDue, totalVisits };
   }, [contracts, soonIso]);
 
+  const clearFieldError = (key: 'contractNumber' | 'clientName' | 'startDate' | 'endDate') => {
+    setFieldErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!draft) return;
     setFormError('');
+    setFieldErrors({});
+    const nextErrors: Partial<
+      Record<'contractNumber' | 'clientName' | 'startDate' | 'endDate', string>
+    > = {};
+    if (draft.contractNumber.trim().length < 3) {
+      nextErrors.contractNumber = isFr
+        ? 'N° contrat requis (3 caractères min.)'
+        : 'رقم العقد إلزامي (3 أحرف على الأقل)';
+    }
     if (!draft.clientName.trim()) {
-      setFormError(
-        isFr ? 'Veuillez saisir le nom du client / société.' : 'يرجى إدخال اسم الزبون / الشركة.',
-      );
+      nextErrors.clientName = isFr
+        ? 'Veuillez saisir le nom du client / société.'
+        : 'يرجى إدخال اسم الزبون / الشركة.';
+    }
+    if (!REGEX_PATTERNS.date.test(draft.startDate)) {
+      nextErrors.startDate = isFr ? 'Date de début requise.' : 'تاريخ البداية إلزامي.';
+    }
+    if (!REGEX_PATTERNS.date.test(draft.endDate)) {
+      nextErrors.endDate = isFr ? 'Date de fin requise.' : 'تاريخ النهاية إلزامي.';
+    }
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      setFormError(Object.values(nextErrors)[0] || '');
+      const firstKey = Object.keys(nextErrors)[0];
+      setTimeout(() => {
+        const el = firstKey ? document.getElementById(`contract-field-${firstKey}`) : null;
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          el.focus();
+        }
+      }, 40);
       return;
     }
     setSaving(true);
@@ -176,6 +216,7 @@ export function ContractsView({
           type="button"
           onClick={() => {
             setFormError('');
+            setFieldErrors({});
             setEditingId(null);
             setDraft(createEmptyContract(ownerId, currency));
           }}
@@ -250,6 +291,7 @@ export function ContractsView({
             type="button"
             onClick={() => {
               setFormError('');
+              setFieldErrors({});
               setEditingId(null);
               setDraft(createEmptyContract(ownerId, currency));
             }}
@@ -393,6 +435,7 @@ export function ContractsView({
                       type="button"
                       onClick={() => {
                         setFormError('');
+                        setFieldErrors({});
                         const { id, createdAt: _c, updatedAt: _u, ...rest } = c;
                         setEditingId(id);
                         setDraft(rest);
@@ -454,15 +497,34 @@ export function ContractsView({
               )}
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 <label className="block">
-                  <span className="block font-medium text-slate-600 mb-1">{isFr ? 'N° Contrat' : 'رقم العقد'}</span>
+                  <span
+                    className={`block font-medium mb-1 ${
+                      fieldErrors.contractNumber ? 'text-red-700 font-semibold' : 'text-slate-600'
+                    }`}
+                  >
+                    {isFr ? 'N° Contrat *' : 'رقم العقد *'}
+                  </span>
                   <input
+                    id="contract-field-contractNumber"
                     type="text"
                     dir="ltr"
                     required
                     value={draft.contractNumber}
-                    onChange={(e) => setDraft({ ...draft, contractNumber: e.target.value.toUpperCase() })}
-                    className="w-full px-2.5 py-2 font-mono border border-slate-200 rounded-lg"
+                    onChange={(e) => {
+                      clearFieldError('contractNumber');
+                      setDraft({ ...draft, contractNumber: e.target.value.toUpperCase() });
+                    }}
+                    className={`w-full px-2.5 py-2 font-mono border rounded-lg focus:outline-none ${
+                      fieldErrors.contractNumber
+                        ? 'border-red-500 bg-red-50/40 focus:border-red-600 ring-2 ring-red-100'
+                        : 'border-slate-200 focus:border-slate-900'
+                    }`}
                   />
+                  {fieldErrors.contractNumber && (
+                    <span className="block text-[11px] font-medium text-red-600 mt-1">
+                      {fieldErrors.contractNumber}
+                    </span>
+                  )}
                 </label>
                 <label className="block">
                   <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Statut' : 'الحالة'}</span>
@@ -504,6 +566,7 @@ export function ContractsView({
                     onChange={(e) => {
                       const found = existingClients.find((c) => c.name === e.target.value);
                       if (!found) return;
+                      clearFieldError('clientName');
                       setDraft((prev) =>
                         prev
                           ? {
@@ -532,14 +595,33 @@ export function ContractsView({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="block">
-                  <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Client / Société *' : 'الزبون / الشركة *'}</span>
+                  <span
+                    className={`block font-medium mb-1 ${
+                      fieldErrors.clientName ? 'text-red-700 font-semibold' : 'text-slate-600'
+                    }`}
+                  >
+                    {isFr ? 'Client / Société *' : 'الزبون / الشركة *'}
+                  </span>
                   <input
+                    id="contract-field-clientName"
                     type="text"
                     required
                     value={draft.clientName}
-                    onChange={(e) => setDraft({ ...draft, clientName: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg"
+                    onChange={(e) => {
+                      clearFieldError('clientName');
+                      setDraft({ ...draft, clientName: e.target.value });
+                    }}
+                    className={`w-full px-3 py-2 border rounded-lg focus:outline-none ${
+                      fieldErrors.clientName
+                        ? 'border-red-500 bg-red-50/40 focus:border-red-600 ring-2 ring-red-100'
+                        : 'border-slate-200 focus:border-slate-900'
+                    }`}
                   />
+                  {fieldErrors.clientName && (
+                    <span className="block text-[11px] font-medium text-red-600 mt-1">
+                      {fieldErrors.clientName}
+                    </span>
+                  )}
                 </label>
                 <label className="block">
                   <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Téléphone' : 'الهاتف'}</span>
@@ -599,26 +681,64 @@ export function ContractsView({
 
               <div className="grid grid-cols-3 gap-3">
                 <label className="block">
-                  <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Début' : 'تاريخ البداية'}</span>
+                  <span
+                    className={`block font-medium mb-1 ${
+                      fieldErrors.startDate ? 'text-red-700 font-semibold' : 'text-slate-600'
+                    }`}
+                  >
+                    {isFr ? 'Début *' : 'تاريخ البداية *'}
+                  </span>
                   <input
+                    id="contract-field-startDate"
                     type="date"
                     dir="ltr"
                     required
                     value={draft.startDate}
-                    onChange={(e) => setDraft({ ...draft, startDate: e.target.value })}
-                    className="w-full px-2 py-2 font-mono border border-slate-200 rounded-lg"
+                    onChange={(e) => {
+                      clearFieldError('startDate');
+                      setDraft({ ...draft, startDate: e.target.value });
+                    }}
+                    className={`w-full px-2 py-2 font-mono border rounded-lg focus:outline-none ${
+                      fieldErrors.startDate
+                        ? 'border-red-500 bg-red-50/40 focus:border-red-600 ring-2 ring-red-100'
+                        : 'border-slate-200 focus:border-slate-900'
+                    }`}
                   />
+                  {fieldErrors.startDate && (
+                    <span className="block text-[11px] font-medium text-red-600 mt-1">
+                      {fieldErrors.startDate}
+                    </span>
+                  )}
                 </label>
                 <label className="block">
-                  <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Fin' : 'تاريخ النهاية'}</span>
+                  <span
+                    className={`block font-medium mb-1 ${
+                      fieldErrors.endDate ? 'text-red-700 font-semibold' : 'text-slate-600'
+                    }`}
+                  >
+                    {isFr ? 'Fin *' : 'تاريخ النهاية *'}
+                  </span>
                   <input
+                    id="contract-field-endDate"
                     type="date"
                     dir="ltr"
                     required
                     value={draft.endDate}
-                    onChange={(e) => setDraft({ ...draft, endDate: e.target.value })}
-                    className="w-full px-2 py-2 font-mono border border-slate-200 rounded-lg"
+                    onChange={(e) => {
+                      clearFieldError('endDate');
+                      setDraft({ ...draft, endDate: e.target.value });
+                    }}
+                    className={`w-full px-2 py-2 font-mono border rounded-lg focus:outline-none ${
+                      fieldErrors.endDate
+                        ? 'border-red-500 bg-red-50/40 focus:border-red-600 ring-2 ring-red-100'
+                        : 'border-slate-200 focus:border-slate-900'
+                    }`}
                   />
+                  {fieldErrors.endDate && (
+                    <span className="block text-[11px] font-medium text-red-600 mt-1">
+                      {fieldErrors.endDate}
+                    </span>
+                  )}
                 </label>
                 <label className="block">
                   <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Prochaine visite' : 'الزيارة القادمة'}</span>

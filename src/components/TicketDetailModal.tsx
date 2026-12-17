@@ -126,6 +126,7 @@ export function TicketDetailModal({
   const [entryCost, setEntryCost] = useState(0);
   const [savingEntry, setSavingEntry] = useState(false);
   const [entryError, setEntryError] = useState('');
+  const [entrySummaryInvalid, setEntrySummaryInvalid] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedTrack, setCopiedTrack] = useState(false);
   const [showReport, setShowReport] = useState(false);
@@ -262,6 +263,7 @@ export function TicketDetailModal({
       );
     }
     if (parts.length > 0) {
+      setEntrySummaryInvalid(false);
       setEntrySummary((prev) => [prev.trim(), parts.join(' + ')].filter(Boolean).join(' — ').slice(0, 300));
       setEntryCost(Number(total.toFixed(2)));
       if (calcGasKg > 0) setEntryType('recharge_gaz');
@@ -295,6 +297,7 @@ export function TicketDetailModal({
 
     const autoSummaryText = `${found.name} (${qty} ${found.unit})`;
     if (!entrySummary.trim() || (lastAutoSummary !== null && entrySummary === lastAutoSummary)) {
+      setEntrySummaryInvalid(false);
       setEntrySummary(autoSummaryText);
       setLastAutoSummary(autoSummaryText);
     }
@@ -311,10 +314,19 @@ export function TicketDetailModal({
   const handleAddEntry = async (e: FormEvent) => {
     e.preventDefault();
     setEntryError('');
+    setEntrySummaryInvalid(false);
     if (!entrySummary.trim()) {
+      setEntrySummaryInvalid(true);
       setEntryError(
         isFr ? 'Veuillez décrire l’intervention avant d’ajouter.' : 'يرجى كتابة وصف التدخل أولاً.',
       );
+      setTimeout(() => {
+        const el = document.getElementById('detail-field-entrySummary');
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          el.focus();
+        }
+      }, 40);
       return;
     }
     setSavingEntry(true);
@@ -998,26 +1010,39 @@ export function TicketDetailModal({
                   </span>
                 </label>
               )}
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  maxLength={300}
-                  value={entrySummary}
-                  onChange={(e) => {
-                    setEntrySummary(e.target.value);
-                    setLastAutoSummary(null);
-                  }}
-                  placeholder={t.detailEntryPlaceholder}
-                  className="flex-1 px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
-                />
-                <button
-                  type="submit"
-                  disabled={savingEntry}
-                  className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  {t.detailSaveEntry}
-                </button>
+              <div className="space-y-1">
+                <div className="flex gap-2">
+                  <input
+                    id="detail-field-entrySummary"
+                    type="text"
+                    maxLength={300}
+                    value={entrySummary}
+                    onChange={(e) => {
+                      if (entrySummaryInvalid) setEntrySummaryInvalid(false);
+                      setEntrySummary(e.target.value);
+                      setLastAutoSummary(null);
+                    }}
+                    placeholder={t.detailEntryPlaceholder}
+                    className={`flex-1 px-3 py-2 text-xs border rounded-lg focus:outline-none ${
+                      entrySummaryInvalid
+                        ? 'border-red-500 bg-red-50/40 focus:border-red-600 ring-2 ring-red-100'
+                        : 'bg-white border-slate-200 focus:border-blue-600'
+                    }`}
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingEntry}
+                    className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {t.detailSaveEntry}
+                  </button>
+                </div>
+                {entrySummaryInvalid && (
+                  <span className="block text-[11px] font-medium text-red-600">
+                    {isFr ? 'Description de l’intervention requise.' : 'وصف التدخل إلزامي.'}
+                  </span>
+                )}
               </div>
             </form>
 

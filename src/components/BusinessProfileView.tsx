@@ -84,10 +84,15 @@ export function BusinessProfileView({
     setForm((prev) => ({ ...prev, technicians: next }));
   };
 
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<Record<'companyName' | 'logoUrl' | 'ticketPrefix', string>>
+  >({});
+
   useEffect(() => {
     const merged = mergeTechLists(profile.technicians, loadPrinterPrefs().technicians);
     setForm({ ...profile, technicians: merged });
     setError('');
+    setFieldErrors({});
   }, [profile]);
 
   const sampleTicket = createSampleDemoTicket();
@@ -98,19 +103,48 @@ export function BusinessProfileView({
     }, 40);
   };
 
+  const clearBizError = (key: 'companyName' | 'logoUrl' | 'ticketPrefix') => {
+    setFieldErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
+    setFieldErrors({});
     setSavedFlag(false);
+    const nextErrors: Partial<Record<'companyName' | 'logoUrl' | 'ticketPrefix', string>> = {};
     if (!form.companyName.trim()) {
-      setError(t.validationCompanyError);
-      scrollToError();
-      return;
+      nextErrors.companyName = t.validationCompanyError;
     }
     const cleanLogo = (form.logoUrl ?? '').replace(/[\r\n]+/g, '').trim();
     if (cleanLogo !== '' && !REGEX_PATTERNS.httpsUrl.test(cleanLogo)) {
-      setError(t.validationLogoError);
-      scrollToError();
+      nextErrors.logoUrl = t.validationLogoError;
+    }
+    const cleanPrefix = (form.ticketPrefix ?? '').trim().toUpperCase();
+    if (cleanPrefix.length > 0 && cleanPrefix.length < FIELD_LIMITS.ticketPrefixMin) {
+      nextErrors.ticketPrefix = isFr
+        ? 'Préfixe : 2 caractères minimum (A-Z, 0-9)'
+        : 'البادئة: حرفان على الأقل (A-Z, 0-9)';
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      setError(Object.values(nextErrors)[0] || '');
+      const firstKey = Object.keys(nextErrors)[0];
+      setTimeout(() => {
+        const el = firstKey ? document.getElementById(`biz-field-${firstKey}`) : null;
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          el.focus();
+        } else {
+          scrollToError();
+        }
+      }, 40);
       return;
     }
     try {
@@ -121,8 +155,8 @@ export function BusinessProfileView({
     } catch {
       setError(
         isFr
-          ? 'Impossible d’enregistrer les paramètres. Vérifiez votre connexion et réessayez.'
-          : 'تعذر حفظ إعدادات المؤسسة. تأكد من الاتصال بالإنترنت وأعد المحاولة.',
+          ? 'Impossible d’enregistrer les paramètres. Vérifiez votre connexion ou session Google et réessayez.'
+          : 'تعذر حفظ إعدادات المؤسسة. تأكد من الاتصال بالإنترنت أو إعادة تسجيل الدخول ثم أعد المحاولة.',
       );
       scrollToError();
     }
@@ -161,16 +195,35 @@ export function BusinessProfileView({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <label className="block">
-            <span className="block text-xs font-medium text-slate-700 mb-1">{t.companyName}</span>
+            <span
+              className={`block text-xs font-medium mb-1 ${
+                fieldErrors.companyName ? 'text-red-700 font-semibold' : 'text-slate-700'
+              }`}
+            >
+              {t.companyName}
+            </span>
             <input
+              id="biz-field-companyName"
               type="text"
               required
               maxLength={FIELD_LIMITS.companyNameMax}
               value={form.companyName}
-              onChange={(e) => setForm({ ...form, companyName: e.target.value })}
+              onChange={(e) => {
+                clearBizError('companyName');
+                setForm({ ...form, companyName: e.target.value });
+              }}
               placeholder="Atlas Froid & Clim"
-              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+              className={`w-full px-3 py-2 text-sm border rounded-lg focus:outline-none ${
+                fieldErrors.companyName
+                  ? 'border-red-500 bg-red-50/40 focus:border-red-600 ring-2 ring-red-100'
+                  : 'border-slate-200 focus:border-blue-600'
+              }`}
             />
+            {fieldErrors.companyName && (
+              <span className="block text-[11px] font-medium text-red-600 mt-1">
+                {fieldErrors.companyName}
+              </span>
+            )}
           </label>
           <label className="block">
             <span className="block text-xs font-medium text-slate-700 mb-1">
@@ -350,21 +403,38 @@ export function BusinessProfileView({
               </select>
             </label>
             <label className="block">
-              <span className="block text-xs font-medium text-slate-700 mb-1">{t.prefixLabel}</span>
+              <span
+                className={`block text-xs font-medium mb-1 ${
+                  fieldErrors.ticketPrefix ? 'text-red-700 font-semibold' : 'text-slate-700'
+                }`}
+              >
+                {t.prefixLabel}
+              </span>
               <input
+                id="biz-field-ticketPrefix"
                 type="text"
                 dir="ltr"
                 maxLength={FIELD_LIMITS.ticketPrefixMax}
                 value={form.ticketPrefix}
-                onChange={(e) =>
+                onChange={(e) => {
+                  clearBizError('ticketPrefix');
                   setForm({
                     ...form,
                     ticketPrefix: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''),
-                  })
-                }
+                  });
+                }}
                 placeholder="FC"
-                className="w-full px-3 py-2 text-sm font-mono uppercase border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+                className={`w-full px-3 py-2 text-sm font-mono uppercase border rounded-lg focus:outline-none ${
+                  fieldErrors.ticketPrefix
+                    ? 'border-red-500 bg-red-50/40 focus:border-red-600 ring-2 ring-red-100'
+                    : 'border-slate-200 focus:border-blue-600'
+                }`}
               />
+              {fieldErrors.ticketPrefix && (
+                <span className="block text-[11px] font-medium text-red-600 mt-1">
+                  {fieldErrors.ticketPrefix}
+                </span>
+              )}
             </label>
           </div>
 
@@ -470,17 +540,37 @@ export function BusinessProfileView({
           </div>
 
           <label className="block">
-            <span className="block text-xs font-medium text-slate-700 mb-1">{t.logoUrlLabel}</span>
+            <span
+              className={`block text-xs font-medium mb-1 ${
+                fieldErrors.logoUrl ? 'text-red-700 font-semibold' : 'text-slate-700'
+              }`}
+            >
+              {t.logoUrlLabel}
+            </span>
             <input
+              id="biz-field-logoUrl"
               type="url"
               dir="ltr"
               maxLength={FIELD_LIMITS.logoUrlMax}
               value={form.logoUrl}
-              onChange={(e) => setForm({ ...form, logoUrl: e.target.value })}
+              onChange={(e) => {
+                clearBizError('logoUrl');
+                setForm({ ...form, logoUrl: e.target.value });
+              }}
               placeholder="https://..."
-              className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+              className={`w-full px-3 py-2 text-sm font-mono border rounded-lg focus:outline-none ${
+                fieldErrors.logoUrl
+                  ? 'border-red-500 bg-red-50/40 focus:border-red-600 ring-2 ring-red-100'
+                  : 'border-slate-200 focus:border-blue-600'
+              }`}
             />
-            <span className="block text-[11px] text-slate-500 mt-1">{t.logoUrlHint}</span>
+            {fieldErrors.logoUrl ? (
+              <span className="block text-[11px] font-medium text-red-600 mt-1">
+                {fieldErrors.logoUrl}
+              </span>
+            ) : (
+              <span className="block text-[11px] text-slate-500 mt-1">{t.logoUrlHint}</span>
+            )}
           </label>
         </div>
 

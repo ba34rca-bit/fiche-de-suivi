@@ -89,6 +89,14 @@ export function TicketEditorView({
   const [form, setForm] = useState<ServiceTicketData>(initialDraft);
   const [accessoryInput, setAccessoryInput] = useState('');
   const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<
+      Record<
+        'clientName' | 'clientPhone' | 'deviceType' | 'reportedIssue' | 'ticketNumber' | 'receivedDate',
+        string
+      >
+    >
+  >({});
   const [showWarrantyTerms, setShowWarrantyTerms] = useState<boolean>(
     () => Boolean((initialDraft.warrantyTerms ?? '').trim()),
   );
@@ -116,6 +124,7 @@ export function TicketEditorView({
     setForm(initialDraft);
     setAccessoryInput('');
     setError('');
+    setFieldErrors({});
     setShowWarrantyTerms(Boolean((initialDraft.warrantyTerms ?? '').trim()));
     setCustomTechMode(false);
     setUsedStock([]);
@@ -224,26 +233,88 @@ export function TicketEditorView({
     }
   };
 
+  const clearFieldError = (
+    key: 'clientName' | 'clientPhone' | 'deviceType' | 'reportedIssue' | 'ticketNumber' | 'receivedDate',
+  ) => {
+    setFieldErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
+
   const submitForm = async (printAfter: boolean) => {
     setError('');
+    setFieldErrors({});
     if (isLockedDelivered) {
       if (printAfter) window.print();
       return;
     }
+    const nextFieldErrors: Partial<
+      Record<
+        'clientName' | 'clientPhone' | 'deviceType' | 'reportedIssue' | 'ticketNumber' | 'receivedDate',
+        string
+      >
+    > = {};
     const missing: string[] = [];
-    if (!form.clientName.trim()) missing.push(t.clientName.replace('*', '').trim());
-    if (!form.clientPhone.trim()) missing.push(t.clientPhone.replace('*', '').trim());
-    if (!form.deviceType.trim()) missing.push(t.deviceType.replace('*', '').trim());
-    if (!form.reportedIssue.trim()) missing.push(t.reportedIssue.replace('*', '').trim());
+
+    if (!form.clientName.trim()) {
+      const lbl = t.clientName.replace('*', '').trim();
+      missing.push(lbl);
+      nextFieldErrors.clientName =
+        uiLang === 'ar' ? 'اسم الزبون مطلوب' : 'Nom du client obligatoire';
+    }
+    if (!form.clientPhone.trim()) {
+      const lbl = t.clientPhone.replace('*', '').trim();
+      missing.push(lbl);
+      nextFieldErrors.clientPhone =
+        uiLang === 'ar' ? 'رقم الهاتف مطلوب' : 'Téléphone obligatoire';
+    }
+    if (!editingRecord && business.numberingMode === 'manual') {
+      const cleanNum = form.ticketNumber.trim();
+      if (cleanNum.length < FIELD_LIMITS.ticketNumberMin) {
+        const lbl = t.ticketNumberLabel.replace('*', '').trim();
+        missing.push(lbl);
+        nextFieldErrors.ticketNumber =
+          uiLang === 'ar' ? 'رقم البطاقة (3 أحرف على الأقل)' : 'N° Fiche (3 caractères min.)';
+      }
+    }
+    if (!form.deviceType.trim()) {
+      const lbl = t.deviceType.replace('*', '').trim();
+      missing.push(lbl);
+      nextFieldErrors.deviceType =
+        uiLang === 'ar' ? 'نوع الجهاز مطلوب' : 'Type d’appareil obligatoire';
+    }
+    if (!form.reportedIssue.trim()) {
+      const lbl = t.reportedIssue.replace('*', '').trim();
+      missing.push(lbl);
+      nextFieldErrors.reportedIssue =
+        uiLang === 'ar' ? 'وصف العطل أو الخدمة مطلوب' : 'Service / panne demandé obligatoire';
+    }
+    if (!form.receivedDate || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(form.receivedDate)) {
+      const lbl = t.receivedDate.replace('*', '').trim();
+      missing.push(lbl);
+      nextFieldErrors.receivedDate =
+        uiLang === 'ar' ? 'تاريخ الاستلام غير صالح' : 'Date de réception requise';
+    }
 
     if (missing.length > 0) {
+      setFieldErrors(nextFieldErrors);
       setError(
         uiLang === 'ar'
-          ? `يرجى ملء الحقول الإلزامية: ${missing.join('، ')}`
-          : `Champs obligatoires manquants : ${missing.join(', ')}`,
+          ? `يرجى إكمال الحقول المحددة بالأحمر: ${missing.join('، ')}`
+          : `Veuillez compléter les champs en rouge : ${missing.join(', ')}`,
       );
+      const firstKey = Object.keys(nextFieldErrors)[0];
       setTimeout(() => {
-        errorBannerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        const el = firstKey ? document.getElementById(`ticket-field-${firstKey}`) : null;
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          el.focus();
+        } else {
+          errorBannerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
       }, 40);
       return;
     }
@@ -256,8 +327,8 @@ export function TicketEditorView({
     } catch {
       setError(
         uiLang === 'ar'
-          ? 'تعذر حفظ التذكرة. تأكد من الاتصال بالإنترنت وصحة البيانات ثم أعد المحاولة.'
-          : 'Impossible d’enregistrer la fiche. Vérifiez votre connexion et les champs puis réessayez.',
+          ? 'تعذر حفظ التذكرة. تأكد من الاتصال بالإنترنت أو إعادة تسجيل الدخول ثم أعد المحاولة.'
+          : 'Impossible d’enregistrer la fiche. Vérifiez votre connexion ou session Google puis réessayez.',
       );
       setTimeout(() => {
         errorBannerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -398,33 +469,70 @@ export function TicketEditorView({
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <label className="block">
-                <span className="block text-xs font-medium text-slate-700 mb-1">{t.clientName}</span>
+                <span
+                  className={`block text-xs font-medium mb-1 ${
+                    fieldErrors.clientName ? 'text-red-700 font-semibold' : 'text-slate-700'
+                  }`}
+                >
+                  {t.clientName}
+                </span>
                 <input
+                  id="ticket-field-clientName"
                   type="text"
                   required
                   maxLength={FIELD_LIMITS.clientNameMax}
                   value={form.clientName}
-                  onChange={(e) => setForm({ ...form, clientName: e.target.value })}
-                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+                  onChange={(e) => {
+                    clearFieldError('clientName');
+                    setForm({ ...form, clientName: e.target.value });
+                  }}
+                  className={`w-full px-3 py-2 text-sm border rounded-lg focus:outline-none ${
+                    fieldErrors.clientName
+                      ? 'border-red-500 bg-red-50/40 focus:border-red-600 ring-2 ring-red-100'
+                      : 'border-slate-200 focus:border-blue-600'
+                  }`}
                 />
+                {fieldErrors.clientName && (
+                  <span className="block text-[11px] font-medium text-red-600 mt-1">
+                    {fieldErrors.clientName}
+                  </span>
+                )}
               </label>
               <label className="block">
-                <span className="block text-xs font-medium text-slate-700 mb-1">
+                <span
+                  className={`block text-xs font-medium mb-1 ${
+                    fieldErrors.clientPhone ? 'text-red-700 font-semibold' : 'text-slate-700'
+                  }`}
+                >
                   {t.clientPhone}
                 </span>
                 <input
+                  id="ticket-field-clientPhone"
                   type="text"
                   required
                   dir="ltr"
                   maxLength={FIELD_LIMITS.clientPhoneMax}
                   value={form.clientPhone}
-                  onChange={(e) => setForm({ ...form, clientPhone: e.target.value })}
-                  className="w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
+                  onChange={(e) => {
+                    clearFieldError('clientPhone');
+                    setForm({ ...form, clientPhone: e.target.value });
+                  }}
+                  className={`w-full px-3 py-2 text-sm font-mono border rounded-xl focus:bg-white focus:outline-none ${
+                    fieldErrors.clientPhone
+                      ? 'border-red-500 bg-red-50/40 focus:border-red-600 ring-2 ring-red-100'
+                      : 'bg-slate-50 border-slate-200 focus:border-slate-900'
+                  }`}
                   placeholder="Ex: 06 12 34 56 78"
                 />
-                <span className="block text-[10px] text-slate-400 mt-0.5">
-                  {uiLang === 'fr' ? 'Utilisé pour les notifications WhatsApp.' : 'يُستعمل لإرسال الإشعارات عبر واتساب.'}
-                </span>
+                {fieldErrors.clientPhone ? (
+                  <span className="block text-[11px] font-medium text-red-600 mt-1">
+                    {fieldErrors.clientPhone}
+                  </span>
+                ) : (
+                  <span className="block text-[10px] text-slate-400 mt-0.5">
+                    {uiLang === 'fr' ? 'Utilisé pour les notifications WhatsApp.' : 'يُستعمل لإرسال الإشعارات عبر واتساب.'}
+                  </span>
+                )}
               </label>
               <label className="block">
                 <span className="block text-xs font-medium text-slate-700 mb-1">
@@ -470,10 +578,15 @@ export function TicketEditorView({
             <legend className="text-sm font-bold text-slate-900 mb-1">{t.sectionDevice}</legend>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <label className="block">
-                <span className="block text-xs font-medium text-slate-700 mb-1">
+                <span
+                  className={`block text-xs font-medium mb-1 ${
+                    fieldErrors.ticketNumber ? 'text-red-700 font-semibold' : 'text-slate-700'
+                  }`}
+                >
                   {t.ticketNumberLabel}
                 </span>
                 <input
+                  id="ticket-field-ticketNumber"
                   type="text"
                   dir="ltr"
                   disabled={Boolean(editingRecord)}
@@ -482,20 +595,31 @@ export function TicketEditorView({
                   value={form.ticketNumber}
                   onChange={(e) => {
                     if (isAutoNumbering) return;
+                    clearFieldError('ticketNumber');
                     setForm({
                       ...form,
                       ticketNumber: e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''),
                     });
                   }}
                   placeholder={business.numberingMode === 'manual' ? 'CLIM-2026-0001' : ''}
-                  className={`w-full px-3 py-2 text-sm font-mono uppercase border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600 ${
-                    isAutoNumbering || editingRecord ? 'bg-slate-50 text-slate-800 cursor-default' : ''
+                  className={`w-full px-3 py-2 text-sm font-mono uppercase border rounded-lg focus:outline-none ${
+                    fieldErrors.ticketNumber
+                      ? 'border-red-500 bg-red-50/40 focus:border-red-600 ring-2 ring-red-100'
+                      : isAutoNumbering || editingRecord
+                        ? 'bg-slate-50 text-slate-800 border-slate-200 cursor-default'
+                        : 'border-slate-200 focus:border-blue-600'
                   }`}
                 />
-                {isAutoNumbering && (
-                  <span className="block text-[11px] text-slate-500 mt-1">
-                    {t.ticketNumberAutoHint}
+                {fieldErrors.ticketNumber ? (
+                  <span className="block text-[11px] font-medium text-red-600 mt-1">
+                    {fieldErrors.ticketNumber}
                   </span>
+                ) : (
+                  isAutoNumbering && (
+                    <span className="block text-[11px] text-slate-500 mt-1">
+                      {t.ticketNumberAutoHint}
+                    </span>
+                  )
                 )}
               </label>
               <label className="block">
@@ -526,17 +650,36 @@ export function TicketEditorView({
                 </select>
               </label>
               <label className="block">
-                <span className="block text-xs font-medium text-slate-700 mb-1">{t.deviceType}</span>
+                <span
+                  className={`block text-xs font-medium mb-1 ${
+                    fieldErrors.deviceType ? 'text-red-700 font-semibold' : 'text-slate-700'
+                  }`}
+                >
+                  {t.deviceType}
+                </span>
                 <input
+                  id="ticket-field-deviceType"
                   type="text"
                   required
                   list="device-type-suggestions"
                   maxLength={FIELD_LIMITS.deviceTypeMax}
                   value={form.deviceType}
-                  onChange={(e) => setForm({ ...form, deviceType: e.target.value })}
+                  onChange={(e) => {
+                    clearFieldError('deviceType');
+                    setForm({ ...form, deviceType: e.target.value });
+                  }}
                   placeholder="Climatiseur Split / Chambre froide..."
-                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+                  className={`w-full px-3 py-2 text-sm border rounded-lg focus:outline-none ${
+                    fieldErrors.deviceType
+                      ? 'border-red-500 bg-red-50/40 focus:border-red-600 ring-2 ring-red-100'
+                      : 'border-slate-200 focus:border-blue-600'
+                  }`}
                 />
+                {fieldErrors.deviceType && (
+                  <span className="block text-[11px] font-medium text-red-600 mt-1">
+                    {fieldErrors.deviceType}
+                  </span>
+                )}
                 <datalist id="device-type-suggestions">
                   {DEVICE_TYPE_SUGGESTIONS.map((item) => (
                     <option key={item} value={item} />
@@ -711,17 +854,34 @@ export function TicketEditorView({
           <fieldset disabled={isLockedDelivered} className="p-5 space-y-3 disabled:opacity-75">
             <legend className="text-sm font-bold text-slate-900 mb-1">{t.sectionService}</legend>
             <label className="block">
-              <span className="block text-xs font-medium text-slate-700 mb-1">
+              <span
+                className={`block text-xs font-medium mb-1 ${
+                  fieldErrors.reportedIssue ? 'text-red-700 font-semibold' : 'text-slate-700'
+                }`}
+              >
                 {t.reportedIssue}
               </span>
               <textarea
+                id="ticket-field-reportedIssue"
                 required
                 rows={2}
                 maxLength={FIELD_LIMITS.reportedIssueMax}
                 value={form.reportedIssue}
-                onChange={(e) => setForm({ ...form, reportedIssue: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+                onChange={(e) => {
+                  clearFieldError('reportedIssue');
+                  setForm({ ...form, reportedIssue: e.target.value });
+                }}
+                className={`w-full px-3 py-2 text-sm border rounded-lg focus:outline-none ${
+                  fieldErrors.reportedIssue
+                    ? 'border-red-500 bg-red-50/40 focus:border-red-600 ring-2 ring-red-100'
+                    : 'border-slate-200 focus:border-blue-600'
+                }`}
               />
+              {fieldErrors.reportedIssue && (
+                <span className="block text-[11px] font-medium text-red-600 mt-1">
+                  {fieldErrors.reportedIssue}
+                </span>
+              )}
             </label>
             <label className="block">
               <span className="block text-xs font-medium text-slate-700 mb-1">
@@ -779,17 +939,34 @@ export function TicketEditorView({
                 </select>
               </label>
               <label className="block">
-                <span className="block text-xs font-medium text-slate-700 mb-1">
+                <span
+                  className={`block text-xs font-medium mb-1 ${
+                    fieldErrors.receivedDate ? 'text-red-700 font-semibold' : 'text-slate-700'
+                  }`}
+                >
                   {t.receivedDate}
                 </span>
                 <input
+                  id="ticket-field-receivedDate"
                   type="date"
                   required
                   dir="ltr"
                   value={form.receivedDate}
-                  onChange={(e) => setForm({ ...form, receivedDate: e.target.value })}
-                  className="w-full px-2.5 py-2 text-xs font-mono border border-slate-200 rounded-lg"
+                  onChange={(e) => {
+                    clearFieldError('receivedDate');
+                    setForm({ ...form, receivedDate: e.target.value });
+                  }}
+                  className={`w-full px-2.5 py-2 text-xs font-mono border rounded-lg ${
+                    fieldErrors.receivedDate
+                      ? 'border-red-500 bg-red-50/40 ring-2 ring-red-100'
+                      : 'border-slate-200'
+                  }`}
                 />
+                {fieldErrors.receivedDate && (
+                  <span className="block text-[11px] font-medium text-red-600 mt-1">
+                    {fieldErrors.receivedDate}
+                  </span>
+                )}
               </label>
               <label className="block">
                 <span className="block text-xs font-medium text-slate-700 mb-1">{t.dueDate}</span>

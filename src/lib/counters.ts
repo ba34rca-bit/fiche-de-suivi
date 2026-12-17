@@ -142,8 +142,11 @@ export async function allocateNextTicketNumber(
     if (
       code === 'unavailable' ||
       code === 'failed-precondition' ||
+      code === 'permission-denied' ||
       msg.includes('offline') ||
-      msg.includes('network')
+      msg.includes('network') ||
+      msg.includes('permission') ||
+      msg.includes('insufficient')
     ) {
       const prefix = getActivePrefix(mode, customPrefix, category);
       const existingMax = getMaxExistingSequence(existingTicketNumbers, prefix);

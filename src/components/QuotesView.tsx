@@ -17,6 +17,7 @@ import { CATEGORY_OPTIONS } from '../lib/presets';
 import {
   ALLOWED_CURRENCIES,
   ALLOWED_QUOTE_STATUSES,
+  REGEX_PATTERNS,
   buildWhatsAppUrl,
   formatMoney,
   generateFallbackTicketNumber,
@@ -142,6 +143,9 @@ export function QuotesView({
   const [draft, setDraft] = useState<QuoteData | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<Record<'quoteNumber' | 'issueDate' | 'clientName', string>>
+  >({});
   const [pdfQuote, setPdfQuote] = useState<QuoteRecord | null>(null);
 
   // Rich Devis builder options (UI-level helpers mapped cleanly to existing Firestore fields)
@@ -178,8 +182,18 @@ export function QuotesView({
     };
   }, [quotes]);
 
+  const clearFieldError = (key: 'quoteNumber' | 'issueDate' | 'clientName') => {
+    setFieldErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
+
   const openNew = () => {
     setFormError('');
+    setFieldErrors({});
     setEditingId(null);
     setDiscountMode('amount');
     setDiscountPercent(0);
@@ -189,6 +203,7 @@ export function QuotesView({
 
   const openEdit = (q: QuoteRecord) => {
     setFormError('');
+    setFieldErrors({});
     const { id, createdAt: _c, updatedAt: _u, ...rest } = q;
     setEditingId(id);
     setDiscountMode('amount');
@@ -203,6 +218,7 @@ export function QuotesView({
 
   const duplicateQuote = (q: QuoteRecord) => {
     setFormError('');
+    setFieldErrors({});
     const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = q;
     const today = new Date().toISOString().slice(0, 10);
     setEditingId(null);
@@ -222,6 +238,7 @@ export function QuotesView({
 
   const applyClientSuggestion = (clientName: string) => {
     if (!draft) return;
+    if (clientName.trim()) clearFieldError('clientName');
     const found = existingClients.find(
       (c) => c.name.toLowerCase() === clientName.trim().toLowerCase(),
     );
@@ -321,10 +338,32 @@ export function QuotesView({
     e.preventDefault();
     if (!draft) return;
     setFormError('');
+    setFieldErrors({});
+    const nextErrors: Partial<Record<'quoteNumber' | 'issueDate' | 'clientName', string>> = {};
+    if (draft.quoteNumber.trim().length < 3) {
+      nextErrors.quoteNumber = isFr
+        ? 'N° devis requis (3 caractères min.)'
+        : 'رقم العرض إلزامي (3 أحرف على الأقل)';
+    }
+    if (!REGEX_PATTERNS.date.test(draft.issueDate)) {
+      nextErrors.issueDate = isFr ? 'Date d’émission requise.' : 'تاريخ الإصدار إلزامي.';
+    }
     if (!draft.clientName.trim()) {
-      setFormError(
-        isFr ? 'Veuillez saisir le nom du client / société.' : 'يرجى إدخال اسم الزبون / الشركة.',
-      );
+      nextErrors.clientName = isFr
+        ? 'Veuillez saisir le nom du client / société.'
+        : 'يرجى إدخال اسم الزبون / الشركة.';
+    }
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      setFormError(Object.values(nextErrors)[0] || '');
+      const firstKey = Object.keys(nextErrors)[0];
+      setTimeout(() => {
+        const el = firstKey ? document.getElementById(`quote-field-${firstKey}`) : null;
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          el.focus();
+        }
+      }, 40);
       return;
     }
     const clean = sanitizeQuotePayload({
@@ -639,17 +678,34 @@ export function QuotesView({
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <label className="block">
-                    <span className="block font-semibold text-slate-700 mb-1">
+                    <span
+                      className={`block font-semibold mb-1 ${
+                        fieldErrors.quoteNumber ? 'text-red-700' : 'text-slate-700'
+                      }`}
+                    >
                       {isFr ? 'N° Devis *' : 'رقم العرض *'}
                     </span>
                     <input
+                      id="quote-field-quoteNumber"
                       type="text"
                       dir="ltr"
                       required
                       value={draft.quoteNumber}
-                      onChange={(e) => setDraft({ ...draft, quoteNumber: e.target.value.toUpperCase() })}
-                      className="w-full px-3 py-2 font-mono bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
+                      onChange={(e) => {
+                        clearFieldError('quoteNumber');
+                        setDraft({ ...draft, quoteNumber: e.target.value.toUpperCase() });
+                      }}
+                      className={`w-full px-3 py-2 font-mono border rounded-xl focus:bg-white focus:outline-none ${
+                        fieldErrors.quoteNumber
+                          ? 'border-red-500 bg-red-50/40 focus:border-red-600 ring-2 ring-red-100'
+                          : 'bg-slate-50 border-slate-200 focus:border-slate-900'
+                      }`}
                     />
+                    {fieldErrors.quoteNumber && (
+                      <span className="block text-[11px] font-medium text-red-600 mt-1">
+                        {fieldErrors.quoteNumber}
+                      </span>
+                    )}
                   </label>
                   <label className="block">
                     <span className="block font-semibold text-slate-700 mb-1">
@@ -668,17 +724,34 @@ export function QuotesView({
                     </select>
                   </label>
                   <label className="block">
-                    <span className="block font-semibold text-slate-700 mb-1">
+                    <span
+                      className={`block font-semibold mb-1 ${
+                        fieldErrors.issueDate ? 'text-red-700' : 'text-slate-700'
+                      }`}
+                    >
                       {isFr ? 'Date d’émission *' : 'تاريخ الإصدار *'}
                     </span>
                     <input
+                      id="quote-field-issueDate"
                       type="date"
                       dir="ltr"
                       required
                       value={draft.issueDate}
-                      onChange={(e) => setDraft({ ...draft, issueDate: e.target.value })}
-                      className="w-full px-2.5 py-2 font-mono bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
+                      onChange={(e) => {
+                        clearFieldError('issueDate');
+                        setDraft({ ...draft, issueDate: e.target.value });
+                      }}
+                      className={`w-full px-2.5 py-2 font-mono border rounded-xl focus:bg-white focus:outline-none ${
+                        fieldErrors.issueDate
+                          ? 'border-red-500 bg-red-50/40 focus:border-red-600 ring-2 ring-red-100'
+                          : 'bg-slate-50 border-slate-200 focus:border-slate-900'
+                      }`}
                     />
+                    {fieldErrors.issueDate && (
+                      <span className="block text-[11px] font-medium text-red-600 mt-1">
+                        {fieldErrors.issueDate}
+                      </span>
+                    )}
                   </label>
                   <label className="block">
                     <span className="block font-semibold text-slate-700 mb-1">
@@ -723,18 +796,32 @@ export function QuotesView({
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <label className="block">
-                    <span className="block font-semibold text-slate-700 mb-1">
+                    <span
+                      className={`block font-semibold mb-1 ${
+                        fieldErrors.clientName ? 'text-red-700' : 'text-slate-700'
+                      }`}
+                    >
                       {isFr ? 'Client / Société *' : 'اسم الزبون / الشركة *'}
                     </span>
                     <input
+                      id="quote-field-clientName"
                       type="text"
                       required
                       list="devis-client-suggestions"
                       value={draft.clientName}
                       onChange={(e) => applyClientSuggestion(e.target.value)}
                       placeholder={isFr ? 'Nom complet ou raison sociale' : 'الاسم الكامل أو اسم الشركة'}
-                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
+                      className={`w-full px-3 py-2 border rounded-xl focus:bg-white focus:outline-none ${
+                        fieldErrors.clientName
+                          ? 'border-red-500 bg-red-50/40 focus:border-red-600 ring-2 ring-red-100'
+                          : 'bg-slate-50 border-slate-200 focus:border-slate-900'
+                      }`}
                     />
+                    {fieldErrors.clientName && (
+                      <span className="block text-[11px] font-medium text-red-600 mt-1">
+                        {fieldErrors.clientName}
+                      </span>
+                    )}
                     <datalist id="devis-client-suggestions">
                       {existingClients.map((c) => (
                         <option key={`${c.name}-${c.phone}`} value={c.name} />

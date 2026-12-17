@@ -13,6 +13,7 @@ import {
 import { loadPrinterPrefs } from '../lib/printerPrefs';
 import {
   ALLOWED_APPOINTMENT_STATUSES,
+  REGEX_PATTERNS,
   buildMapsHref,
   buildWhatsAppUrl,
   sanitizeAppointmentPayload,
@@ -86,10 +87,14 @@ export function AgendaView({
   const [draft, setDraft] = useState<AppointmentData | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<Record<'date' | 'clientName' | 'purpose', string>>
+  >({});
 
   useEffect(() => {
     if (!prefillDraft) return;
     setFormError('');
+    setFieldErrors({});
     setEditingId(null);
     setDraft({
       ...createEmptyAppointment(ownerId),
@@ -145,16 +150,41 @@ export function AgendaView({
     };
   }, [appointments, todayIso]);
 
+  const clearFieldError = (key: 'date' | 'clientName' | 'purpose') => {
+    setFieldErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!draft) return;
     setFormError('');
-    if (!draft.clientName.trim() || !draft.purpose.trim()) {
-      setFormError(
-        isFr
-          ? 'Veuillez saisir le nom du client et l’objet de la visite.'
-          : 'يرجى إدخال اسم الزبون وسبب الزيارة.',
-      );
+    setFieldErrors({});
+    const nextErrors: Partial<Record<'date' | 'clientName' | 'purpose', string>> = {};
+    if (!REGEX_PATTERNS.date.test(draft.date)) {
+      nextErrors.date = isFr ? 'Date du rendez-vous requise.' : 'تاريخ الموعد إلزامي.';
+    }
+    if (!draft.clientName.trim()) {
+      nextErrors.clientName = isFr ? 'Nom du client requis.' : 'اسم الزبون إلزامي.';
+    }
+    if (!draft.purpose.trim()) {
+      nextErrors.purpose = isFr ? 'Objet de la visite requis.' : 'سبب الزيارة إلزامي.';
+    }
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      setFormError(Object.values(nextErrors)[0] || '');
+      const firstKey = Object.keys(nextErrors)[0];
+      setTimeout(() => {
+        const el = firstKey ? document.getElementById(`agenda-field-${firstKey}`) : null;
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          el.focus();
+        }
+      }, 40);
       return;
     }
     setSaving(true);
@@ -190,6 +220,7 @@ export function AgendaView({
           type="button"
           onClick={() => {
             setFormError('');
+            setFieldErrors({});
             setEditingId(null);
             setDraft(createEmptyAppointment(ownerId));
           }}
@@ -255,6 +286,7 @@ export function AgendaView({
             type="button"
             onClick={() => {
               setFormError('');
+              setFieldErrors({});
               setEditingId(null);
               setDraft(createEmptyAppointment(ownerId));
             }}
@@ -373,6 +405,7 @@ export function AgendaView({
                           type="button"
                           onClick={() => {
                             setFormError('');
+                            setFieldErrors({});
                             const { id, createdAt: _c, updatedAt: _u, ...rest } = a;
                             setEditingId(id);
                             setDraft(rest);
@@ -436,15 +469,34 @@ export function AgendaView({
               )}
               <div className="grid grid-cols-3 gap-3">
                 <label className="block">
-                  <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Date *' : 'التاريخ *'}</span>
+                  <span
+                    className={`block font-medium mb-1 ${
+                      fieldErrors.date ? 'text-red-700 font-semibold' : 'text-slate-600'
+                    }`}
+                  >
+                    {isFr ? 'Date *' : 'التاريخ *'}
+                  </span>
                   <input
+                    id="agenda-field-date"
                     type="date"
                     dir="ltr"
                     required
                     value={draft.date}
-                    onChange={(e) => setDraft({ ...draft, date: e.target.value })}
-                    className="w-full px-2 py-2 font-mono border border-slate-200 rounded-lg"
+                    onChange={(e) => {
+                      clearFieldError('date');
+                      setDraft({ ...draft, date: e.target.value });
+                    }}
+                    className={`w-full px-2 py-2 font-mono border rounded-lg focus:outline-none ${
+                      fieldErrors.date
+                        ? 'border-red-500 bg-red-50/40 focus:border-red-600 ring-2 ring-red-100'
+                        : 'border-slate-200 focus:border-slate-900'
+                    }`}
                   />
+                  {fieldErrors.date && (
+                    <span className="block text-[11px] font-medium text-red-600 mt-1">
+                      {fieldErrors.date}
+                    </span>
+                  )}
                 </label>
                 <label className="block">
                   <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Heure' : 'الوقت'}</span>
@@ -482,6 +534,7 @@ export function AgendaView({
                     onChange={(e) => {
                       const found = existingClients.find((c) => c.name === e.target.value);
                       if (!found) return;
+                      clearFieldError('clientName');
                       setDraft((prev) =>
                         prev
                           ? {
@@ -510,14 +563,33 @@ export function AgendaView({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="block">
-                  <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Client *' : 'اسم الزبون *'}</span>
+                  <span
+                    className={`block font-medium mb-1 ${
+                      fieldErrors.clientName ? 'text-red-700 font-semibold' : 'text-slate-600'
+                    }`}
+                  >
+                    {isFr ? 'Client *' : 'اسم الزبون *'}
+                  </span>
                   <input
+                    id="agenda-field-clientName"
                     type="text"
                     required
                     value={draft.clientName}
-                    onChange={(e) => setDraft({ ...draft, clientName: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg"
+                    onChange={(e) => {
+                      clearFieldError('clientName');
+                      setDraft({ ...draft, clientName: e.target.value });
+                    }}
+                    className={`w-full px-3 py-2 border rounded-lg focus:outline-none ${
+                      fieldErrors.clientName
+                        ? 'border-red-500 bg-red-50/40 focus:border-red-600 ring-2 ring-red-100'
+                        : 'border-slate-200 focus:border-slate-900'
+                    }`}
                   />
+                  {fieldErrors.clientName && (
+                    <span className="block text-[11px] font-medium text-red-600 mt-1">
+                      {fieldErrors.clientName}
+                    </span>
+                  )}
                 </label>
                 <label className="block">
                   <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Téléphone' : 'الهاتف'}</span>
@@ -532,15 +604,34 @@ export function AgendaView({
               </div>
 
               <label className="block">
-                <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Objet de la visite *' : 'سبب الزيارة *'}</span>
+                <span
+                  className={`block font-medium mb-1 ${
+                    fieldErrors.purpose ? 'text-red-700 font-semibold' : 'text-slate-600'
+                  }`}
+                >
+                  {isFr ? 'Objet de la visite *' : 'سبب الزيارة *'}
+                </span>
                 <input
+                  id="agenda-field-purpose"
                   type="text"
                   required
                   value={draft.purpose}
-                  onChange={(e) => setDraft({ ...draft, purpose: e.target.value })}
+                  onChange={(e) => {
+                    clearFieldError('purpose');
+                    setDraft({ ...draft, purpose: e.target.value });
+                  }}
                   placeholder={isFr ? 'Ex: Diagnostic panne clim salon, recharge R32...' : 'مثال: فحص مكيف، شحن غاز...'}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg"
+                  className={`w-full px-3 py-2 border rounded-lg focus:outline-none ${
+                    fieldErrors.purpose
+                      ? 'border-red-500 bg-red-50/40 focus:border-red-600 ring-2 ring-red-100'
+                      : 'border-slate-200 focus:border-slate-900'
+                  }`}
                 />
+                {fieldErrors.purpose && (
+                  <span className="block text-[11px] font-medium text-red-600 mt-1">
+                    {fieldErrors.purpose}
+                  </span>
+                )}
               </label>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

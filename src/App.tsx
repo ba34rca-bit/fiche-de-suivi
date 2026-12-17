@@ -161,8 +161,19 @@ function WorkspaceApp() {
     (error: unknown, op: OperationType, path: string | null): never => {
       const raw = error instanceof Error ? error.message : String(error);
       const lower = raw.toLowerCase();
+      const currentUser = auth.currentUser;
       let friendly: string;
-      if (lower.includes('offline') || lower.includes('unavailable') || lower.includes('network')) {
+      if (!currentUser) {
+        friendly =
+          uiLang === 'ar'
+            ? 'انتهت جلسة تسجيل الدخول. يرجى تسجيل الدخول بحساب Google ثم إعادة المحاولة.'
+            : 'Session Google expirée. Reconnectez-vous avec Google puis réessayez.';
+      } else if (currentUser.emailVerified === false) {
+        friendly =
+          uiLang === 'ar'
+            ? 'حساب Google غير مفعّل (البريد غير مؤكد).'
+            : 'Votre adresse e-mail Google n’est pas vérifiée.';
+      } else if (lower.includes('offline') || lower.includes('unavailable') || lower.includes('network')) {
         friendly =
           uiLang === 'ar'
             ? 'تعذر الحفظ: تأكد من اتصال الإنترنت وحاول مجدداً.'
@@ -170,8 +181,8 @@ function WorkspaceApp() {
       } else if (lower.includes('permission') || lower.includes('missing or insufficient')) {
         friendly =
           uiLang === 'ar'
-            ? 'تعذر الحفظ بسبب صلاحيات الحساب أو صيغة الحقول.'
-            : 'Enregistrement refusé : vérifiez les champs saisis ou votre session Google.';
+            ? `تعذر الحفظ (${path ?? 'قاعدة البيانات'}): تأكد من صحة الحقول المطلوبة أو أعد تسجيل الدخول.`
+            : `Enregistrement refusé (${path ?? 'données'}) : vérifiez les champs obligatoires ou reconnectez-vous.`;
       } else {
         friendly =
           uiLang === 'ar'
@@ -521,13 +532,26 @@ function WorkspaceApp() {
       const bizRef = doc(db, 'businessProfiles', uid);
       const existingSnap = await getDoc(bizRef);
       if (existingSnap.exists()) {
-        const { ownerId: _o, ...updatable } = clean;
-        await updateDoc(bizRef, {
-          ...updatable,
-          updatedAt: serverTimestamp(),
-        });
-        const existingData = existingSnap.data() as BusinessProfileRecord;
-        setBusinessRecord({ ...existingData, ...clean });
+        const existingData = existingSnap.data() as Partial<BusinessProfileRecord>;
+        if (!existingData?.createdAt || !existingData?.ownerId) {
+          await deleteDoc(bizRef);
+          await setDoc(bizRef, {
+            ...clean,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          const fresh = await getDoc(bizRef);
+          if (fresh.exists()) {
+            setBusinessRecord(fresh.data() as BusinessProfileRecord);
+          }
+        } else {
+          const { ownerId: _o, ...updatable } = clean;
+          await updateDoc(bizRef, {
+            ...updatable,
+            updatedAt: serverTimestamp(),
+          });
+          setBusinessRecord({ ...(existingData as BusinessProfileRecord), ...clean });
+        }
       } else {
         await setDoc(bizRef, {
           ...clean,
@@ -698,12 +722,17 @@ function WorkspaceApp() {
 
       const deductUsedStock = async () => {
         if (!usedStock || usedStock.length === 0) return false;
-        for (const entry of usedStock) {
-          if (entry.qty > 0) {
-            await handleAdjustInventoryQty(entry.item, -entry.qty);
+        try {
+          for (const entry of usedStock) {
+            if (entry.qty > 0) {
+              await handleAdjustInventoryQty(entry.item, -entry.qty);
+            }
           }
+          return true;
+        } catch (stockErr) {
+          console.warn('Stock deduction warning after ticket save:', stockErr);
+          return false;
         }
-        return true;
       };
 
       if (editingRecord) {
