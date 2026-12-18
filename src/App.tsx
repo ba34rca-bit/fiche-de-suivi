@@ -2834,6 +2834,9 @@ function WorkspaceApp() {
               uiLang={uiLang}
               existingClients={existingClients}
               suppliers={suppliers}
+              supplierPurchases={supplierPurchases}
+              expenses={expenses}
+              tickets={tickets}
               onSaveItem={handleSaveInventoryItem}
               onDeleteItem={handleDeleteInventoryItem}
               onAdjustQuantity={handleAdjustInventoryQty}

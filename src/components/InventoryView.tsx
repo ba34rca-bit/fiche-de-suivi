@@ -16,19 +16,24 @@ import {
   ALLOWED_INVENTORY_CATEGORIES,
   ALLOWED_INVENTORY_UNITS,
   buildExplicitCaisseNote,
+  extractLinkedTicketNumber,
   formatCurrencyCode,
   formatMoney,
   getLocalIsoDate,
+  isStockAllocationNote,
   sanitizeInventoryItemPayload,
 } from '../lib/validation';
 import type {
   CurrencyCode,
   ExpenseCategory,
   ExpenseEntryData,
+  ExpenseEntryRecord,
   InventoryCategory,
   InventoryItemData,
   InventoryItemRecord,
   InventoryUnit,
+  ServiceTicketRecord,
+  SupplierPurchaseRecord,
   SupplierRecord,
   UiLang,
 } from '../types';
@@ -63,6 +68,9 @@ interface InventoryViewProps {
   uiLang: UiLang;
   existingClients?: { name: string; phone: string; address: string }[];
   suppliers?: SupplierRecord[];
+  supplierPurchases?: SupplierPurchaseRecord[];
+  expenses?: ExpenseEntryRecord[];
+  tickets?: ServiceTicketRecord[];
   onSaveItem: (data: InventoryItemData, existingId?: string) => Promise<void>;
   onDeleteItem: (item: InventoryItemRecord) => Promise<void>;
   onAdjustQuantity: (item: InventoryItemRecord, delta: number) => Promise<void>;
@@ -119,6 +127,9 @@ export function InventoryView({
   uiLang,
   existingClients = [],
   suppliers = [],
+  supplierPurchases = [],
+  expenses = [],
+  tickets = [],
   onSaveItem,
   onDeleteItem,
   onAdjustQuantity,
@@ -182,10 +193,113 @@ export function InventoryView({
 
   const kpis = useMemo(() => {
     const lowCount = items.filter((it) => it.quantity <= it.minThreshold).length;
-    const stockCostValue = items.reduce((sum, it) => sum + it.quantity * it.unitCost, 0);
-    const potentialSaleValue = items.reduce((sum, it) => sum + it.quantity * it.salePrice, 0);
-    return { totalRefs: items.length, lowCount, stockCostValue, potentialSaleValue };
-  }, [items]);
+    const stockCostValue = items.reduce((sum, it) => sum + Math.max(0, it.quantity) * Math.max(0, it.unitCost), 0);
+    const potentialSaleValue = items.reduce((sum, it) => sum + Math.max(0, it.quantity) * Math.max(0, it.salePrice), 0);
+
+    // Map inventory items by normalized name for purchase/outflow matching
+    const itemByNorm = new Map<string, InventoryItemRecord>();
+    for (const it of items) {
+      const k = it.name.trim().toLowerCase();
+      if (k) itemByNorm.set(k, it);
+    }
+
+    // Map direct-sale tickets by ticketNumber so we use the exact sale price charged
+    const directSaleByTicket = new Map<string, number>();
+    for (const tk of tickets) {
+      const issue = (tk.reportedIssue || '').trim().toLowerCase();
+      if (
+        issue.startsWith('vente directe stock') ||
+        issue.startsWith('بيع مباشر من المخزون')
+      ) {
+        directSaleByTicket.set(tk.ticketNumber.toUpperCase(), Math.max(0, tk.estimatedCost || 0));
+      }
+    }
+
+    // Sum total outflows (Sorties) from [STOCK] expense records + any unmatched direct-sale tickets
+    const outflowCostByNorm = new Map<string, number>();
+    const countedDirectTickets = new Set<string>();
+    let totalOutflowSale = 0;
+    const qtyRe = /\(([0-9]+(?:\.[0-9]+)?)\s*[^)]*\)\s*$/;
+
+    for (const ex of expenses) {
+      if (!isStockAllocationNote(ex.note || '')) continue;
+      const rawLabel = (ex.label || '').trim();
+      const labelLower = rawLabel.toLowerCase();
+      const linkedRef = extractLinkedTicketNumber(ex.note || '').toUpperCase();
+
+      // Match against known inventory item name (longest prefix match)
+      let matchedItem: InventoryItemRecord | undefined;
+      for (const [normName, it] of itemByNorm.entries()) {
+        if (labelLower === normName || labelLower.startsWith(`${normName} (`)) {
+          if (!matchedItem || normName.length > matchedItem.name.length) {
+            matchedItem = it;
+          }
+        }
+      }
+      if (matchedItem) {
+        const k = matchedItem.name.trim().toLowerCase();
+        outflowCostByNorm.set(k, (outflowCostByNorm.get(k) ?? 0) + Math.max(0, ex.amount || 0));
+      }
+
+      if (linkedRef && directSaleByTicket.has(linkedRef)) {
+        if (!countedDirectTickets.has(linkedRef)) {
+          totalOutflowSale += directSaleByTicket.get(linkedRef) ?? 0;
+          countedDirectTickets.add(linkedRef);
+        }
+      } else if (matchedItem) {
+        const m = rawLabel.match(qtyRe);
+        const qty = m?.[1] ? Number(m[1]) : 0;
+        const billUnit =
+          matchedItem.salePrice > 0
+            ? matchedItem.salePrice
+            : matchedItem.unitCost > 0
+              ? matchedItem.unitCost
+              : 0;
+        if (qty > 0 && billUnit > 0) {
+          totalOutflowSale += qty * billUnit;
+        } else {
+          totalOutflowSale += Math.max(0, ex.amount || 0);
+        }
+      } else {
+        totalOutflowSale += Math.max(0, ex.amount || 0);
+      }
+    }
+
+    // Add any direct-sale ticket that didn't have a [STOCK] expense record (e.g., older entries)
+    for (const [ticketNum, amount] of directSaleByTicket.entries()) {
+      if (!countedDirectTickets.has(ticketNum)) {
+        totalOutflowSale += amount;
+      }
+    }
+
+    // Sum total inflows (Entrées / Valeur d'achat) from supplierPurchases + unlinked stock items
+    const purchaseTotalByNorm = new Map<string, number>();
+    let totalInflowCost = 0;
+    for (const p of supplierPurchases) {
+      const amt = Math.max(0, p.totalAmount || 0);
+      totalInflowCost += amt;
+      const k = (p.partName || '').trim().toLowerCase();
+      if (k) {
+        purchaseTotalByNorm.set(k, (purchaseTotalByNorm.get(k) ?? 0) + amt);
+      }
+    }
+    for (const it of items) {
+      const k = it.name.trim().toLowerCase();
+      if ((purchaseTotalByNorm.get(k) ?? 0) > 0) continue;
+      const remCost = Math.max(0, it.quantity) * Math.max(0, it.unitCost);
+      const outCost = outflowCostByNorm.get(k) ?? 0;
+      totalInflowCost += remCost + outCost;
+    }
+
+    return {
+      totalRefs: items.length,
+      lowCount,
+      stockCostValue: Number(stockCostValue.toFixed(2)),
+      potentialSaleValue: Number(potentialSaleValue.toFixed(2)),
+      totalInflowCost: Number(totalInflowCost.toFixed(2)),
+      totalOutflowSale: Number(totalOutflowSale.toFixed(2)),
+    };
+  }, [items, supplierPurchases, expenses, tickets]);
 
   const addedQtyPreview = draft
     ? editingId
@@ -456,15 +570,25 @@ export function InventoryView({
           </div>
         </div>
         <div className="bg-white border border-slate-200/80 rounded-2xl p-4">
-          <div className="text-xs text-slate-500">{isFr ? 'Valeur d’achat' : 'قيمة الشراء'}</div>
+          <div className="text-xs text-slate-500">
+            {isFr ? 'Valeur d’achat (Entrées)' : 'قيمة الشراء (الداخل)'}
+          </div>
           <div dir="ltr" className="font-mono text-xl font-bold text-slate-950 tabular-nums mt-1 rtl:text-right">
-            {formatMoney(kpis.stockCostValue, currency)}
+            {formatMoney(kpis.totalInflowCost, currency)}
+          </div>
+          <div dir="ltr" className="text-[11px] font-mono text-slate-400 tabular-nums mt-0.5 rtl:text-right">
+            {isFr ? 'En stock :' : 'المتبقي حالياً:'} {formatMoney(kpis.stockCostValue, currency)}
           </div>
         </div>
         <div className="bg-white border border-slate-200/80 rounded-2xl p-4">
-          <div className="text-xs text-slate-500">{isFr ? 'Valeur revente' : 'قيمة البيع'}</div>
+          <div className="text-xs text-slate-500">
+            {isFr ? 'Valeur vente (Sorties)' : 'قيمة البيع (الخارج)'}
+          </div>
           <div dir="ltr" className="font-mono text-xl font-bold text-emerald-700 tabular-nums mt-1 rtl:text-right">
-            {formatMoney(kpis.potentialSaleValue, currency)}
+            {formatMoney(kpis.totalOutflowSale, currency)}
+          </div>
+          <div dir="ltr" className="text-[11px] font-mono text-slate-400 tabular-nums mt-0.5 rtl:text-right">
+            {isFr ? 'En stock :' : 'المتبقي حالياً:'} {formatMoney(kpis.potentialSaleValue, currency)}
           </div>
         </div>
       </div>
