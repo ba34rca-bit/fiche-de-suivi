@@ -110,6 +110,10 @@ export function TicketEditorView({
   const [pickStockQty, setPickStockQty] = useState<number>(1);
   const [autoPriceFromStock, setAutoPriceFromStock] = useState<boolean>(true);
 
+  // Split pricing builder: Service (main-d'œuvre) + Parts (pièces) = Total client (estimatedCost)
+  const [serviceAmount, setServiceAmount] = useState<number>(initialDraft.estimatedCost || 0);
+  const [partsAmount, setPartsAmount] = useState<number>(0);
+
   const technicians = useMemo(
     () =>
       Array.from(
@@ -132,6 +136,8 @@ export function TicketEditorView({
     setPickStockId('');
     setPickStockQty(1);
     setAutoPriceFromStock(true);
+    setServiceAmount(initialDraft.estimatedCost || 0);
+    setPartsAmount(0);
   }, [initialDraft]);
 
   // Keep the displayed N° Fiche and live Bon de Reçu preview strictly sequential
@@ -197,28 +203,48 @@ export function TicketEditorView({
       return [...prev, { item: stockItem, qty, addedCost }];
     });
 
-    setForm((prev) => {
-      const noteLine = `${stockItem.name} (${qty} ${stockItem.unit})`;
-      const nextServicePerformed = prev.servicePerformed.trim()
-        ? `${prev.servicePerformed.trim()} · ${noteLine}`.slice(0, FIELD_LIMITS.servicePerformedMax)
-        : noteLine.slice(0, FIELD_LIMITS.servicePerformedMax);
-      let nextGas = prev.refrigerantGas;
-      if (!nextGas && stockItem.category === 'gaz') {
-        const matchedGas = REFRIGERANT_OPTIONS.find((g) =>
-          stockItem.name.toUpperCase().includes(g.toUpperCase()),
-        );
-        if (matchedGas) nextGas = matchedGas;
-      }
-      return {
-        ...prev,
-        servicePerformed: nextServicePerformed,
-        refrigerantGas: nextGas,
-        estimatedCost:
-          addedCost > 0
-            ? Number((prev.estimatedCost + addedCost).toFixed(2))
-            : prev.estimatedCost,
-      };
-    });
+    if (addedCost > 0) {
+      const nextParts = Number((partsAmount + addedCost).toFixed(2));
+      setPartsAmount(nextParts);
+      setForm((prev) => {
+        const noteLine = `${stockItem.name} (${qty} ${stockItem.unit})`;
+        const nextServicePerformed = prev.servicePerformed.trim()
+          ? `${prev.servicePerformed.trim()} · ${noteLine}`.slice(0, FIELD_LIMITS.servicePerformedMax)
+          : noteLine.slice(0, FIELD_LIMITS.servicePerformedMax);
+        let nextGas = prev.refrigerantGas;
+        if (!nextGas && stockItem.category === 'gaz') {
+          const matchedGas = REFRIGERANT_OPTIONS.find((g) =>
+            stockItem.name.toUpperCase().includes(g.toUpperCase()),
+          );
+          if (matchedGas) nextGas = matchedGas;
+        }
+        return {
+          ...prev,
+          servicePerformed: nextServicePerformed,
+          refrigerantGas: nextGas,
+          estimatedCost: Number((serviceAmount + nextParts).toFixed(2)),
+        };
+      });
+    } else {
+      setForm((prev) => {
+        const noteLine = `${stockItem.name} (${qty} ${stockItem.unit})`;
+        const nextServicePerformed = prev.servicePerformed.trim()
+          ? `${prev.servicePerformed.trim()} · ${noteLine}`.slice(0, FIELD_LIMITS.servicePerformedMax)
+          : noteLine.slice(0, FIELD_LIMITS.servicePerformedMax);
+        let nextGas = prev.refrigerantGas;
+        if (!nextGas && stockItem.category === 'gaz') {
+          const matchedGas = REFRIGERANT_OPTIONS.find((g) =>
+            stockItem.name.toUpperCase().includes(g.toUpperCase()),
+          );
+          if (matchedGas) nextGas = matchedGas;
+        }
+        return {
+          ...prev,
+          servicePerformed: nextServicePerformed,
+          refrigerantGas: nextGas,
+        };
+      });
+    }
 
     setPickStockId('');
     setPickStockQty(1);
@@ -227,11 +253,31 @@ export function TicketEditorView({
   const handleRemoveUsedStock = (line: UsedStockLine) => {
     setUsedStock((prev) => prev.filter((u) => u.item.id !== line.item.id));
     if (line.addedCost > 0) {
+      const nextParts = Math.max(0, Number((partsAmount - line.addedCost).toFixed(2)));
+      setPartsAmount(nextParts);
       setForm((prev) => ({
         ...prev,
-        estimatedCost: Math.max(0, Number((prev.estimatedCost - line.addedCost).toFixed(2))),
+        estimatedCost: Number((serviceAmount + nextParts).toFixed(2)),
       }));
     }
+  };
+
+  const handleServiceAmountChange = (val: number) => {
+    const clean = Math.max(0, val);
+    setServiceAmount(clean);
+    setForm((prev) => ({
+      ...prev,
+      estimatedCost: Number((clean + partsAmount).toFixed(2)),
+    }));
+  };
+
+  const handlePartsAmountChange = (val: number) => {
+    const clean = Math.max(0, val);
+    setPartsAmount(clean);
+    setForm((prev) => ({
+      ...prev,
+      estimatedCost: Number((serviceAmount + clean).toFixed(2)),
+    }));
   };
 
   const clearFieldError = (
@@ -1213,25 +1259,66 @@ export function TicketEditorView({
                 })()}
               </div>
             )}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <label className="block">
-                <span className="block text-xs font-medium text-slate-700 mb-1">
-                  {t.estimatedCost}
+            {/* Pricing Breakdown: Service + Spare Parts = Total Client */}
+            <div className="p-3.5 rounded-xl bg-slate-50/90 border border-slate-200/90 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                <label className="block">
+                  <span className="block text-xs font-medium text-slate-700 mb-1">
+                    {uiLang === 'fr' ? 'Coût du service (Main-d’œuvre)' : 'تكلفة الخدمة (اليد العاملة)'}
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    step="any"
+                    dir="ltr"
+                    placeholder="0"
+                    value={serviceAmount === 0 ? '' : serviceAmount}
+                    onWheel={(e) => e.currentTarget.blur()}
+                    onChange={(e) => handleServiceAmountChange(Number(e.target.value) || 0)}
+                    className="w-full px-2.5 py-2 text-sm font-mono tabular-nums bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-slate-900"
+                  />
+                </label>
+                <label className="block">
+                  <span className="block text-xs font-medium text-slate-700 mb-1">
+                    {uiLang === 'fr' ? 'Prix des pièces détachées' : 'ثمن قطع الغيار'}
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    step="any"
+                    dir="ltr"
+                    placeholder="0"
+                    value={partsAmount === 0 ? '' : partsAmount}
+                    onWheel={(e) => e.currentTarget.blur()}
+                    onChange={(e) => handlePartsAmountChange(Number(e.target.value) || 0)}
+                    className="w-full px-2.5 py-2 text-sm font-mono tabular-nums bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-slate-900"
+                  />
+                </label>
+                <div className="px-3 py-2 rounded-lg bg-slate-900 text-white">
+                  <div className="text-[11px] text-slate-300">
+                    {uiLang === 'fr' ? 'Total client (Service + Pièces)' : 'إجمالي تكلفة الزبون'}
+                  </div>
+                  <div dir="ltr" className="font-mono text-base font-bold tabular-nums rtl:text-right">
+                    {formatMoney(form.estimatedCost, form.currency)}
+                  </div>
+                </div>
+              </div>
+              <div className="text-[11px] text-slate-500 flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200/70">
+                <span dir="ltr" className="font-mono tabular-nums rtl:text-right">
+                  {formatMoney(serviceAmount, form.currency)} + {formatMoney(partsAmount, form.currency)} ={' '}
+                  <strong className="text-slate-900">{formatMoney(form.estimatedCost, form.currency)}</strong>
                 </span>
-                <input
-                  type="number"
-                  min={0}
-                  step="any"
-                  dir="ltr"
-                  placeholder="0"
-                  value={form.estimatedCost === 0 ? '' : form.estimatedCost}
-                  onWheel={(e) => e.currentTarget.blur()}
-                  onChange={(e) =>
-                    setForm({ ...form, estimatedCost: Math.max(0, Number(e.target.value) || 0) })
-                  }
-                  className="w-full px-2.5 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-lg"
-                />
-              </label>
+                {usedStock.length > 0 && (
+                  <span className="text-blue-700 font-medium">
+                    {uiLang === 'fr'
+                      ? 'Les pièces avec prix de vente s’ajoutent automatiquement.'
+                      : 'القطع المضافة من المخزون بسعر بيع تُجمع تلقائياً هنا.'}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <label className="block">
                 <span className="block text-xs font-medium text-slate-700 mb-1">
                   {t.depositPaid}

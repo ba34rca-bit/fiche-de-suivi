@@ -51,6 +51,18 @@ export interface SupplierDetailViewProps {
   onEditPurchase: (purchase: SupplierPurchaseRecord) => void;
   onDeletePurchase: (purchase: SupplierPurchaseRecord) => void;
   onPayPurchase: (purchase: SupplierPurchaseRecord) => void;
+  onTogglePurchasePaid?: (
+    purchase: SupplierPurchaseRecord,
+    target: 'paid' | 'unpaid',
+  ) => Promise<void>;
+  onImportStockItem?: (
+    item: InventoryItemRecord,
+    status: 'paid' | 'unpaid',
+  ) => Promise<void>;
+  onImportAllStock?: (
+    items: InventoryItemRecord[],
+    status: 'paid' | 'unpaid',
+  ) => Promise<void>;
   onSettleAllDue?: (
     unpaidPurchases: SupplierPurchaseRecord[],
     recordExpense: boolean,
@@ -112,6 +124,9 @@ export function SupplierDetailView({
   onEditPurchase,
   onDeletePurchase,
   onPayPurchase,
+  onTogglePurchasePaid,
+  onImportStockItem,
+  onImportAllStock,
   onSettleAllDue,
   onOpenStock,
 }: SupplierDetailViewProps) {
@@ -125,6 +140,7 @@ export function SupplierDetailView({
   const [settleAllModalOpen, setSettleAllModalOpen] = useState(false);
   const [settleRecordExpense, setSettleRecordExpense] = useState(true);
   const [settlingAll, setSettlingAll] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   const stats = useMemo(() => {
     const total = purchases.reduce((sum, p) => sum + (p.totalAmount || 0), 0);
@@ -154,6 +170,61 @@ export function SupplierDetailView({
       lastPurchaseDate,
     };
   }, [purchases, linkedStock, today]);
+
+  const purchaseByPartNorm = useMemo(() => {
+    const map = new Map<string, SupplierPurchaseRecord>();
+    for (const p of purchases) {
+      const k = p.partName.trim().toLowerCase();
+      if (k && !map.has(k)) map.set(k, p);
+    }
+    return map;
+  }, [purchases]);
+
+  const unsyncedStockItems = useMemo(() => {
+    return linkedStock.filter((it) => {
+      const key = (it.name || '').trim().toLowerCase();
+      return (it.quantity || 0) > 0 && (it.unitCost || 0) > 0 && !purchaseByPartNorm.has(key);
+    });
+  }, [linkedStock, purchaseByPartNorm]);
+
+  const unsyncedStockValue = useMemo(
+    () =>
+      unsyncedStockItems.reduce(
+        (sum, it) => sum + Number(((it.quantity || 0) * (it.unitCost || 0)).toFixed(2)),
+        0,
+      ),
+    [unsyncedStockItems],
+  );
+
+  const handleTogglePaid = async (p: SupplierPurchaseRecord, target: 'paid' | 'unpaid') => {
+    if (!onTogglePurchasePaid) return;
+    setBusyId(`p:${p.id}`);
+    try {
+      await onTogglePurchasePaid(p, target);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleImportOne = async (it: InventoryItemRecord, status: 'paid' | 'unpaid') => {
+    if (!onImportStockItem) return;
+    setBusyId(`s:${it.id}`);
+    try {
+      await onImportStockItem(it, status);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleImportAll = async (status: 'paid' | 'unpaid') => {
+    if (!onImportAllStock || unsyncedStockItems.length === 0) return;
+    setBusyId('s:all');
+    try {
+      await onImportAllStock(unsyncedStockItems, status);
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const sortedAndFilteredPurchases = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -424,13 +495,17 @@ export function SupplierDetailView({
           <div dir="ltr" className="font-mono text-xl font-bold text-slate-950 tabular-nums mt-1 rtl:text-right">
             {formatMoney(stats.stockValue, currency)}
           </div>
-          <div className={`text-[11px] mt-1 font-mono tabular-nums ${stats.lowStockCount > 0 ? 'text-amber-700 font-semibold' : 'text-slate-400'}`}>
+          <div className={`text-[11px] mt-1 font-mono tabular-nums ${unsyncedStockItems.length > 0 ? 'text-blue-700 font-semibold' : stats.lowStockCount > 0 ? 'text-amber-700 font-semibold' : 'text-slate-400'}`}>
             {linkedStock.length} {isFr ? 'article(s)' : 'صنف'}
-            {stats.lowStockCount > 0
+            {unsyncedStockItems.length > 0
               ? isFr
-                ? ` · ${stats.lowStockCount} bas`
-                : ` · ${stats.lowStockCount} منخفض`
-              : ''}
+                ? ` · ${unsyncedStockItems.length} à classer`
+                : ` · ${unsyncedStockItems.length} بانتظار التصنيف`
+              : stats.lowStockCount > 0
+                ? isFr
+                  ? ` · ${stats.lowStockCount} bas`
+                  : ` · ${stats.lowStockCount} منخفض`
+                : ''}
           </div>
         </div>
       </div>
@@ -451,7 +526,9 @@ export function SupplierDetailView({
             }`}
           >
             {isFr ? 'Achats & Factures' : 'المشتريات والفواتير'}
-            <span className="ms-1.5 font-mono text-[11px] text-slate-400">{purchases.length}</span>
+            <span className="ms-1.5 font-mono text-[11px] text-slate-400">
+              {purchases.length + unsyncedStockItems.length}
+            </span>
           </button>
           <button
             type="button"
@@ -508,35 +585,123 @@ export function SupplierDetailView({
 
       {/* Purchases Sub-Tab */}
       {detailTab === 'purchases' && (
-        sortedAndFilteredPurchases.length === 0 ? (
-          <div className="bg-white border border-slate-200/80 rounded-2xl p-10 text-center space-y-3">
-            <Truck className="w-8 h-8 text-slate-300 mx-auto" />
-            <div className="space-y-1">
-              <p className="text-sm font-semibold text-slate-900">
-                {purchases.length === 0
-                  ? isFr
-                    ? 'Aucun achat enregistré chez ce fournisseur'
-                    : 'لا توجد مشتريات مسجّلة عند هذا المورد بعد'
-                  : isFr
-                    ? 'Aucun achat ne correspond aux filtres'
-                    : 'لا توجد مشتريات تطابق البحث'}
-              </p>
-              <p className="text-xs text-slate-500">
-                {isFr
-                  ? 'Ajoutez une facture ou une pièce achetée avec suivi du paiement.'
-                  : 'سجّل أول فاتورة شراء لهذا المورد لمتابعة الكميات والمدفوعات.'}
-              </p>
+        <div className="space-y-4">
+          {/* Unsynced Stock Items Linked to This Supplier — Direct Payé / Non payé Classification */}
+          {unsyncedStockItems.length > 0 && onImportStockItem && (
+            <div className="bg-blue-50/60 border border-blue-200 rounded-2xl overflow-hidden">
+              <div className="px-4 py-3 border-b border-blue-200/80 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-blue-950">
+                    {isFr
+                      ? `${unsyncedStockItems.length} article(s) du stock liés à ${supplier.name} · ${formatMoney(unsyncedStockValue, currency)}`
+                      : `${unsyncedStockItems.length} صنف في المخزون مرتبط بـ ${supplier.name} · ${formatMoney(unsyncedStockValue, currency)}`}
+                  </div>
+                  <p className="text-[11px] text-blue-800 mt-0.5">
+                    {isFr
+                      ? 'Définissez si chaque pièce est payée ou non payée pour suivre le solde exact du fournisseur.'
+                      : 'حدّد هل كل قطعة مدفوعة أم غير مدفوعة لتظهر مباشرة في حسابات المورد وديونه.'}
+                  </p>
+                </div>
+                {onImportAllStock && (
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={busyId !== null}
+                      onClick={() => handleImportAll('paid')}
+                      className="px-3 py-1.5 text-[11px] font-semibold text-white bg-emerald-700 rounded-lg hover:bg-emerald-800 disabled:opacity-60 whitespace-nowrap"
+                    >
+                      {isFr ? 'Tout marquer Payé' : 'الكل مدفوع'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId !== null}
+                      onClick={() => handleImportAll('unpaid')}
+                      className="px-3 py-1.5 text-[11px] font-semibold text-rose-800 bg-white border border-rose-300 rounded-lg hover:bg-rose-50 disabled:opacity-60 whitespace-nowrap"
+                    >
+                      {isFr ? 'Tout Non payé' : 'الكل غير مدفوع'}
+                    </button>
+                  </div>
+                )}
+              </div>
+              <div className="divide-y divide-blue-200/60 bg-white">
+                {unsyncedStockItems.map((it) => {
+                  const totalVal = Number(((it.quantity || 0) * (it.unitCost || 0)).toFixed(2));
+                  const isBusy = busyId === `s:${it.id}` || busyId === 's:all';
+                  return (
+                    <div
+                      key={it.id}
+                      className="px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-semibold text-slate-950 flex items-center gap-1.5">
+                          <Package className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                          <span className="truncate">{it.name}</span>
+                        </div>
+                        <div dir="ltr" className="text-[11px] text-slate-500 font-mono tabular-nums mt-0.5 rtl:text-right">
+                          {it.quantity} {isFr ? UNIT_LABEL[it.unit].fr : UNIT_LABEL[it.unit].ar} ×{' '}
+                          {formatMoney(it.unitCost || 0, it.currency)} ={' '}
+                          <span className="font-bold text-slate-900">
+                            {formatMoney(totalVal, it.currency)}
+                          </span>
+                          {it.sku ? ` · ${it.sku}` : ''}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleImportOne(it, 'paid')}
+                          className="px-3 py-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 disabled:opacity-60 whitespace-nowrap"
+                        >
+                          {isFr ? 'Payé' : 'مدفوع'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleImportOne(it, 'unpaid')}
+                          className="px-3 py-1.5 text-[11px] font-semibold text-rose-800 bg-rose-50 border border-rose-200 rounded-lg hover:bg-rose-100 disabled:opacity-60 whitespace-nowrap"
+                        >
+                          {isFr ? 'Non payé' : 'غير مدفوع'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={() => onNewPurchase(supplier)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              {isFr ? 'Ajouter un achat' : 'تسجيل مشتريات'}
-            </button>
-          </div>
-        ) : (
+          )}
+
+          {sortedAndFilteredPurchases.length === 0 ? (
+            unsyncedStockItems.length === 0 ? (
+              <div className="bg-white border border-slate-200/80 rounded-2xl p-10 text-center space-y-3">
+                <Truck className="w-8 h-8 text-slate-300 mx-auto" />
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-slate-900">
+                    {purchases.length === 0
+                      ? isFr
+                        ? 'Aucun achat enregistré chez ce fournisseur'
+                        : 'لا توجد مشتريات مسجّلة عند هذا المورد بعد'
+                      : isFr
+                        ? 'Aucun achat ne correspond aux filtres'
+                        : 'لا توجد مشتريات تطابق البحث'}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    {isFr
+                      ? 'Ajoutez une facture ou une pièce achetée avec suivi du paiement.'
+                      : 'سجّل أول فاتورة شراء لهذا المورد لمتابعة الكميات والمدفوعات.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNewPurchase(supplier)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  {isFr ? 'Ajouter un achat' : 'تسجيل مشتريات'}
+                </button>
+              </div>
+            ) : null
+          ) : (
           <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden">
             {/* Desktop Table */}
             <div className="hidden md:block overflow-x-auto">
@@ -611,10 +776,44 @@ export function SupplierDetailView({
                           )}
                         </td>
                         <td className="py-3 px-3 whitespace-nowrap">
-                          <span className={`inline-flex items-center gap-1.5 font-semibold ${meta.textClass}`}>
-                            <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass}`} />
-                            {isFr ? meta.fr : meta.ar}
-                          </span>
+                          {onTogglePurchasePaid ? (
+                            <div className="inline-flex items-center rounded-lg border border-slate-200 p-0.5 bg-slate-50">
+                              <button
+                                type="button"
+                                disabled={busyId === `p:${p.id}`}
+                                onClick={() => handleTogglePaid(p, 'paid')}
+                                className={`px-2 py-0.5 text-[10px] font-semibold rounded-md transition-colors ${
+                                  p.paymentStatus === 'paid'
+                                    ? 'bg-emerald-600 text-white'
+                                    : 'text-slate-600 hover:text-emerald-700'
+                                }`}
+                              >
+                                {isFr ? 'Payé' : 'مدفوع'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyId === `p:${p.id}`}
+                                onClick={() => handleTogglePaid(p, 'unpaid')}
+                                className={`px-2 py-0.5 text-[10px] font-semibold rounded-md transition-colors ${
+                                  p.paymentStatus === 'unpaid'
+                                    ? 'bg-rose-600 text-white'
+                                    : 'text-slate-600 hover:text-rose-700'
+                                }`}
+                              >
+                                {isFr ? 'Non payé' : 'غير مدفوع'}
+                              </button>
+                            </div>
+                          ) : (
+                            <span className={`inline-flex items-center gap-1.5 font-semibold ${meta.textClass}`}>
+                              <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass}`} />
+                              {isFr ? meta.fr : meta.ar}
+                            </span>
+                          )}
+                          {p.paymentStatus === 'partial' && (
+                            <div className="text-[10px] font-semibold text-amber-700 mt-0.5">
+                              {isFr ? 'Partiel' : 'دفع جزئي'}
+                            </div>
+                          )}
                         </td>
                         <td className="py-3 px-4 whitespace-nowrap">
                           <div className="flex items-center justify-end gap-1">
@@ -715,17 +914,46 @@ export function SupplierDetailView({
                         {p.notes}
                       </div>
                     )}
-                    <div className="flex items-center justify-end gap-1.5 pt-1">
-                      {remaining > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => onPayPurchase(p)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg"
-                        >
-                          <Banknote className="w-3.5 h-3.5" />
-                          {isFr ? 'Payer' : 'تسديد'}
-                        </button>
-                      )}
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
+                      {onTogglePurchasePaid ? (
+                        <div className="inline-flex items-center rounded-lg border border-slate-200 p-0.5 bg-slate-50">
+                          <button
+                            type="button"
+                            disabled={busyId === `p:${p.id}`}
+                            onClick={() => handleTogglePaid(p, 'paid')}
+                            className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors ${
+                              p.paymentStatus === 'paid'
+                                ? 'bg-emerald-600 text-white'
+                                : 'text-slate-600'
+                            }`}
+                          >
+                            {isFr ? 'Payé' : 'مدفوع'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyId === `p:${p.id}`}
+                            onClick={() => handleTogglePaid(p, 'unpaid')}
+                            className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors ${
+                              p.paymentStatus === 'unpaid'
+                                ? 'bg-rose-600 text-white'
+                                : 'text-slate-600'
+                            }`}
+                          >
+                            {isFr ? 'Non payé' : 'غير مدفوع'}
+                          </button>
+                        </div>
+                      ) : <span />}
+                      <div className="flex items-center gap-1.5">
+                        {remaining > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => onPayPurchase(p)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg"
+                          >
+                            <Banknote className="w-3.5 h-3.5" />
+                            {isFr ? 'Payer' : 'تسديد'}
+                          </button>
+                        )}
                       <button
                         type="button"
                         onClick={() => onEditPurchase(p)}
@@ -734,21 +962,23 @@ export function SupplierDetailView({
                       >
                         <SquarePen className="w-3.5 h-3.5" />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => onDeletePurchase(p)}
-                        className="p-1.5 text-rose-600 bg-rose-50 rounded-lg"
-                        aria-label={isFr ? 'Supprimer' : 'حذف'}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeletePurchase(p)}
+                          className="p-1.5 text-rose-600 bg-rose-50 rounded-lg"
+                          aria-label={isFr ? 'Supprimer' : 'حذف'}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
               })}
             </div>
           </div>
-        )
+          )}
+        </div>
       )}
 
       {/* Linked Stock Sub-Tab */}
@@ -786,13 +1016,18 @@ export function SupplierDetailView({
                     <th className="py-3 px-3 text-start font-semibold">{isFr ? 'Catégorie' : 'الفئة'}</th>
                     <th className="py-3 px-3 text-end font-semibold">{isFr ? 'Quantité' : 'الكمية المتوفرة'}</th>
                     <th className="py-3 px-3 text-end font-semibold">{isFr ? 'Coût unitaire' : 'سعر التكلفة'}</th>
-                    <th className="py-3 px-4 text-end font-semibold">{isFr ? 'Valeur stock' : 'القيمة الإجمالية'}</th>
+                    <th className="py-3 px-3 text-end font-semibold">{isFr ? 'Valeur stock' : 'القيمة الإجمالية'}</th>
+                    <th className="py-3 px-4 text-end font-semibold">{isFr ? 'Paiement' : 'حالة الدفع'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredStock.map((it) => {
                     const isLow = (it.quantity || 0) <= (it.minThreshold || 0);
                     const totalVal = Math.max(0, (it.quantity || 0) * (it.unitCost || 0));
+                    const linkedPurchase = purchaseByPartNorm.get((it.name || '').trim().toLowerCase());
+                    const isBusy = linkedPurchase
+                      ? busyId === `p:${linkedPurchase.id}`
+                      : busyId === `s:${it.id}` || busyId === 's:all';
                     return (
                       <tr key={it.id} className="hover:bg-slate-50/60">
                         <td className="py-3 px-4">
@@ -812,8 +1047,59 @@ export function SupplierDetailView({
                         <td dir="ltr" className="py-3 px-3 text-end font-mono text-slate-700 tabular-nums whitespace-nowrap">
                           {formatMoney(it.unitCost || 0, it.currency)}
                         </td>
-                        <td dir="ltr" className="py-3 px-4 text-end font-mono font-semibold text-slate-950 tabular-nums whitespace-nowrap">
+                        <td dir="ltr" className="py-3 px-3 text-end font-mono font-semibold text-slate-950 tabular-nums whitespace-nowrap">
                           {formatMoney(totalVal, it.currency)}
+                        </td>
+                        <td className="py-3 px-4 text-end whitespace-nowrap">
+                          {linkedPurchase && onTogglePurchasePaid ? (
+                            <div className="inline-flex items-center rounded-lg border border-slate-200 p-0.5 bg-slate-50">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleTogglePaid(linkedPurchase, 'paid')}
+                                className={`px-2 py-0.5 text-[10px] font-semibold rounded-md transition-colors ${
+                                  linkedPurchase.paymentStatus === 'paid'
+                                    ? 'bg-emerald-600 text-white'
+                                    : 'text-slate-600 hover:text-emerald-700'
+                                }`}
+                              >
+                                {isFr ? 'Payé' : 'مدفوع'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleTogglePaid(linkedPurchase, 'unpaid')}
+                                className={`px-2 py-0.5 text-[10px] font-semibold rounded-md transition-colors ${
+                                  linkedPurchase.paymentStatus === 'unpaid'
+                                    ? 'bg-rose-600 text-white'
+                                    : 'text-slate-600 hover:text-rose-700'
+                                }`}
+                              >
+                                {isFr ? 'Non payé' : 'غير مدفوع'}
+                              </button>
+                            </div>
+                          ) : (it.quantity || 0) > 0 && (it.unitCost || 0) > 0 && onImportStockItem ? (
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleImportOne(it, 'paid')}
+                                className="px-2.5 py-1 text-[10px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md hover:bg-emerald-100 disabled:opacity-60"
+                              >
+                                {isFr ? 'Payé' : 'مدفوع'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleImportOne(it, 'unpaid')}
+                                className="px-2.5 py-1 text-[10px] font-semibold text-rose-800 bg-rose-50 border border-rose-200 rounded-md hover:bg-rose-100 disabled:opacity-60"
+                              >
+                                {isFr ? 'Non payé' : 'غير مدفوع'}
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">—</span>
+                          )}
                         </td>
                       </tr>
                     );

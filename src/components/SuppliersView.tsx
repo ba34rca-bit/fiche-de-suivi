@@ -715,6 +715,67 @@ export function SuppliersView({
     }
   };
 
+  const handleTogglePurchasePaid = async (
+    purchase: SupplierPurchaseRecord,
+    target: 'paid' | 'unpaid',
+  ) => {
+    if (purchase.paymentStatus === target) return;
+    const { id: _id, createdAt: _c, updatedAt: _u, ...fields } = purchase;
+    const nextPaid = target === 'paid' ? purchase.totalAmount : 0;
+    const clean = sanitizeSupplierPurchasePayload({
+      ...fields,
+      ownerId,
+      paidAmount: nextPaid,
+      paymentStatus: target,
+    });
+    await onSavePurchase(clean, purchase.id);
+  };
+
+  const handleImportStockItemForSupplier = async (
+    item: InventoryItemRecord,
+    status: 'paid' | 'unpaid',
+  ) => {
+    if (!selectedSupplier) return;
+    const totalAmount = Number(((item.quantity || 0) * (item.unitCost || 0)).toFixed(2));
+    if (totalAmount <= 0) return;
+    const paidAmount = status === 'paid' ? totalAmount : 0;
+    const createdDate = item.createdAt?.toDate
+      ? getLocalIsoDate(item.createdAt.toDate())
+      : today;
+    const clean = sanitizeSupplierPurchasePayload({
+      ownerId,
+      supplierId: selectedSupplier.id,
+      supplierName: selectedSupplier.name,
+      date: createdDate,
+      partName: item.name.slice(0, 100),
+      quantity: item.quantity,
+      unit: item.unit,
+      unitPrice: item.unitCost,
+      totalAmount,
+      paidAmount,
+      paymentStatus: status,
+      currency: item.currency,
+      invoiceRef: '',
+      dueDate: '',
+      notes: (item.sku
+        ? `Stock · SKU: ${item.sku}`
+        : isFr
+          ? 'Importé depuis Stock'
+          : 'مستورد من المخزون'
+      ).slice(0, 240),
+    });
+    await onSavePurchase(clean);
+  };
+
+  const handleImportAllStockForSupplier = async (
+    items: InventoryItemRecord[],
+    status: 'paid' | 'unpaid',
+  ) => {
+    for (const it of items) {
+      await handleImportStockItemForSupplier(it, status);
+    }
+  };
+
   const handleConfirmDelete = async () => {
     if (!confirmDelete) return;
     const target = confirmDelete;
@@ -755,6 +816,9 @@ export function SuppliersView({
           onEditPurchase={openEditPurchase}
           onDeletePurchase={(p) => setConfirmDelete({ kind: 'purchase', item: p })}
           onPayPurchase={openPayModal}
+          onTogglePurchasePaid={handleTogglePurchasePaid}
+          onImportStockItem={handleImportStockItemForSupplier}
+          onImportAllStock={handleImportAllStockForSupplier}
           onSettleAllDue={handleSettleAllForSupplier}
           onOpenStock={onOpenStock}
         />
