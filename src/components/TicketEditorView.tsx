@@ -180,14 +180,56 @@ export function TicketEditorView({
     setAccessoryInput('');
   };
 
+  const getStockBillingUnitPrice = (item: InventoryItemRecord): number => {
+    if (item.salePrice > 0) return item.salePrice;
+    if (item.unitCost > 0) return item.unitCost;
+    return 0;
+  };
+
+  const recalcPartsFromStock = (lines: UsedStockLine[]) => {
+    const nextParts = Number(
+      lines.reduce((sum, l) => sum + Math.max(0, l.addedCost || 0), 0).toFixed(2),
+    );
+    setPartsAmount(nextParts);
+    setForm((prev) => ({
+      ...prev,
+      estimatedCost: Number((serviceAmount + nextParts).toFixed(2)),
+    }));
+  };
+
+  const handleToggleAutoPriceFromStock = (checked: boolean) => {
+    setAutoPriceFromStock(checked);
+    if (usedStock.length === 0) return;
+    const updatedLines = usedStock.map((line) => ({
+      ...line,
+      addedCost: checked
+        ? Number((getStockBillingUnitPrice(line.item) * line.qty).toFixed(2))
+        : 0,
+    }));
+    setUsedStock(updatedLines);
+    recalcPartsFromStock(updatedLines);
+  };
+
+  const handleApplyPartsFromStock = () => {
+    if (usedStock.length === 0) return;
+    const updatedLines = usedStock.map((line) => ({
+      ...line,
+      addedCost: Number((getStockBillingUnitPrice(line.item) * line.qty).toFixed(2)),
+    }));
+    setAutoPriceFromStock(true);
+    setUsedStock(updatedLines);
+    recalcPartsFromStock(updatedLines);
+  };
+
   const handleAddUsedStock = () => {
     if (!pickStockId || pickStockQty <= 0) return;
     const stockItem = inventory.find((it) => it.id === pickStockId);
     if (!stockItem) return;
     const qty = Number(pickStockQty.toFixed(2));
+    const unitBillPrice = getStockBillingUnitPrice(stockItem);
     const addedCost =
-      autoPriceFromStock && stockItem.salePrice > 0
-        ? Number((stockItem.salePrice * qty).toFixed(2))
+      autoPriceFromStock && unitBillPrice > 0
+        ? Number((unitBillPrice * qty).toFixed(2))
         : 0;
     setUsedStock((prev) => {
       const idx = prev.findIndex((u) => u.item.id === stockItem.id);
@@ -1128,13 +1170,13 @@ export function TicketEditorView({
                     <input
                       type="checkbox"
                       checked={autoPriceFromStock}
-                      onChange={(e) => setAutoPriceFromStock(e.target.checked)}
+                      onChange={(e) => handleToggleAutoPriceFromStock(e.target.checked)}
                       className="rounded border-slate-300 text-slate-900"
                     />
                     <span>
                       {uiLang === 'fr'
-                        ? 'Ajouter prix vente au total'
-                        : 'إضافة سعر البيع للتكلفة'}
+                        ? 'Auto : remplir prix des pièces'
+                        : 'تلقائي: أخذ ثمن القطع للزبون'}
                     </span>
                   </label>
                 </div>
@@ -1279,9 +1321,35 @@ export function TicketEditorView({
                   />
                 </label>
                 <label className="block">
-                  <span className="block text-xs font-medium text-slate-700 mb-1">
-                    {uiLang === 'fr' ? 'Prix des pièces détachées' : 'ثمن قطع الغيار'}
-                  </span>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <span className="text-xs font-medium text-slate-700">
+                      {uiLang === 'fr' ? 'Prix des pièces détachées' : 'ثمن قطع الغيار'}
+                    </span>
+                    {usedStock.length > 0 && (() => {
+                      const stockAutoSum = Number(
+                        usedStock
+                          .reduce(
+                            (sum, l) => sum + getStockBillingUnitPrice(l.item) * l.qty,
+                            0,
+                          )
+                          .toFixed(2),
+                      );
+                      if (stockAutoSum <= 0 || Math.abs(partsAmount - stockAutoSum) < 0.01) {
+                        return null;
+                      }
+                      return (
+                        <button
+                          type="button"
+                          onClick={handleApplyPartsFromStock}
+                          className="text-[10px] font-semibold text-blue-700 hover:underline whitespace-nowrap"
+                        >
+                          {uiLang === 'fr'
+                            ? `Auto du Stock (${formatMoney(stockAutoSum, form.currency)})`
+                            : `من المخزون (${formatMoney(stockAutoSum, form.currency)})`}
+                        </button>
+                      );
+                    })()}
+                  </div>
                   <input
                     type="number"
                     min={0}
