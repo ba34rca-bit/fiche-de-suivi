@@ -3,6 +3,8 @@ import {
   AlertCircle,
   Banknote,
   Building2,
+  ChevronLeft,
+  ChevronRight,
   MapPin,
   Package,
   Phone,
@@ -42,6 +44,7 @@ import type {
   UiLang,
 } from '../types';
 import { MapLocationPicker } from './MapLocationPicker';
+import { SupplierDetailView } from './SupplierDetailView';
 import { WhatsAppIcon } from './WhatsAppIcon';
 
 export interface SuppliersViewProps {
@@ -168,12 +171,15 @@ export function SuppliersView({
   const today = getLocalIsoDate();
   const [syncingInventory, setSyncingInventory] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<'purchases' | 'suppliers'>(initialTab ?? 'purchases');
+  const [activeTab, setActiveTab] = useState<'suppliers' | 'purchases'>(initialTab ?? 'suppliers');
+  const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<SupplierPaymentStatus | 'all' | 'due'>(
     initialStatusFilter ?? 'all',
   );
   const [supplierFilter, setSupplierFilter] = useState<string>('all');
+  const [supplierBalanceFilter, setSupplierBalanceFilter] = useState<'all' | 'due' | 'settled'>('all');
+  const [supplierSort, setSupplierSort] = useState<'due_desc' | 'total_desc' | 'recent' | 'name'>('due_desc');
 
   // Supplier modal state
   const [supplierDraft, setSupplierDraft] = useState<SupplierData | null>(null);
@@ -213,6 +219,7 @@ export function SuppliersView({
 
   useEffect(() => {
     if (!initialTab && !initialStatusFilter && !initialOpenPurchase) return;
+    setSelectedSupplierId(null);
     if (initialTab) setActiveTab(initialTab);
     if (initialStatusFilter) setStatusFilter(initialStatusFilter);
     if (initialOpenPurchase) {
@@ -334,7 +341,15 @@ export function SuppliersView({
     }
     const map = new Map<
       string,
-      { count: number; total: number; paid: number; due: number; unpaidCount: number }
+      {
+        count: number;
+        total: number;
+        paid: number;
+        due: number;
+        unpaidCount: number;
+        overdueCount: number;
+        lastDate: string;
+      }
     >();
     for (const p of purchases) {
       const targetId =
@@ -347,18 +362,53 @@ export function SuppliersView({
         paid: 0,
         due: 0,
         unpaidCount: 0,
+        overdueCount: 0,
+        lastDate: '',
       };
       const due = Math.max(0, (p.totalAmount || 0) - (p.paidAmount || 0));
+      const isOverdue = Boolean(due > 0.005 && p.dueDate && p.dueDate < today);
       map.set(targetId, {
         count: prev.count + 1,
         total: prev.total + (p.totalAmount || 0),
         paid: prev.paid + (p.paidAmount || 0),
         due: prev.due + due,
         unpaidCount: prev.unpaidCount + (p.paymentStatus !== 'paid' ? 1 : 0),
+        overdueCount: prev.overdueCount + (isOverdue ? 1 : 0),
+        lastDate: p.date && p.date > prev.lastDate ? p.date : prev.lastDate,
       });
     }
     return map;
-  }, [purchases, suppliers]);
+  }, [purchases, suppliers, today]);
+
+  const selectedSupplier = useMemo(
+    () => (selectedSupplierId ? suppliers.find((s) => s.id === selectedSupplierId) ?? null : null),
+    [selectedSupplierId, suppliers],
+  );
+
+  const selectedSupplierPurchases = useMemo(() => {
+    if (!selectedSupplier) return [];
+    const normName = selectedSupplier.name.trim().toLowerCase();
+    return purchases.filter(
+      (p) =>
+        p.supplierId === selectedSupplier.id ||
+        (Boolean(normName) && p.supplierName.trim().toLowerCase() === normName),
+    );
+  }, [selectedSupplier, purchases]);
+
+  const selectedSupplierStock = useMemo(() => {
+    if (!selectedSupplier) return [];
+    const normName = selectedSupplier.name.trim().toLowerCase();
+    if (!normName) return [];
+    return inventory.filter((it) => (it.supplier || '').trim().toLowerCase() === normName);
+  }, [selectedSupplier, inventory]);
+
+  const findSupplierForPurchase = (p: SupplierPurchaseRecord): SupplierRecord | undefined => {
+    const byId = suppliers.find((s) => s.id === p.supplierId);
+    if (byId) return byId;
+    const norm = p.supplierName.trim().toLowerCase();
+    if (!norm) return undefined;
+    return suppliers.find((s) => s.name.trim().toLowerCase() === norm);
+  };
 
   const filteredPurchases = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -388,7 +438,11 @@ export function SuppliersView({
 
   const filteredSuppliers = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return suppliers.filter((s) => {
+    const rows = suppliers.filter((s) => {
+      const st = supplierStatsById.get(s.id);
+      const due = st?.due ?? 0;
+      if (supplierBalanceFilter === 'due' && due <= 0.005) return false;
+      if (supplierBalanceFilter === 'settled' && due > 0.005) return false;
       if (!q) return true;
       return (
         s.name.toLowerCase().includes(q) ||
@@ -397,7 +451,23 @@ export function SuppliersView({
         s.address.toLowerCase().includes(q)
       );
     });
-  }, [suppliers, search]);
+    return [...rows].sort((a, b) => {
+      const sa = supplierStatsById.get(a.id);
+      const sb = supplierStatsById.get(b.id);
+      if (supplierSort === 'due_desc') {
+        const diff = (sb?.due ?? 0) - (sa?.due ?? 0);
+        if (Math.abs(diff) > 0.01) return diff;
+        return (sb?.total ?? 0) - (sa?.total ?? 0);
+      }
+      if (supplierSort === 'total_desc') {
+        return (sb?.total ?? 0) - (sa?.total ?? 0);
+      }
+      if (supplierSort === 'recent') {
+        return (sb?.lastDate ?? '').localeCompare(sa?.lastDate ?? '');
+      }
+      return a.name.localeCompare(b.name);
+    });
+  }, [suppliers, search, supplierBalanceFilter, supplierSort, supplierStatsById]);
 
   const handleSaveSupplierSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -609,11 +679,50 @@ export function SuppliersView({
     }
   };
 
+  const handleSettleAllForSupplier = async (
+    unpaidPurchases: SupplierPurchaseRecord[],
+    recordExpense: boolean,
+  ) => {
+    if (unpaidPurchases.length === 0) return;
+    let totalSettled = 0;
+    const targetSupplierName = selectedSupplier?.name || unpaidPurchases[0].supplierName;
+    for (const p of unpaidPurchases) {
+      const remaining = Math.max(0, Number((p.totalAmount - p.paidAmount).toFixed(2)));
+      if (remaining <= 0) continue;
+      await onPayPurchase(
+        p,
+        remaining,
+        isFr ? 'Règlement global du compte' : 'تسديد كلي للحساب',
+      );
+      totalSettled += remaining;
+    }
+    if (recordExpense && onRecordExpense && totalSettled > 0) {
+      await onRecordExpense({
+        ownerId,
+        date: today,
+        category: 'pieces',
+        label: `${isFr ? 'Règlement global' : 'تسديد كلي لمورد'}: ${targetSupplierName}`.slice(
+          0,
+          100,
+        ),
+        amount: Number(totalSettled.toFixed(2)),
+        currency,
+        note: `${unpaidPurchases.length} ${isFr ? 'facture(s) soldée(s)' : 'فاتورة مسددة'}`.slice(
+          0,
+          200,
+        ),
+      });
+    }
+  };
+
   const handleConfirmDelete = async () => {
     if (!confirmDelete) return;
     const target = confirmDelete;
     setConfirmDelete(null);
     if (target.kind === 'supplier') {
+      if (selectedSupplierId === target.item.id) {
+        setSelectedSupplierId(null);
+      }
       await onDeleteSupplier(target.item);
     } else {
       await onDeletePurchase(target.item);
@@ -627,8 +736,30 @@ export function SuppliersView({
     ? deriveSupplierPaymentStatus(purchaseDraft.paidAmount, purchaseDraft.totalAmount)
     : 'unpaid';
 
+  const OpenChevron = isFr ? ChevronRight : ChevronLeft;
+
   return (
     <div className="space-y-5">
+      {selectedSupplier ? (
+        <SupplierDetailView
+          supplier={selectedSupplier}
+          purchases={selectedSupplierPurchases}
+          linkedStock={selectedSupplierStock}
+          currency={currency}
+          uiLang={uiLang}
+          today={today}
+          onBack={() => setSelectedSupplierId(null)}
+          onEditSupplier={openEditSupplier}
+          onDeleteSupplier={(s) => setConfirmDelete({ kind: 'supplier', item: s })}
+          onNewPurchase={openNewPurchase}
+          onEditPurchase={openEditPurchase}
+          onDeletePurchase={(p) => setConfirmDelete({ kind: 'purchase', item: p })}
+          onPayPurchase={openPayModal}
+          onSettleAllDue={handleSettleAllForSupplier}
+          onOpenStock={onOpenStock}
+        />
+      ) : (
+      <>
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -770,20 +901,6 @@ export function SuppliersView({
         <div className="inline-flex bg-slate-200/70 p-1 rounded-xl">
           <button
             type="button"
-            onClick={() => setActiveTab('purchases')}
-            className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
-              activeTab === 'purchases'
-                ? 'bg-white text-slate-950 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            {isFr ? 'Achats & Factures' : 'مشتريات وفواتير'}
-            <span className="ms-1.5 font-mono text-[11px] text-slate-400">
-              {purchases.length}
-            </span>
-          </button>
-          <button
-            type="button"
             onClick={() => setActiveTab('suppliers')}
             className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
               activeTab === 'suppliers'
@@ -791,9 +908,23 @@ export function SuppliersView({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            {isFr ? 'Annuaire fournisseurs' : 'قائمة الموردين'}
+            {isFr ? 'Liste fournisseurs' : 'قائمة الموردين'}
             <span className="ms-1.5 font-mono text-[11px] text-slate-400">
               {suppliers.length}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('purchases')}
+            className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+              activeTab === 'purchases'
+                ? 'bg-white text-slate-950 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            {isFr ? 'Tous les achats' : 'جميع المشتريات'}
+            <span className="ms-1.5 font-mono text-[11px] text-slate-400">
+              {purchases.length}
             </span>
           </button>
         </div>
@@ -811,12 +942,40 @@ export function SuppliersView({
                     ? 'Pièce, fournisseur, facture...'
                     : 'بحث بالقطعة، المورد، رقم الفاتورة...'
                   : isFr
-                    ? 'Nom, spécialité, ville...'
+                    ? 'Nom, téléphone, spécialité...'
                     : 'بحث باسم المورد، الهاتف، التخصص...'
               }
               className="w-full ps-9 pe-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-slate-900"
             />
           </div>
+
+          {activeTab === 'suppliers' && (
+            <>
+              <select
+                value={supplierBalanceFilter}
+                onChange={(e) =>
+                  setSupplierBalanceFilter(e.target.value as 'all' | 'due' | 'settled')
+                }
+                className="px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl"
+              >
+                <option value="all">{isFr ? 'Tous les comptes' : 'كل الموردين'}</option>
+                <option value="due">{isFr ? 'Avec solde dû' : 'لهم ديون غير مدفوعة'}</option>
+                <option value="settled">{isFr ? 'Soldés / Sans dû' : 'خالصون (بدون دين)'}</option>
+              </select>
+              <select
+                value={supplierSort}
+                onChange={(e) =>
+                  setSupplierSort(e.target.value as 'due_desc' | 'total_desc' | 'recent' | 'name')
+                }
+                className="px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl"
+              >
+                <option value="due_desc">{isFr ? 'Tri : Plus dû' : 'ترتيب: الأكثر ديناً'}</option>
+                <option value="total_desc">{isFr ? 'Tri : Plus d’achats' : 'ترتيب: الأكثر مشتريات'}</option>
+                <option value="recent">{isFr ? 'Tri : Dernier achat' : 'ترتيب: الأحدث شراءً'}</option>
+                <option value="name">{isFr ? 'Tri : Nom (A-Z)' : 'ترتيب: الاسم'}</option>
+              </select>
+            </>
+          )}
 
           {activeTab === 'purchases' && (
             <>
@@ -912,7 +1071,20 @@ export function SuppliersView({
                           </div>
                         </td>
                         <td className="py-3 px-3 text-slate-700 font-medium whitespace-nowrap">
-                          {p.supplierName}
+                          {(() => {
+                            const matched = findSupplierForPurchase(p);
+                            return matched ? (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedSupplierId(matched.id)}
+                                className="text-slate-800 font-semibold hover:text-blue-700 hover:underline text-start"
+                              >
+                                {p.supplierName}
+                              </button>
+                            ) : (
+                              <span>{p.supplierName}</span>
+                            );
+                          })()}
                         </td>
                         <td className="py-3 px-3 font-mono tabular-nums text-slate-600 whitespace-nowrap">
                           <div>{p.date}</div>
@@ -988,8 +1160,23 @@ export function SuppliersView({
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="text-sm font-semibold text-slate-950 truncate">{p.partName}</div>
-                        <div className="text-xs text-slate-500 mt-0.5">
-                          {p.supplierName} · <span className="font-mono">{p.date}</span>
+                        <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-1">
+                          {(() => {
+                            const matched = findSupplierForPurchase(p);
+                            return matched ? (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedSupplierId(matched.id)}
+                                className="font-semibold text-slate-700 hover:text-blue-700 hover:underline"
+                              >
+                                {p.supplierName}
+                              </button>
+                            ) : (
+                              <span>{p.supplierName}</span>
+                            );
+                          })()}
+                          <span>·</span>
+                          <span className="font-mono">{p.date}</span>
                         </div>
                       </div>
                       <span className={`inline-flex items-center gap-1.5 text-[11px] font-semibold whitespace-nowrap ${meta.textClass}`}>
@@ -1077,30 +1264,58 @@ export function SuppliersView({
                 paid: 0,
                 due: 0,
                 unpaidCount: 0,
+                overdueCount: 0,
+                lastDate: '',
               };
+              const paidPercent =
+                st.total > 0 ? Math.min(100, Math.round((st.paid / st.total) * 100)) : 0;
               const mapsHref = buildMapsHref(s.mapUrl, s.address);
               const waHref = s.phone
                 ? buildWhatsAppUrl(
                     s.phone,
-                    isFr
-                      ? `Bonjour ${s.name}, concernant notre commande de pièces détachées.`
-                      : `السلام عليكم ${s.name}، بخصوص طلبية قطع الغيار.`,
+                    st.due > 0
+                      ? isFr
+                        ? `Bonjour ${s.name}, solde restant : ${formatMoney(st.due, currency)}.`
+                        : `السلام عليكم ${s.name}، الباقي غير مدفوع: ${formatMoney(st.due, currency)}.`
+                      : isFr
+                        ? `Bonjour ${s.name}, concernant notre commande de pièces détachées.`
+                        : `السلام عليكم ${s.name}، بخصوص طلبية قطع الغيار.`,
                   )
                 : '';
+              const linkedStock = inventorySyncSummary.stockBySupplierName.get(
+                s.name.trim().toLowerCase(),
+              );
               return (
                 <div
                   key={s.id}
-                  className="bg-white border border-slate-200/80 rounded-2xl p-4 flex flex-col justify-between gap-4"
+                  onClick={() => setSelectedSupplierId(s.id)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedSupplierId(s.id);
+                    }
+                  }}
+                  className="group bg-white border border-slate-200/80 hover:border-slate-400 hover:shadow-xs rounded-2xl p-4 flex flex-col justify-between gap-3.5 transition-all cursor-pointer"
                 >
-                  <div className="space-y-2">
+                  <div className="space-y-2.5">
                     <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <h3 className="text-sm font-bold text-slate-950 truncate">{s.name}</h3>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <h3 className="text-sm font-bold text-slate-950 group-hover:text-blue-800 truncate transition-colors">
+                            {s.name}
+                          </h3>
+                          <OpenChevron className="w-4 h-4 text-slate-300 group-hover:text-slate-700 shrink-0 transition-transform" />
+                        </div>
                         {s.specialty && (
                           <p className="text-xs text-slate-500 truncate mt-0.5">{s.specialty}</p>
                         )}
                       </div>
-                      <div className="flex items-center gap-0.5 shrink-0">
+                      <div
+                        className="flex items-center gap-0.5 shrink-0"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <button
                           type="button"
                           onClick={() => openEditSupplier(s)}
@@ -1120,25 +1335,36 @@ export function SuppliersView({
                       </div>
                     </div>
 
-                    <div className="space-y-1 text-xs text-slate-600">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
                       {s.phone && (
-                        <div dir="ltr" className="font-mono rtl:text-right">
+                        <span dir="ltr" className="font-mono rtl:text-right">
                           {s.phone}
-                        </div>
+                        </span>
                       )}
-                      {s.address && <div className="truncate">{s.address}</div>}
-                      {s.notes && <div className="text-[11px] text-slate-400 line-clamp-2">{s.notes}</div>}
+                      {st.lastDate && (
+                        <span className="text-[11px] text-slate-400 font-mono tabular-nums">
+                          {isFr ? 'Dernier :' : 'آخر شراء:'} {st.lastDate}
+                        </span>
+                      )}
                     </div>
+                    {s.address && <div className="text-xs text-slate-500 truncate">{s.address}</div>}
 
-                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 text-xs">
+                    <div className="grid grid-cols-2 gap-2 pt-2.5 border-t border-slate-100 text-xs">
                       <div>
-                        <div className="text-[11px] text-slate-400">{isFr ? 'Total achats' : 'إجمالي المشتريات'}</div>
+                        <div className="text-[11px] text-slate-400">
+                          {isFr ? `Achats (${st.count})` : `المشتريات (${st.count})`}
+                        </div>
                         <div dir="ltr" className="font-mono font-semibold text-slate-900 tabular-nums rtl:text-right">
                           {formatMoney(st.total, currency)}
                         </div>
                       </div>
                       <div>
-                        <div className="text-[11px] text-slate-400">{isFr ? 'Reste dû' : 'الباقي غير مدفوع'}</div>
+                        <div className="text-[11px] text-slate-400 flex items-center gap-1">
+                          {st.overdueCount > 0 && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-rose-600 shrink-0" />
+                          )}
+                          {isFr ? 'Reste dû' : 'الباقي غير مدفوع'}
+                        </div>
                         <div
                           dir="ltr"
                           className={`font-mono font-bold tabular-nums rtl:text-right ${
@@ -1149,43 +1375,61 @@ export function SuppliersView({
                         </div>
                       </div>
                     </div>
-                    {(() => {
-                      const linkedStock = inventorySyncSummary.stockBySupplierName.get(
-                        s.name.trim().toLowerCase(),
-                      );
-                      if (!linkedStock || linkedStock.count === 0) return null;
-                      return (
-                        <div className="flex items-center justify-between gap-2 pt-1.5 text-[11px] text-slate-500">
-                          <span className="inline-flex items-center gap-1">
-                            <Package className="w-3.5 h-3.5 text-slate-400" />
-                            {isFr
-                              ? `Stock lié : ${linkedStock.count} article(s)`
-                              : `أصناف في المخزون: ${linkedStock.count}`}
-                          </span>
-                          {onOpenStock ? (
-                            <button
-                              type="button"
-                              onClick={onOpenStock}
-                              dir="ltr"
-                              className="font-mono text-blue-700 hover:underline tabular-nums"
-                            >
-                              {formatMoney(linkedStock.totalCost, currency)}
-                            </button>
-                          ) : (
-                            <span dir="ltr" className="font-mono tabular-nums">
-                              {formatMoney(linkedStock.totalCost, currency)}
-                            </span>
-                          )}
+
+                    {st.total > 0 && (
+                      <div className="space-y-1">
+                        <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-emerald-600 rounded-full transition-all"
+                            style={{ width: `${paidPercent}%` }}
+                          />
                         </div>
-                      );
-                    })()}
+                        <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono tabular-nums">
+                          <span>
+                            {st.unpaidCount > 0
+                              ? isFr
+                                ? `${st.unpaidCount} non soldée(s)`
+                                : `${st.unpaidCount} غير مسددة`
+                              : isFr
+                                ? 'Tout soldé'
+                                : 'الكل مسدد'}
+                          </span>
+                          <span>{paidPercent}%</span>
+                        </div>
+                      </div>
+                    )}
+
+                    {linkedStock && linkedStock.count > 0 && (
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                        <span className="inline-flex items-center gap-1">
+                          <Package className="w-3.5 h-3.5 text-slate-400" />
+                          {isFr
+                            ? `Stock lié : ${linkedStock.count} article(s)`
+                            : `أصناف في المخزون: ${linkedStock.count}`}
+                        </span>
+                        <span dir="ltr" className="font-mono text-slate-700 tabular-nums">
+                          {formatMoney(linkedStock.totalCost, currency)}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  <div
+                    className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSupplierId(s.id)}
+                      className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 whitespace-nowrap"
+                    >
+                      {isFr ? 'Voir achats' : 'معاينة المشتريات'}
+                    </button>
                     <button
                       type="button"
                       onClick={() => openNewPurchase(s)}
-                      className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 whitespace-nowrap"
+                      className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-800 bg-slate-100 rounded-lg hover:bg-slate-200 whitespace-nowrap"
+                      title={isFr ? 'Nouvel achat' : 'تسجيل شراء'}
                     >
                       <Plus className="w-3.5 h-3.5" />
                       {isFr ? 'Achat' : 'شراء'}
@@ -1227,6 +1471,8 @@ export function SuppliersView({
             })}
           </div>
         )
+      )}
+      </>
       )}
 
       {/* Supplier Create / Edit Modal */}
