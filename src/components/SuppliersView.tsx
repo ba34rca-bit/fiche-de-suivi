@@ -4,8 +4,10 @@ import {
   Banknote,
   Building2,
   MapPin,
+  Package,
   Phone,
   Plus,
+  RefreshCw,
   Search,
   SquarePen,
   Trash2,
@@ -69,6 +71,8 @@ export interface SuppliersViewProps {
     unitCost?: number;
     newItem?: InventoryItemData;
   }) => Promise<void>;
+  onSyncFromInventory?: (defaultPaymentStatus: 'paid' | 'unpaid') => Promise<void>;
+  onOpenStock?: () => void;
 }
 
 const UNIT_LABEL: Record<InventoryUnit, { fr: string; ar: string }> = {
@@ -157,9 +161,12 @@ export function SuppliersView({
   onDeletePurchase,
   onRecordExpense,
   onSyncStockFromPurchase,
+  onSyncFromInventory,
+  onOpenStock,
 }: SuppliersViewProps) {
   const isFr = uiLang === 'fr';
   const today = getLocalIsoDate();
+  const [syncingInventory, setSyncingInventory] = useState(false);
 
   const [activeTab, setActiveTab] = useState<'purchases' | 'suppliers'>(initialTab ?? 'purchases');
   const [search, setSearch] = useState('');
@@ -285,13 +292,56 @@ export function SuppliersView({
     };
   }, [purchases, suppliers]);
 
+  const inventorySyncSummary = useMemo(() => {
+    const existingSupNames = new Set(suppliers.map((s) => s.name.trim().toLowerCase()).filter(Boolean));
+    const purchaseKeys = new Set(
+      purchases.map((p) => `${p.supplierName.trim().toLowerCase()}||${p.partName.trim().toLowerCase()}`),
+    );
+    const missingSupplierMap = new Map<string, string>();
+    const unsyncedItems: InventoryItemRecord[] = [];
+    const stockBySupplierName = new Map<string, { count: number; totalCost: number }>();
+
+    for (const it of inventory) {
+      const supRaw = (it.supplier || '').trim();
+      if (!supRaw) continue;
+      const supKey = supRaw.toLowerCase();
+      const prev = stockBySupplierName.get(supKey) ?? { count: 0, totalCost: 0 };
+      stockBySupplierName.set(supKey, {
+        count: prev.count + 1,
+        totalCost: prev.totalCost + Math.max(0, (it.quantity || 0) * (it.unitCost || 0)),
+      });
+      if (!existingSupNames.has(supKey) && !missingSupplierMap.has(supKey)) {
+        missingSupplierMap.set(supKey, supRaw);
+      }
+      const partKey = `${supKey}||${(it.name || '').trim().toLowerCase()}`;
+      if ((it.quantity || 0) > 0 && (it.unitCost || 0) > 0 && !purchaseKeys.has(partKey)) {
+        unsyncedItems.push(it);
+      }
+    }
+
+    return {
+      missingSuppliers: Array.from(missingSupplierMap.values()),
+      unsyncedItems,
+      stockBySupplierName,
+    };
+  }, [inventory, suppliers, purchases]);
+
   const supplierStatsById = useMemo(() => {
+    const idByNormName = new Map<string, string>();
+    for (const s of suppliers) {
+      const k = s.name.trim().toLowerCase();
+      if (k) idByNormName.set(k, s.id);
+    }
     const map = new Map<
       string,
       { count: number; total: number; paid: number; due: number; unpaidCount: number }
     >();
     for (const p of purchases) {
-      const prev = map.get(p.supplierId) ?? {
+      const targetId =
+        suppliers.some((s) => s.id === p.supplierId)
+          ? p.supplierId
+          : idByNormName.get(p.supplierName.trim().toLowerCase()) ?? p.supplierId;
+      const prev = map.get(targetId) ?? {
         count: 0,
         total: 0,
         paid: 0,
@@ -299,7 +349,7 @@ export function SuppliersView({
         unpaidCount: 0,
       };
       const due = Math.max(0, (p.totalAmount || 0) - (p.paidAmount || 0));
-      map.set(p.supplierId, {
+      map.set(targetId, {
         count: prev.count + 1,
         total: prev.total + (p.totalAmount || 0),
         paid: prev.paid + (p.paidAmount || 0),
@@ -308,16 +358,24 @@ export function SuppliersView({
       });
     }
     return map;
-  }, [purchases]);
+  }, [purchases, suppliers]);
 
   const filteredPurchases = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const selectedSupName =
+      supplierFilter !== 'all'
+        ? suppliers.find((s) => s.id === supplierFilter)?.name.trim().toLowerCase() ?? ''
+        : '';
     return purchases.filter((p) => {
       if (statusFilter === 'due' && p.paymentStatus === 'paid') return false;
       if (statusFilter !== 'all' && statusFilter !== 'due' && p.paymentStatus !== statusFilter) {
         return false;
       }
-      if (supplierFilter !== 'all' && p.supplierId !== supplierFilter) return false;
+      if (supplierFilter !== 'all') {
+        const matchId = p.supplierId === supplierFilter;
+        const matchName = Boolean(selectedSupName) && p.supplierName.trim().toLowerCase() === selectedSupName;
+        if (!matchId && !matchName) return false;
+      }
       if (!q) return true;
       return (
         p.partName.toLowerCase().includes(q) ||
@@ -326,7 +384,7 @@ export function SuppliersView({
         p.notes.toLowerCase().includes(q)
       );
     });
-  }, [purchases, search, statusFilter, supplierFilter]);
+  }, [purchases, search, statusFilter, supplierFilter, suppliers]);
 
   const filteredSuppliers = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -650,6 +708,62 @@ export function SuppliersView({
           </div>
         </div>
       </div>
+
+      {/* Sync from Inventory Banner */}
+      {onSyncFromInventory &&
+        (inventorySyncSummary.missingSuppliers.length > 0 ||
+          inventorySyncSummary.unsyncedItems.length > 0) && (
+          <div className="bg-blue-50/70 border border-blue-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0 flex-1">
+              <Package className="w-5 h-5 text-blue-700 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-blue-950">
+                  {isFr
+                    ? `Articles du stock liés à des fournisseurs non synchronisés (${inventorySyncSummary.missingSuppliers.length} fournisseur(s) · ${inventorySyncSummary.unsyncedItems.length} achat(s))`
+                    : `تم العثور على أصناف في المخزون مرتبطة بموردين غير مزامنين (${inventorySyncSummary.missingSuppliers.length} مورد · ${inventorySyncSummary.unsyncedItems.length} مشتريات)`}
+                </div>
+                {inventorySyncSummary.missingSuppliers.length > 0 && (
+                  <div className="text-[11px] text-blue-800 truncate mt-0.5">
+                    {inventorySyncSummary.missingSuppliers.slice(0, 5).join(' · ')}
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={syncingInventory}
+                onClick={async () => {
+                  setSyncingInventory(true);
+                  try {
+                    await onSyncFromInventory('paid');
+                  } finally {
+                    setSyncingInventory(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${syncingInventory ? 'animate-spin' : ''}`} />
+                {isFr ? 'Importer (Payé)' : 'استيراد الكل (مدفوع)'}
+              </button>
+              <button
+                type="button"
+                disabled={syncingInventory}
+                onClick={async () => {
+                  setSyncingInventory(true);
+                  try {
+                    await onSyncFromInventory('unpaid');
+                  } finally {
+                    setSyncingInventory(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold text-rose-800 bg-white border border-rose-200 rounded-lg hover:bg-rose-50 disabled:opacity-60 whitespace-nowrap"
+              >
+                {isFr ? 'Importer (Non payé)' : 'استيراد (غير مدفوع)'}
+              </button>
+            </div>
+          </div>
+        )}
 
       {/* Segmented Tabs + Filters */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1035,6 +1149,36 @@ export function SuppliersView({
                         </div>
                       </div>
                     </div>
+                    {(() => {
+                      const linkedStock = inventorySyncSummary.stockBySupplierName.get(
+                        s.name.trim().toLowerCase(),
+                      );
+                      if (!linkedStock || linkedStock.count === 0) return null;
+                      return (
+                        <div className="flex items-center justify-between gap-2 pt-1.5 text-[11px] text-slate-500">
+                          <span className="inline-flex items-center gap-1">
+                            <Package className="w-3.5 h-3.5 text-slate-400" />
+                            {isFr
+                              ? `Stock lié : ${linkedStock.count} article(s)`
+                              : `أصناف في المخزون: ${linkedStock.count}`}
+                          </span>
+                          {onOpenStock ? (
+                            <button
+                              type="button"
+                              onClick={onOpenStock}
+                              dir="ltr"
+                              className="font-mono text-blue-700 hover:underline tabular-nums"
+                            >
+                              {formatMoney(linkedStock.totalCost, currency)}
+                            </button>
+                          ) : (
+                            <span dir="ltr" className="font-mono tabular-nums">
+                              {formatMoney(linkedStock.totalCost, currency)}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5 pt-1">

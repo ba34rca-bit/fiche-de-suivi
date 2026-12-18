@@ -17,6 +17,7 @@ import {
   ALLOWED_INVENTORY_UNITS,
   formatCurrencyCode,
   formatMoney,
+  getLocalIsoDate,
   sanitizeInventoryItemPayload,
 } from '../lib/validation';
 import type {
@@ -41,6 +42,19 @@ export interface InventorySalePayload {
   note: string;
 }
 
+export interface InventorySupplierSyncPayload {
+  supplierName: string;
+  partName: string;
+  quantity: number;
+  unit: InventoryUnit;
+  unitPrice: number;
+  currency: CurrencyCode;
+  date?: string;
+  paymentStatus: 'paid' | 'unpaid';
+  note?: string;
+  specialty?: string;
+}
+
 interface InventoryViewProps {
   items: InventoryItemRecord[];
   ownerId: string;
@@ -53,6 +67,8 @@ interface InventoryViewProps {
   onAdjustQuantity: (item: InventoryItemRecord, delta: number) => Promise<void>;
   onRecordExpense?: (data: ExpenseEntryData) => Promise<void>;
   onSellItem?: (payload: InventorySalePayload) => Promise<void>;
+  onSyncSupplierPurchase?: (payload: InventorySupplierSyncPayload) => Promise<void>;
+  onEnsureSupplier?: (supplierName: string, specialty?: string) => Promise<{ id: string; name: string } | null>;
 }
 
 function mapInventoryCategoryToExpense(cat: InventoryCategory): ExpenseCategory {
@@ -107,6 +123,8 @@ export function InventoryView({
   onAdjustQuantity,
   onRecordExpense,
   onSellItem,
+  onSyncSupplierPurchase,
+  onEnsureSupplier,
 }: InventoryViewProps) {
   const isFr = uiLang === 'fr';
   const [search, setSearch] = useState('');
@@ -116,6 +134,8 @@ export function InventoryView({
   const [originalQty, setOriginalQty] = useState<number>(0);
   const [draft, setDraft] = useState<InventoryItemData | null>(null);
   const [syncExpenseOnSave, setSyncExpenseOnSave] = useState(true);
+  const [syncSupplierOnSave, setSyncSupplierOnSave] = useState(true);
+  const [supplierPaymentMode, setSupplierPaymentMode] = useState<'paid' | 'unpaid'>('paid');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<'name', string>>>({});
@@ -124,6 +144,9 @@ export function InventoryView({
   const [restockItem, setRestockItem] = useState<InventoryItemRecord | null>(null);
   const [restockQty, setRestockQty] = useState<number>(1);
   const [restockUnitCost, setRestockUnitCost] = useState<number>(0);
+  const [restockSupplier, setRestockSupplier] = useState<string>('');
+  const [restockSyncSupplier, setRestockSyncSupplier] = useState<boolean>(true);
+  const [restockPaymentMode, setRestockPaymentMode] = useState<'paid' | 'unpaid'>('paid');
   const [restockRecordExpense, setRestockRecordExpense] = useState<boolean>(true);
   const [restocking, setRestocking] = useState(false);
   const [restockError, setRestockError] = useState('');
@@ -194,12 +217,47 @@ export function InventoryView({
     try {
       const clean = sanitizeInventoryItemPayload({ ...draft, ownerId });
       await onSaveItem(clean, editingId ?? undefined);
-      if (syncExpenseOnSave && onRecordExpense && addedQtyPreview > 0 && clean.unitCost > 0) {
+      const supplierTrimmed = clean.supplier.trim();
+      const willRecordSupplierPurchase =
+        Boolean(supplierTrimmed) &&
+        syncSupplierOnSave &&
+        Boolean(onSyncSupplierPurchase) &&
+        addedQtyPreview > 0 &&
+        clean.unitCost > 0;
+
+      if (willRecordSupplierPurchase && onSyncSupplierPurchase) {
+        await onSyncSupplierPurchase({
+          supplierName: supplierTrimmed,
+          partName: clean.name,
+          quantity: addedQtyPreview,
+          unit: clean.unit,
+          unitPrice: clean.unitCost,
+          currency: clean.currency,
+          date: getLocalIsoDate(),
+          paymentStatus: supplierPaymentMode,
+          note: clean.sku ? `SKU: ${clean.sku}` : clean.note,
+          specialty: isFr ? CAT_LABEL[clean.category].fr : CAT_LABEL[clean.category].ar,
+        });
+      } else if (supplierTrimmed && onEnsureSupplier) {
+        await onEnsureSupplier(
+          supplierTrimmed,
+          isFr ? CAT_LABEL[clean.category].fr : CAT_LABEL[clean.category].ar,
+        );
+      }
+
+      const shouldRecordCashExpense =
+        syncExpenseOnSave &&
+        Boolean(onRecordExpense) &&
+        addedQtyPreview > 0 &&
+        clean.unitCost > 0 &&
+        (!willRecordSupplierPurchase || supplierPaymentMode === 'paid');
+
+      if (shouldRecordCashExpense && onRecordExpense) {
         const expAmount = Number((addedQtyPreview * clean.unitCost).toFixed(2));
         if (expAmount > 0) {
           await onRecordExpense({
             ownerId,
-            date: new Date().toISOString().slice(0, 10),
+            date: getLocalIsoDate(),
             category: mapInventoryCategoryToExpense(clean.category),
             label: `${isFr ? 'Achat stock' : 'شراء مخزون'}: ${clean.name} (${addedQtyPreview} ${clean.unit})`.slice(0, 100),
             amount: expAmount,
@@ -234,31 +292,67 @@ export function InventoryView({
     }
     setRestocking(true);
     try {
-      if (restockUnitCost !== restockItem.unitCost && restockUnitCost >= 0) {
+      const resolvedSupplier = restockSupplier.trim() || restockItem.supplier.trim();
+      const supplierChanged = resolvedSupplier !== restockItem.supplier.trim();
+      if ((restockUnitCost !== restockItem.unitCost && restockUnitCost >= 0) || supplierChanged) {
         const { id, createdAt: _c, updatedAt: _u, ...rest } = restockItem;
         await onSaveItem(
           sanitizeInventoryItemPayload({
             ...rest,
             ownerId,
+            supplier: resolvedSupplier,
             quantity: Number((restockItem.quantity + restockQty).toFixed(2)),
-            unitCost: restockUnitCost,
+            unitCost: restockUnitCost >= 0 ? restockUnitCost : restockItem.unitCost,
           }),
           id,
         );
       } else {
         await onAdjustQuantity(restockItem, restockQty);
       }
-      if (restockRecordExpense && onRecordExpense && restockUnitCost > 0) {
+
+      const willRecordSupplierPurchase =
+        Boolean(resolvedSupplier) &&
+        restockSyncSupplier &&
+        Boolean(onSyncSupplierPurchase) &&
+        restockUnitCost > 0;
+
+      if (willRecordSupplierPurchase && onSyncSupplierPurchase) {
+        await onSyncSupplierPurchase({
+          supplierName: resolvedSupplier,
+          partName: restockItem.name,
+          quantity: restockQty,
+          unit: restockItem.unit,
+          unitPrice: restockUnitCost,
+          currency: restockItem.currency,
+          date: getLocalIsoDate(),
+          paymentStatus: restockPaymentMode,
+          note: restockItem.sku ? `SKU: ${restockItem.sku}` : '',
+          specialty: isFr ? CAT_LABEL[restockItem.category].fr : CAT_LABEL[restockItem.category].ar,
+        });
+      } else if (resolvedSupplier && onEnsureSupplier) {
+        await onEnsureSupplier(
+          resolvedSupplier,
+          isFr ? CAT_LABEL[restockItem.category].fr : CAT_LABEL[restockItem.category].ar,
+        );
+      }
+
+      const shouldRecordExpense =
+        restockRecordExpense &&
+        Boolean(onRecordExpense) &&
+        restockUnitCost > 0 &&
+        (!willRecordSupplierPurchase || restockPaymentMode === 'paid');
+
+      if (shouldRecordExpense && onRecordExpense) {
         const total = Number((restockQty * restockUnitCost).toFixed(2));
         if (total > 0) {
           await onRecordExpense({
             ownerId,
-            date: new Date().toISOString().slice(0, 10),
+            date: getLocalIsoDate(),
             category: mapInventoryCategoryToExpense(restockItem.category),
             label: `${isFr ? 'Réappro stock' : 'تزويد المخزون'}: ${restockItem.name} (+${restockQty} ${restockItem.unit})`.slice(0, 100),
             amount: total,
             currency: restockItem.currency,
-            note: restockItem.supplier || (restockItem.sku ? `SKU: ${restockItem.sku}` : ''),
+            note: resolvedSupplier || (restockItem.sku ? `SKU: ${restockItem.sku}` : ''),
           });
         }
       }
@@ -328,6 +422,8 @@ export function InventoryView({
             setEditingId(null);
             setOriginalQty(0);
             setSyncExpenseOnSave(true);
+            setSyncSupplierOnSave(true);
+            setSupplierPaymentMode('paid');
             setDraft(createEmptyItem(ownerId, currency));
           }}
           className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 whitespace-nowrap"
@@ -537,6 +633,9 @@ export function InventoryView({
                               setRestockItem(item);
                               setRestockQty(1);
                               setRestockUnitCost(item.unitCost || 0);
+                              setRestockSupplier(item.supplier || '');
+                              setRestockSyncSupplier(true);
+                              setRestockPaymentMode('paid');
                               setRestockRecordExpense(true);
                             }}
                             title={isFr ? 'Réapprovisionner (+ achat en caisse)' : 'شراء / تزويد الكمية (+ تسجيل في الحسابات)'}
@@ -554,6 +653,8 @@ export function InventoryView({
                               setEditingId(id);
                               setOriginalQty(item.quantity);
                               setSyncExpenseOnSave(true);
+                              setSyncSupplierOnSave(true);
+                              setSupplierPaymentMode('paid');
                               setDraft(rest);
                             }}
                             className="p-1.5 text-slate-600 hover:text-slate-950 hover:bg-slate-100 rounded-lg"
@@ -791,7 +892,57 @@ export function InventoryView({
                 />
               </label>
 
-              {onRecordExpense && addedQtyPreview > 0 && draft.unitCost > 0 && (
+              {onSyncSupplierPurchase && draft.supplier.trim() && addedQtyPreview > 0 && draft.unitCost > 0 && (
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                  <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={syncSupplierOnSave}
+                      onChange={(e) => setSyncSupplierOnSave(e.target.checked)}
+                      className="mt-0.5 rounded border-slate-400 text-slate-900 focus:ring-slate-900"
+                    />
+                    <div className="space-y-0.5">
+                      <div className="font-semibold text-slate-900">
+                        {isFr
+                          ? `Ajouter automatiquement dans Fournisseurs (${draft.supplier.trim()})`
+                          : `إضافة المشتريات تلقائياً للمورد (${draft.supplier.trim()})`}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {isFr
+                          ? 'Le fournisseur et cette facture apparaîtront dans le module Fournisseurs.'
+                          : 'سيظهر اسم المورد وهذه الفاتورة آلياً في قائمة الموردين.'}
+                      </div>
+                    </div>
+                  </label>
+                  {syncSupplierOnSave && (
+                    <div className="inline-flex bg-slate-200/80 p-0.5 rounded-lg text-[11px] font-semibold ms-6">
+                      <button
+                        type="button"
+                        onClick={() => setSupplierPaymentMode('paid')}
+                        className={`px-2.5 py-1 rounded-md transition-colors ${
+                          supplierPaymentMode === 'paid' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600'
+                        }`}
+                      >
+                        {isFr ? 'Payé' : 'مدفوع'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSupplierPaymentMode('unpaid')}
+                        className={`px-2.5 py-1 rounded-md transition-colors ${
+                          supplierPaymentMode === 'unpaid' ? 'bg-white text-rose-700 shadow-xs' : 'text-slate-600'
+                        }`}
+                      >
+                        {isFr ? 'Non payé (Crédit)' : 'غير مدفوع (دين)'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {onRecordExpense &&
+                addedQtyPreview > 0 &&
+                draft.unitCost > 0 &&
+                (!draft.supplier.trim() || !syncSupplierOnSave || supplierPaymentMode === 'paid') && (
                 <label className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 cursor-pointer select-none">
                   <input
                     type="checkbox"
@@ -916,7 +1067,63 @@ export function InventoryView({
                 </label>
               </div>
 
-              {onRecordExpense && restockUnitCost > 0 && (
+              <label className="block">
+                <span className="block font-medium text-slate-600 mb-1">
+                  {isFr ? 'Fournisseur (optionnel)' : 'المورد (اختياري)'}
+                </span>
+                <input
+                  type="text"
+                  list="inv-suppliers-datalist"
+                  value={restockSupplier}
+                  onChange={(e) => setRestockSupplier(e.target.value)}
+                  placeholder={isFr ? 'Nom du fournisseur...' : 'اسم المورد...'}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg"
+                />
+              </label>
+
+              {onSyncSupplierPurchase && restockSupplier.trim() && restockUnitCost > 0 && (
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                  <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={restockSyncSupplier}
+                      onChange={(e) => setRestockSyncSupplier(e.target.checked)}
+                      className="mt-0.5 rounded border-slate-400 text-slate-900 focus:ring-slate-900"
+                    />
+                    <div className="font-semibold text-slate-900">
+                      {isFr
+                        ? `Synchroniser dans Fournisseurs (${restockSupplier.trim()})`
+                        : `تسجيل العملية في الموردين (${restockSupplier.trim()})`}
+                    </div>
+                  </label>
+                  {restockSyncSupplier && (
+                    <div className="inline-flex bg-slate-200/80 p-0.5 rounded-lg text-[11px] font-semibold ms-6">
+                      <button
+                        type="button"
+                        onClick={() => setRestockPaymentMode('paid')}
+                        className={`px-2.5 py-1 rounded-md transition-colors ${
+                          restockPaymentMode === 'paid' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600'
+                        }`}
+                      >
+                        {isFr ? 'Payé' : 'مدفوع'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRestockPaymentMode('unpaid')}
+                        className={`px-2.5 py-1 rounded-md transition-colors ${
+                          restockPaymentMode === 'unpaid' ? 'bg-white text-rose-700 shadow-xs' : 'text-slate-600'
+                        }`}
+                      >
+                        {isFr ? 'Non payé (Crédit)' : 'غير مدفوع (دين)'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {onRecordExpense &&
+                restockUnitCost > 0 &&
+                (!restockSupplier.trim() || !restockSyncSupplier || restockPaymentMode === 'paid') && (
                 <label className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 cursor-pointer select-none">
                   <input
                     type="checkbox"

@@ -51,7 +51,11 @@ import { ContractsView } from './components/ContractsView';
 import { DashboardView } from './components/DashboardView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FinancesView, type FinanceStockSyncPayload } from './components/FinancesView';
-import { InventoryView, type InventorySalePayload } from './components/InventoryView';
+import {
+  InventoryView,
+  type InventorySalePayload,
+  type InventorySupplierSyncPayload,
+} from './components/InventoryView';
 import { LandingStudio } from './components/LandingStudio';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -1897,6 +1901,192 @@ function WorkspaceApp() {
     }
   };
 
+  const ensureSupplierByName = async (
+    rawName: string,
+    specialty?: string,
+  ): Promise<{ id: string; name: string } | null> => {
+    const trimmed = rawName.trim();
+    if (!trimmed) return null;
+    const norm = trimmed.toLowerCase();
+    const existing = suppliers.find((s) => s.name.trim().toLowerCase() === norm);
+    if (existing) {
+      return { id: existing.id, name: existing.name };
+    }
+    const activeUid = requireUid('suppliers', OperationType.CREATE);
+    const clean = sanitizeSupplierPayload({
+      ownerId: activeUid,
+      name: trimmed.slice(0, 80),
+      phone: '',
+      address: '',
+      mapUrl: '',
+      specialty: (specialty || '').slice(0, 80),
+      notes: '',
+    });
+    try {
+      const created = await addDoc(collection(db, 'suppliers'), {
+        ...clean,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return { id: created.id, name: clean.name };
+    } catch (error) {
+      notifyWriteError(error, OperationType.CREATE, 'suppliers');
+      return null;
+    }
+  };
+
+  const handleSyncPurchaseFromInventory = async (payload: InventorySupplierSyncPayload) => {
+    const resolved = await ensureSupplierByName(payload.supplierName, payload.specialty);
+    if (!resolved) return;
+    if (!Number.isFinite(payload.quantity) || payload.quantity <= 0) return;
+    if (!Number.isFinite(payload.unitPrice) || payload.unitPrice <= 0) return;
+    const totalAmount = Number((payload.quantity * payload.unitPrice).toFixed(2));
+    const paidAmount = payload.paymentStatus === 'paid' ? totalAmount : 0;
+    const activeUid = requireUid('supplierPurchases', OperationType.CREATE);
+    const clean = sanitizeSupplierPurchasePayload({
+      ownerId: activeUid,
+      supplierId: resolved.id,
+      supplierName: resolved.name,
+      date: payload.date || getLocalIsoDate(),
+      partName: payload.partName.slice(0, 100),
+      quantity: payload.quantity,
+      unit: payload.unit,
+      unitPrice: payload.unitPrice,
+      totalAmount,
+      paidAmount,
+      paymentStatus: payload.paymentStatus,
+      currency: payload.currency,
+      invoiceRef: '',
+      dueDate: '',
+      notes: (payload.note || (uiLang === 'fr' ? 'Synchronisé depuis Stock' : 'مزامنة من المخزون')).slice(
+        0,
+        240,
+      ),
+    });
+    try {
+      await addDoc(collection(db, 'supplierPurchases'), {
+        ...clean,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      notifyWriteError(error, OperationType.CREATE, 'supplierPurchases');
+    }
+  };
+
+  const handleImportInventorySuppliersToSuppliers = async (
+    defaultPaymentStatus: 'paid' | 'unpaid',
+  ) => {
+    const activeUid = requireUid('suppliers', OperationType.WRITE);
+    const supByNorm = new Map<string, { id: string; name: string }>();
+    for (const s of suppliers) {
+      const k = s.name.trim().toLowerCase();
+      if (k) supByNorm.set(k, { id: s.id, name: s.name });
+    }
+    const existingPurchaseKeys = new Set(
+      supplierPurchases.map(
+        (p) => `${p.supplierName.trim().toLowerCase()}||${p.partName.trim().toLowerCase()}`,
+      ),
+    );
+
+    const ops: { ref: DocumentReference<DocumentData>; data: Record<string, unknown> }[] = [];
+    let createdSuppliers = 0;
+    let createdPurchases = 0;
+
+    for (const item of inventory) {
+      const supRaw = (item.supplier || '').trim();
+      if (!supRaw) continue;
+      const supKey = supRaw.toLowerCase();
+      let resolved = supByNorm.get(supKey);
+      if (!resolved) {
+        const supRef = doc(collection(db, 'suppliers'));
+        const cleanSup = sanitizeSupplierPayload({
+          ownerId: activeUid,
+          name: supRaw.slice(0, 80),
+          phone: '',
+          address: '',
+          mapUrl: '',
+          specialty: item.category === 'gaz' ? (uiLang === 'fr' ? 'Gaz frigorigène' : 'غاز تبريد') : '',
+          notes: '',
+        });
+        ops.push({
+          ref: supRef,
+          data: {
+            ...cleanSup,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
+        });
+        resolved = { id: supRef.id, name: cleanSup.name };
+        supByNorm.set(supKey, resolved);
+        createdSuppliers += 1;
+      }
+
+      const partKey = `${supKey}||${(item.name || '').trim().toLowerCase()}`;
+      if ((item.quantity || 0) > 0 && (item.unitCost || 0) > 0 && !existingPurchaseKeys.has(partKey)) {
+        const totalAmount = Number((item.quantity * item.unitCost).toFixed(2));
+        const paidAmount = defaultPaymentStatus === 'paid' ? totalAmount : 0;
+        const createdDate = item.createdAt?.toDate
+          ? getLocalIsoDate(item.createdAt.toDate())
+          : getLocalIsoDate();
+        const purRef = doc(collection(db, 'supplierPurchases'));
+        const cleanPur = sanitizeSupplierPurchasePayload({
+          ownerId: activeUid,
+          supplierId: resolved.id,
+          supplierName: resolved.name,
+          date: createdDate,
+          partName: item.name.slice(0, 100),
+          quantity: item.quantity,
+          unit: item.unit,
+          unitPrice: item.unitCost,
+          totalAmount,
+          paidAmount,
+          paymentStatus: defaultPaymentStatus,
+          currency: item.currency,
+          invoiceRef: '',
+          dueDate: '',
+          notes: (item.sku ? `Stock · SKU: ${item.sku}` : uiLang === 'fr' ? 'Importé depuis Stock' : 'مستورد من المخزون').slice(0, 240),
+        });
+        ops.push({
+          ref: purRef,
+          data: {
+            ...cleanPur,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
+        });
+        existingPurchaseKeys.add(partKey);
+        createdPurchases += 1;
+      }
+    }
+
+    if (ops.length === 0) {
+      showToast(
+        uiLang === 'fr'
+          ? 'Tous les fournisseurs du stock sont déjà synchronisés'
+          : 'جميع موردي المخزون مزامنون بالفعل',
+      );
+      return;
+    }
+
+    try {
+      for (let i = 0; i < ops.length; i += 400) {
+        const batch = writeBatch(db);
+        for (const op of ops.slice(i, i + 400)) {
+          batch.set(op.ref, op.data);
+        }
+        await batch.commit();
+      }
+      showToast(
+        uiLang === 'fr'
+          ? `${createdSuppliers} fournisseur(s) et ${createdPurchases} achat(s) importés depuis le Stock`
+          : `تمت مزامنة ${createdSuppliers} مورد و ${createdPurchases} مشتريات من المخزون`,
+      );
+    } catch (error) {
+      notifyWriteError(error, OperationType.WRITE, 'supplierPurchases');
+    }
+  };
+
   const handleLoadSamples = async () => {
     if (!uid) return;
     setLoadingSamples(true);
@@ -2561,6 +2751,8 @@ function WorkspaceApp() {
               onDeletePurchase={handleDeleteSupplierPurchase}
               onRecordExpense={handleAddExpense}
               onSyncStockFromPurchase={handleSyncStockFromPurchase}
+              onSyncFromInventory={handleImportInventorySuppliersToSuppliers}
+              onOpenStock={() => setView('inventory')}
             />
           )}
 
@@ -2577,6 +2769,8 @@ function WorkspaceApp() {
               onAdjustQuantity={handleAdjustInventoryQty}
               onRecordExpense={handleAddExpense}
               onSellItem={handleSellInventoryItem}
+              onSyncSupplierPurchase={handleSyncPurchaseFromInventory}
+              onEnsureSupplier={ensureSupplierByName}
             />
           )}
 
