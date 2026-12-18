@@ -971,13 +971,21 @@ export function TicketDetailModal({
                       <option value="">
                         {isFr ? 'Déduire du stock (optionnel)...' : 'خصم غاز/قطعة من المخزون (اختياري)...'}
                       </option>
-                      {inventory.map((it) => (
-                        <option key={it.id} value={it.id}>
-                          {it.name} ({it.quantity} {it.unit}
-                          {it.unitCost > 0 ? ` · ${isFr ? 'Coût' : 'تكلفة'} ${formatMoney(it.unitCost, it.currency)}` : ''}
-                          {it.salePrice > 0 ? ` · ${isFr ? 'Vente' : 'بيع'} ${formatMoney(it.salePrice, it.currency)}` : ''})
+                      {inventory.filter((it) => it.quantity > 0).length === 0 ? (
+                        <option value="" disabled>
+                          {isFr ? 'Aucune pièce disponible en stock (0)' : 'لا توجد قطع متوفرة حالياً في المخزون (0)'}
                         </option>
-                      ))}
+                      ) : (
+                        inventory
+                          .filter((it) => it.quantity > 0)
+                          .map((it) => (
+                            <option key={it.id} value={it.id}>
+                              {it.name} ({it.quantity} {it.unit}
+                              {it.unitCost > 0 ? ` · ${isFr ? 'Coût' : 'تكلفة'} ${formatMoney(it.unitCost, it.currency)}` : ''}
+                              {it.salePrice > 0 ? ` · ${isFr ? 'Vente' : 'بيع'} ${formatMoney(it.salePrice, it.currency)}` : ''})
+                            </option>
+                          ))
+                      )}
                     </select>
                     <input
                       type="number"

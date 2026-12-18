@@ -1195,13 +1195,21 @@ export function TicketEditorView({
                         ? 'Choisir pièce ou gaz du Stock...'
                         : 'اختر قطعة أو غاز من المخزون...'}
                     </option>
-                    {inventory.map((it) => (
-                      <option key={it.id} value={it.id}>
-                        {it.name} ({it.quantity} {it.unit}
-                        {it.unitCost > 0 ? ` · ${uiLang === 'fr' ? 'Coût' : 'التكلفة'} ${formatMoney(it.unitCost, it.currency)}` : ''}
-                        {it.salePrice > 0 ? ` · ${uiLang === 'fr' ? 'Vente' : 'البيع'} ${formatMoney(it.salePrice, it.currency)}` : ''})
+                    {inventory.filter((it) => it.quantity > 0).length === 0 ? (
+                      <option value="" disabled>
+                        {uiLang === 'fr' ? 'Aucune pièce disponible en stock (0)' : 'لا توجد قطع متوفرة حالياً في المخزون (0)'}
                       </option>
-                    ))}
+                    ) : (
+                      inventory
+                        .filter((it) => it.quantity > 0)
+                        .map((it) => (
+                          <option key={it.id} value={it.id}>
+                            {it.name} ({it.quantity} {it.unit}
+                            {it.unitCost > 0 ? ` · ${uiLang === 'fr' ? 'Coût' : 'التكلفة'} ${formatMoney(it.unitCost, it.currency)}` : ''}
+                            {it.salePrice > 0 ? ` · ${uiLang === 'fr' ? 'Vente' : 'البيع'} ${formatMoney(it.salePrice, it.currency)}` : ''})
+                          </option>
+                        ))
+                    )}
                   </select>
                   <input
                     type="number"

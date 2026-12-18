@@ -1165,11 +1165,19 @@ export function FinancesView({
                     className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
                   >
                     <option value="">{isFr ? 'Saisie libre (sans stock)...' : 'إدخال يدوي بدون مخزون...'}</option>
-                    {inventory.map((it) => (
-                      <option key={it.id} value={it.id}>
-                        {it.name} ({it.quantity} {it.unit} · {formatMoney(it.unitCost, it.currency)})
+                    {inventory.filter((it) => it.quantity > 0).length === 0 ? (
+                      <option value="" disabled>
+                        {isFr ? 'Aucune pièce disponible en stock (0)' : 'لا توجد قطع متوفرة حالياً في المخزون (0)'}
                       </option>
-                    ))}
+                    ) : (
+                      inventory
+                        .filter((it) => it.quantity > 0)
+                        .map((it) => (
+                          <option key={it.id} value={it.id}>
+                            {it.name} ({it.quantity} {it.unit} · {formatMoney(it.unitCost, it.currency)})
+                          </option>
+                        ))
+                    )}
                   </select>
                 </label>
                 {useStockItemId && (
