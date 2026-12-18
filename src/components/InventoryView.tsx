@@ -133,7 +133,7 @@ export function InventoryView({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [originalQty, setOriginalQty] = useState<number>(0);
   const [draft, setDraft] = useState<InventoryItemData | null>(null);
-  const [syncExpenseOnSave, setSyncExpenseOnSave] = useState(true);
+  const [syncExpenseOnSave, setSyncExpenseOnSave] = useState(false);
   const [syncSupplierOnSave, setSyncSupplierOnSave] = useState(true);
   const [supplierPaymentMode, setSupplierPaymentMode] = useState<'paid' | 'unpaid'>('paid');
   const [saving, setSaving] = useState(false);
@@ -147,7 +147,7 @@ export function InventoryView({
   const [restockSupplier, setRestockSupplier] = useState<string>('');
   const [restockSyncSupplier, setRestockSyncSupplier] = useState<boolean>(true);
   const [restockPaymentMode, setRestockPaymentMode] = useState<'paid' | 'unpaid'>('paid');
-  const [restockRecordExpense, setRestockRecordExpense] = useState<boolean>(true);
+  const [restockRecordExpense, setRestockRecordExpense] = useState<boolean>(false);
   const [restocking, setRestocking] = useState(false);
   const [restockError, setRestockError] = useState('');
   const [restockFieldError, setRestockFieldError] = useState('');
@@ -421,7 +421,7 @@ export function InventoryView({
             setFieldErrors({});
             setEditingId(null);
             setOriginalQty(0);
-            setSyncExpenseOnSave(true);
+            setSyncExpenseOnSave(false);
             setSyncSupplierOnSave(true);
             setSupplierPaymentMode('paid');
             setDraft(createEmptyItem(ownerId, currency));
@@ -515,7 +515,7 @@ export function InventoryView({
               setFieldErrors({});
               setEditingId(null);
               setOriginalQty(0);
-              setSyncExpenseOnSave(true);
+              setSyncExpenseOnSave(false);
               setDraft(createEmptyItem(ownerId, currency));
             }}
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-xl"
@@ -636,9 +636,9 @@ export function InventoryView({
                               setRestockSupplier(item.supplier || '');
                               setRestockSyncSupplier(true);
                               setRestockPaymentMode('paid');
-                              setRestockRecordExpense(true);
+                              setRestockRecordExpense(false);
                             }}
-                            title={isFr ? 'Réapprovisionner (+ achat en caisse)' : 'شراء / تزويد الكمية (+ تسجيل في الحسابات)'}
+                            title={isFr ? 'Réapprovisionner (+ stock & fournisseur)' : 'شراء / تزويد الكمية (+ المخزون والمورد)'}
                             className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100"
                           >
                             <PackagePlus className="w-3.5 h-3.5" />
@@ -652,7 +652,7 @@ export function InventoryView({
                               const { id, createdAt: _c, updatedAt: _u, ...rest } = item;
                               setEditingId(id);
                               setOriginalQty(item.quantity);
-                              setSyncExpenseOnSave(true);
+                              setSyncExpenseOnSave(false);
                               setSyncSupplierOnSave(true);
                               setSupplierPaymentMode('paid');
                               setDraft(rest);
@@ -943,22 +943,27 @@ export function InventoryView({
                 addedQtyPreview > 0 &&
                 draft.unitCost > 0 &&
                 (!draft.supplier.trim() || !syncSupplierOnSave || supplierPaymentMode === 'paid') && (
-                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 cursor-pointer select-none">
+                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={syncExpenseOnSave}
                     onChange={(e) => setSyncExpenseOnSave(e.target.checked)}
-                    className="mt-0.5 rounded border-emerald-400 text-slate-900 focus:ring-slate-900"
+                    className="mt-0.5 rounded border-slate-400 text-slate-900 focus:ring-slate-900"
                   />
                   <div className="space-y-0.5">
-                    <div className="font-semibold text-emerald-950">
+                    <div className="font-medium text-slate-800">
                       {isFr
-                        ? 'Enregistrer automatiquement dans Finances & Caisse'
-                        : 'تسجيل تكلفة الشراء تلقائياً في الحسابات (المخروج)'}
+                        ? 'Déduire aussi de la caisse (optionnel)'
+                        : 'خصم المبلغ أيضًا من الصندوق (اختياري)'}
                     </div>
-                    <div dir="ltr" className="text-[11px] font-mono text-emerald-800 rtl:text-right">
+                    <div dir="ltr" className="text-[11px] font-mono text-slate-500 rtl:text-right">
                       {addedQtyPreview} × {formatMoney(draft.unitCost, draft.currency)} ={' '}
                       <strong>{formatMoney(purchaseTotalPreview, draft.currency)}</strong>
+                    </div>
+                    <div className="text-[10.5px] text-slate-500">
+                      {isFr
+                        ? 'Non coché par défaut : le Stock et les Fournisseurs restent séparés de la Caisse.'
+                        : 'غير مفعّل تلقائيًا: تبقى مشتريات المخزون والموردين منفصلة عن الصندوق.'}
                     </div>
                   </div>
                 </label>
@@ -1124,22 +1129,27 @@ export function InventoryView({
               {onRecordExpense &&
                 restockUnitCost > 0 &&
                 (!restockSupplier.trim() || !restockSyncSupplier || restockPaymentMode === 'paid') && (
-                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 cursor-pointer select-none">
+                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={restockRecordExpense}
                     onChange={(e) => setRestockRecordExpense(e.target.checked)}
-                    className="mt-0.5 rounded border-emerald-400 text-slate-900 focus:ring-slate-900"
+                    className="mt-0.5 rounded border-slate-400 text-slate-900 focus:ring-slate-900"
                   />
                   <div className="space-y-0.5">
-                    <div className="font-semibold text-emerald-950">
+                    <div className="font-medium text-slate-800">
                       {isFr
-                        ? 'Enregistrer la dépense dans Finances & Caisse'
-                        : 'تسجيل المصروف تلقائياً في الحسابات والصندوق'}
+                        ? 'Déduire aussi de la caisse (optionnel)'
+                        : 'خصم المبلغ أيضًا من الصندوق (اختياري)'}
                     </div>
-                    <div dir="ltr" className="text-[11px] font-mono text-emerald-800 rtl:text-right">
+                    <div dir="ltr" className="text-[11px] font-mono text-slate-500 rtl:text-right">
                       {isFr ? 'Total :' : 'المجموع:'}{' '}
                       <strong>{formatMoney(restockQty * restockUnitCost, restockItem.currency)}</strong>
+                    </div>
+                    <div className="text-[10.5px] text-slate-500">
+                      {isFr
+                        ? 'Non coché par défaut : ne réduit pas le bénéfice net (caisse).'
+                        : 'غير مفعّل تلقائيًا: لا ينقص من صافي الصندوق.'}
                     </div>
                   </div>
                 </label>

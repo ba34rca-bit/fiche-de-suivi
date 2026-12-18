@@ -138,7 +138,7 @@ export function SupplierDetailView({
   const [statusFilter, setStatusFilter] = useState<SupplierPaymentStatus | 'all' | 'due'>('all');
   const [expandedPurchaseId, setExpandedPurchaseId] = useState<string | null>(null);
   const [settleAllModalOpen, setSettleAllModalOpen] = useState(false);
-  const [settleRecordExpense, setSettleRecordExpense] = useState(true);
+  const [settleRecordExpense, setSettleRecordExpense] = useState(false);
   const [settlingAll, setSettlingAll] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -303,7 +303,7 @@ export function SupplierDetailView({
             <button
               type="button"
               onClick={() => {
-                setSettleRecordExpense(true);
+                setSettleRecordExpense(false);
                 setSettleAllModalOpen(true);
               }}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100 whitespace-nowrap"
@@ -1152,17 +1152,17 @@ export function SupplierDetailView({
                   {formatMoney(stats.due, currency)}
                 </span>
               </div>
-              <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 cursor-pointer select-none">
+              <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={settleRecordExpense}
                   onChange={(e) => setSettleRecordExpense(e.target.checked)}
-                  className="mt-0.5 rounded border-emerald-400 text-slate-900"
+                  className="mt-0.5 rounded border-slate-400 text-slate-900"
                 />
-                <span className="text-emerald-950 font-medium">
+                <span className="text-slate-700">
                   {isFr
-                    ? 'Enregistrer ce règlement global dans Finances & Caisse'
-                    : 'تسجيل المبلغ المدفوع تلقائياً في المصاريف والصندوق'}
+                    ? 'Déduire aussi ce règlement global de la Caisse (optionnel)'
+                    : 'خصم هذا التسديد أيضًا من الصندوق (اختياري)'}
                 </span>
               </label>
             </div>

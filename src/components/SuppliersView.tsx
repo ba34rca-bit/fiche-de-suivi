@@ -194,8 +194,8 @@ export function SuppliersView({
   const [quickNewSupplierName, setQuickNewSupplierName] = useState('');
   const [quickNewSupplierPhone, setQuickNewSupplierPhone] = useState('');
   const [creatingInlineSupplier, setCreatingInlineSupplier] = useState(false);
-  const [syncExpenseOnSave, setSyncExpenseOnSave] = useState(true);
-  const [syncStockOnSave, setSyncStockOnSave] = useState(false);
+  const [syncExpenseOnSave, setSyncExpenseOnSave] = useState(false);
+  const [syncStockOnSave, setSyncStockOnSave] = useState(true);
   const [purchaseError, setPurchaseError] = useState('');
   const [purchaseFieldErrors, setPurchaseFieldErrors] = useState<
     Partial<Record<'supplier' | 'partName' | 'totalAmount', string>>
@@ -206,7 +206,7 @@ export function SuppliersView({
   const [payTarget, setPayTarget] = useState<SupplierPurchaseRecord | null>(null);
   const [payAmount, setPayAmount] = useState<number>(0);
   const [payNote, setPayNote] = useState('');
-  const [payRecordExpense, setPayRecordExpense] = useState(true);
+  const [payRecordExpense, setPayRecordExpense] = useState(false);
   const [payError, setPayError] = useState('');
   const [paying, setPaying] = useState(false);
 
@@ -227,8 +227,8 @@ export function SuppliersView({
       setEditingPurchaseId(null);
       setPurchaseError('');
       setPurchaseFieldErrors({});
-      setSyncExpenseOnSave(true);
-      setSyncStockOnSave(false);
+      setSyncExpenseOnSave(false);
+      setSyncStockOnSave(true);
       setQuickNewSupplierName('');
       setQuickNewSupplierPhone('');
       setCreatingInlineSupplier(suppliers.length === 0);
@@ -256,8 +256,8 @@ export function SuppliersView({
     setPurchaseError('');
     setPurchaseFieldErrors({});
     setEditingPurchaseId(null);
-    setSyncExpenseOnSave(true);
-    setSyncStockOnSave(false);
+    setSyncExpenseOnSave(false);
+    setSyncStockOnSave(true);
     setQuickNewSupplierName('');
     setQuickNewSupplierPhone('');
     const useInline = suppliers.length === 0 && !preselect;
@@ -281,7 +281,7 @@ export function SuppliersView({
     setPayTarget(p);
     setPayAmount(remaining);
     setPayNote('');
-    setPayRecordExpense(true);
+    setPayRecordExpense(false);
     setPayError('');
   };
 
@@ -2073,17 +2073,17 @@ export function SuppliersView({
               {!editingPurchaseId && (
                 <div className="space-y-2 pt-1">
                   {onRecordExpense && purchaseDraft.paidAmount > 0 && (
-                    <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 cursor-pointer select-none">
+                    <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer select-none">
                       <input
                         type="checkbox"
                         checked={syncExpenseOnSave}
                         onChange={(e) => setSyncExpenseOnSave(e.target.checked)}
-                        className="mt-0.5 rounded border-emerald-400 text-slate-900"
+                        className="mt-0.5 rounded border-slate-400 text-slate-900"
                       />
-                      <span className="text-emerald-950 font-medium">
+                      <span className="text-slate-700">
                         {isFr
-                          ? `Enregistrer le montant payé (${formatMoney(purchaseDraft.paidAmount, purchaseDraft.currency)}) dans Finances & Caisse`
-                          : `تسجيل المبلغ المدفوع (${formatMoney(purchaseDraft.paidAmount, purchaseDraft.currency)}) تلقائياً في المصاريف والصندوق`}
+                          ? `Déduire aussi (${formatMoney(purchaseDraft.paidAmount, purchaseDraft.currency)}) de la Caisse (optionnel)`
+                          : `خصم المبلغ (${formatMoney(purchaseDraft.paidAmount, purchaseDraft.currency)}) أيضًا من الصندوق (اختياري)`}
                       </span>
                     </label>
                   )}
@@ -2223,17 +2223,17 @@ export function SuppliersView({
               </label>
 
               {onRecordExpense && (
-                <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 cursor-pointer select-none">
+                <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={payRecordExpense}
                     onChange={(e) => setPayRecordExpense(e.target.checked)}
-                    className="mt-0.5 rounded border-emerald-400 text-slate-900"
+                    className="mt-0.5 rounded border-slate-400 text-slate-900"
                   />
-                  <span className="text-emerald-950 font-medium">
+                  <span className="text-slate-700">
                     {isFr
-                      ? 'Enregistrer ce règlement dans Finances & Caisse'
-                      : 'تسجيل هذه الدفعة تلقائياً في المصاريف والصندوق'}
+                      ? 'Déduire aussi ce règlement de la Caisse (optionnel)'
+                      : 'خصم هذه الدفعة أيضًا من الصندوق (اختياري)'}
                   </span>
                 </label>
               )}
