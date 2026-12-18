@@ -778,6 +778,9 @@ export function buildWhatsAppUrl(
 
 const EXPENSE_TICKET_PREFIX_RE = /^\[([A-Z0-9-]{3,32})\](\[STOCK\])?\s*/i;
 const EXPENSE_STOCK_ONLY_RE = /^\[STOCK\]\s*/i;
+const EXPENSE_CAISSE_PREFIX_RE = /^\[CAISSE\]\s*/i;
+const AUTO_STOCK_SUPPLIER_EXPENSE_LABEL_RE =
+  /^(?:Achat stock|Réappro stock|Fournisseur|Règlement|Règlement global|شراء مخزون|تزويد المخزون|مورد|تسديد مورد|تسديد كلي لمورد)\s*:/i;
 
 export function extractLinkedTicketNumber(note: string): string {
   const match = (note ?? '').trim().match(EXPENSE_TICKET_PREFIX_RE);
@@ -791,11 +794,33 @@ export function isStockAllocationNote(note: string): boolean {
   return EXPENSE_STOCK_ONLY_RE.test(trimmed);
 }
 
+export function isExplicitCaisseNote(note: string): boolean {
+  return EXPENSE_CAISSE_PREFIX_RE.test((note ?? '').trim());
+}
+
+export function buildExplicitCaisseNote(rawNote: string): string {
+  const clean = (rawNote ?? '').trim().replace(EXPENSE_CAISSE_PREFIX_RE, '').trim();
+  return (clean ? `[CAISSE] ${clean}` : '[CAISSE]').slice(0, FIELD_LIMITS.expenseNoteMax);
+}
+
+export function isAutoStockOrSupplierExpense(label: string, note?: string): boolean {
+  if (isExplicitCaisseNote(note || '')) return false;
+  return AUTO_STOCK_SUPPLIER_EXPENSE_LABEL_RE.test((label ?? '').trim());
+}
+
+export function isExcludedFromCaisse(expense: { label: string; note?: string }): boolean {
+  return (
+    isStockAllocationNote(expense.note || '') ||
+    isAutoStockOrSupplierExpense(expense.label, expense.note)
+  );
+}
+
 export function stripTicketRefFromNote(note: string): string {
   return (note ?? '')
     .trim()
     .replace(EXPENSE_TICKET_PREFIX_RE, '')
     .replace(EXPENSE_STOCK_ONLY_RE, '')
+    .replace(EXPENSE_CAISSE_PREFIX_RE, '')
     .trim();
 }
 

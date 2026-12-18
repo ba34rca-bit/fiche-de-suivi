@@ -15,6 +15,7 @@ import {
   ALLOWED_CURRENCIES,
   ALLOWED_INVENTORY_CATEGORIES,
   ALLOWED_INVENTORY_UNITS,
+  buildExplicitCaisseNote,
   formatCurrencyCode,
   formatMoney,
   getLocalIsoDate,
@@ -262,7 +263,9 @@ export function InventoryView({
             label: `${isFr ? 'Achat stock' : 'شراء مخزون'}: ${clean.name} (${addedQtyPreview} ${clean.unit})`.slice(0, 100),
             amount: expAmount,
             currency: clean.currency,
-            note: clean.supplier || (clean.sku ? `SKU: ${clean.sku}` : ''),
+            note: buildExplicitCaisseNote(
+              clean.supplier || (clean.sku ? `SKU: ${clean.sku}` : ''),
+            ),
           });
         }
       }
@@ -352,7 +355,9 @@ export function InventoryView({
             label: `${isFr ? 'Réappro stock' : 'تزويد المخزون'}: ${restockItem.name} (+${restockQty} ${restockItem.unit})`.slice(0, 100),
             amount: total,
             currency: restockItem.currency,
-            note: resolvedSupplier || (restockItem.sku ? `SKU: ${restockItem.sku}` : ''),
+            note: buildExplicitCaisseNote(
+              resolvedSupplier || (restockItem.sku ? `SKU: ${restockItem.sku}` : ''),
+            ),
           });
         }
       }

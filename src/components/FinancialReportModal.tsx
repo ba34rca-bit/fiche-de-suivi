@@ -3,6 +3,7 @@ import {
   extractLinkedTicketNumber,
   formatMoney,
   getLocalIsoDate,
+  isAutoStockOrSupplierExpense,
   isStockAllocationNote,
   printWithDocumentTitle,
   stripTicketRefFromNote,
@@ -444,6 +445,7 @@ export function FinancialReportModal({
                     {expenses.map((ex) => {
                       const linkedRef = extractLinkedTicketNumber(ex.note || '');
                       const fromStock = isStockAllocationNote(ex.note || '');
+                      const autoStockSup = isAutoStockOrSupplierExpense(ex.label, ex.note);
                       const linkedTicket = linkedRef ? ticketByNumber.get(linkedRef.toUpperCase()) : undefined;
                       const cleanNote = stripTicketRefFromNote(ex.note || '');
                       return (
@@ -456,6 +458,11 @@ export function FinancialReportModal({
                             {fromStock && (
                               <span className="ms-1 text-[10px] font-semibold text-slate-500">
                                 ({isFr ? 'Stock' : 'مخزون'})
+                              </span>
+                            )}
+                            {autoStockSup && (
+                              <span className="ms-1 text-[10px] font-semibold text-slate-500">
+                                ({isFr ? 'Hors caisse' : 'خارج الصندوق'})
                               </span>
                             )}
                           </td>

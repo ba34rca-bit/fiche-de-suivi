@@ -20,6 +20,8 @@ import {
   formatCurrencyCode,
   formatMoney,
   getLocalIsoDate,
+  isAutoStockOrSupplierExpense,
+  isExcludedFromCaisse,
   isStockAllocationNote,
   stripTicketRefFromNote,
 } from '../lib/validation';
@@ -338,14 +340,14 @@ export function FinancesView({
       0,
     );
     const cashExpenses = periodExpenses.reduce(
-      (s, e) => s + (isStockAllocationNote(e.note || '') ? 0 : e.amount || 0),
+      (s, e) => s + (isExcludedFromCaisse(e) ? 0 : e.amount || 0),
       0,
     );
     const allocatedCost = profitRows.reduce((s, r) => s + r.allocatedCost, 0);
     const generalExpenses = periodExpenses.reduce(
       (s, e) =>
         s +
-        (extractLinkedTicketNumber(e.note || '') || isStockAllocationNote(e.note || '')
+        (extractLinkedTicketNumber(e.note || '') || isExcludedFromCaisse(e)
           ? 0
           : e.amount || 0),
       0,
@@ -385,7 +387,7 @@ export function FinancesView({
         0,
       );
       const expSum = mExpenses.reduce(
-        (s, e) => s + (isStockAllocationNote(e.note || '') ? 0 : e.amount || 0),
+        (s, e) => s + (isExcludedFromCaisse(e) ? 0 : e.amount || 0),
         0,
       );
       return {
@@ -405,6 +407,7 @@ export function FinancesView({
   const expensesByCategory = useMemo(() => {
     const map = new Map<ExpenseCategory, number>();
     for (const ex of periodExpenses) {
+      if (isAutoStockOrSupplierExpense(ex.label, ex.note)) continue;
       map.set(ex.category, (map.get(ex.category) ?? 0) + (ex.amount || 0));
     }
     return ALLOWED_EXPENSE_CATEGORIES.map((cat) => ({
@@ -1987,6 +1990,8 @@ export function FinancesView({
                     {periodExpenses.map((ex) => {
                       const linkedRef = extractLinkedTicketNumber(ex.note || '');
                       const fromStock = isStockAllocationNote(ex.note || '');
+                      const autoStockSup = isAutoStockOrSupplierExpense(ex.label, ex.note);
+                      const isNonCaisse = fromStock || autoStockSup;
                       const linkedTicket = linkedRef ? ticketByNumber.get(linkedRef.toUpperCase()) : undefined;
                       const cleanNote = stripTicketRefFromNote(ex.note || '');
                       return (
@@ -2005,14 +2010,19 @@ export function FinancesView({
                                 >
                                   {linkedRef}{linkedTicket ? ` · ${linkedTicket.clientName}` : ''}
                                 </button>
-                              ) : (
+                              ) : !autoStockSup ? (
                                 <span className="text-[10px] text-slate-400">
                                   {isFr ? 'Général' : 'عام'}
                                 </span>
-                              )}
+                              ) : null}
                               {fromStock && (
                                 <span className="text-[10px] font-semibold text-slate-600 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded">
                                   {isFr ? 'Stock' : 'من المخزون'}
+                                </span>
+                              )}
+                              {autoStockSup && (
+                                <span className="text-[10px] font-semibold text-slate-600 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded">
+                                  {isFr ? 'Stock / Fournisseur · hors caisse' : 'مخزون / مورد · خارج الصندوق'}
                                 </span>
                               )}
                             </div>
@@ -2024,7 +2034,7 @@ export function FinancesView({
                           <td
                             dir="ltr"
                             className={`py-3 px-3 font-mono text-xs font-bold text-end tabular-nums whitespace-nowrap ${
-                              fromStock ? 'text-slate-700' : 'text-rose-700'
+                              isNonCaisse ? 'text-slate-500' : 'text-rose-700'
                             }`}
                           >
                             {formatMoney(ex.amount, ex.currency)}

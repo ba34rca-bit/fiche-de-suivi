@@ -21,7 +21,7 @@ import {
   formatCurrencyCode,
   formatMoney,
   getLocalIsoDate,
-  isStockAllocationNote,
+  isExcludedFromCaisse,
 } from '../lib/validation';
 import type {
   AppointmentRecord,
@@ -154,7 +154,7 @@ export function DashboardView({
     }
 
     for (const ex of expenses) {
-      if (isStockAllocationNote(ex.note || '')) continue;
+      if (isExcludedFromCaisse(ex)) continue;
       if ((ex.date || '').startsWith(currentMonth)) {
         monthExpenses += Number(ex.amount || 0);
       }
@@ -216,7 +216,7 @@ export function DashboardView({
       if (bucket) bucket.income += Number(tk.depositPaid || 0);
     }
     for (const ex of expenses) {
-      if (isStockAllocationNote(ex.note || '')) continue;
+      if (isExcludedFromCaisse(ex)) continue;
       const mk = (ex.date || '').slice(0, 7);
       const bucket = map.get(mk);
       if (bucket) bucket.expense += Number(ex.amount || 0);

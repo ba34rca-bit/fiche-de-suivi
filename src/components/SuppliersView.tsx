@@ -20,6 +20,7 @@ import { getFriendlyWriteErrorMessage } from '../lib/firebase';
 import {
   ALLOWED_CURRENCIES,
   ALLOWED_INVENTORY_UNITS,
+  buildExplicitCaisseNote,
   buildMapsHref,
   buildTelHref,
   buildWhatsAppUrl,
@@ -587,10 +588,11 @@ export function SuppliersView({
           label,
           amount: clean.paidAmount,
           currency: clean.currency,
-          note: (clean.invoiceRef
-            ? `${isFr ? 'Facture' : 'فاتورة'} ${clean.invoiceRef}`
-            : clean.notes
-          ).slice(0, 200),
+          note: buildExplicitCaisseNote(
+            clean.invoiceRef
+              ? `${isFr ? 'Facture' : 'فاتورة'} ${clean.invoiceRef}`
+              : clean.notes,
+          ),
         });
       }
 
@@ -668,7 +670,7 @@ export function SuppliersView({
           label,
           amount: clampedAmount,
           currency: payTarget.currency,
-          note: (payNote.trim() || payTarget.invoiceRef || '').slice(0, 200),
+          note: buildExplicitCaisseNote(payNote.trim() || payTarget.invoiceRef || ''),
         });
       }
       setPayTarget(null);
@@ -707,9 +709,8 @@ export function SuppliersView({
         ),
         amount: Number(totalSettled.toFixed(2)),
         currency,
-        note: `${unpaidPurchases.length} ${isFr ? 'facture(s) soldée(s)' : 'فاتورة مسددة'}`.slice(
-          0,
-          200,
+        note: buildExplicitCaisseNote(
+          `${unpaidPurchases.length} ${isFr ? 'facture(s) soldée(s)' : 'فاتورة مسددة'}`,
         ),
       });
     }
