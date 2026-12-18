@@ -181,8 +181,10 @@ export function TicketEditorView({
   };
 
   const getStockBillingUnitPrice = (item: InventoryItemRecord): number => {
-    if (item.salePrice > 0) return item.salePrice;
-    if (item.unitCost > 0) return item.unitCost;
+    const sale = Number(item.salePrice) || 0;
+    const cost = Number(item.unitCost) || 0;
+    if (sale > 0) return sale;
+    if (cost > 0) return cost;
     return 0;
   };
 
@@ -231,10 +233,10 @@ export function TicketEditorView({
       autoPriceFromStock && unitBillPrice > 0
         ? Number((unitBillPrice * qty).toFixed(2))
         : 0;
-    setUsedStock((prev) => {
-      const idx = prev.findIndex((u) => u.item.id === stockItem.id);
+    const nextUsedStock = (() => {
+      const idx = usedStock.findIndex((u) => u.item.id === stockItem.id);
       if (idx >= 0) {
-        const next = [...prev];
+        const next = [...usedStock];
         next[idx] = {
           ...next[idx],
           qty: Number((next[idx].qty + qty).toFixed(2)),
@@ -242,8 +244,9 @@ export function TicketEditorView({
         };
         return next;
       }
-      return [...prev, { item: stockItem, qty, addedCost }];
-    });
+      return [...usedStock, { item: stockItem, qty, addedCost }];
+    })();
+    setUsedStock(nextUsedStock);
 
     if (addedCost > 0) {
       const nextParts = Number((partsAmount + addedCost).toFixed(2));
@@ -1248,11 +1251,21 @@ export function TicketEditorView({
                                     ({uiLang === 'fr' ? 'Coût' : 'تكلفة'}: {formatMoney(lineCogs, line.item.currency)})
                                   </span>
                                 )}
-                                {line.addedCost > 0 && (
+                                {line.addedCost > 0 ? (
                                   <span dir="ltr" className="font-mono text-emerald-700 ms-1">
-                                    (+{formatMoney(line.addedCost, form.currency)})
+                                    (+{formatMoney(line.addedCost, form.currency)}
+                                    {!(Number(line.item.salePrice) > 0) && Number(line.item.unitCost) > 0
+                                      ? uiLang === 'fr'
+                                        ? ' · prix achat'
+                                        : ' · شراء'
+                                      : ''}
+                                    )
                                   </span>
-                                )}
+                                ) : autoPriceFromStock && getStockBillingUnitPrice(line.item) === 0 ? (
+                                  <span className="text-amber-700 ms-1">
+                                    ({uiLang === 'fr' ? 'prix à saisir' : 'أدخل السعر يدوياً'})
+                                  </span>
+                                ) : null}
                               </span>
                               <button
                                 type="button"
@@ -1377,10 +1390,14 @@ export function TicketEditorView({
                   <strong className="text-slate-900">{formatMoney(form.estimatedCost, form.currency)}</strong>
                 </span>
                 {usedStock.length > 0 && (
-                  <span className="text-blue-700 font-medium">
-                    {uiLang === 'fr'
-                      ? 'Les pièces avec prix de vente s’ajoutent automatiquement.'
-                      : 'القطع المضافة من المخزون بسعر بيع تُجمع تلقائياً هنا.'}
+                  <span className={autoPriceFromStock ? 'text-blue-700 font-medium' : 'text-slate-500'}>
+                    {autoPriceFromStock
+                      ? uiLang === 'fr'
+                        ? 'Auto : prix de vente (ou prix d’achat si non défini) — modifiable manuellement.'
+                        : 'تلقائي: سعر البيع (أو سعر الشراء إن لم يُحدد سعر البيع) — قابل للتعديل يدوياً.'
+                      : uiLang === 'fr'
+                        ? 'Mode manuel : saisissez le prix des pièces librement.'
+                        : 'وضع يدوي: أدخل ثمن قطع الغيار بحرية.'}
                   </span>
                 )}
               </div>

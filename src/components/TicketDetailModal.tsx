@@ -309,8 +309,14 @@ export function TicketDetailModal({
       setLastAutoSummary(autoSummaryText);
     }
 
-    if (found.salePrice > 0) {
-      const nextCost = Number((found.salePrice * qty).toFixed(2));
+    const unitBillPrice =
+      Number(found.salePrice) > 0
+        ? Number(found.salePrice)
+        : Number(found.unitCost) > 0
+          ? Number(found.unitCost)
+          : 0;
+    if (unitBillPrice > 0) {
+      const nextCost = Number((unitBillPrice * qty).toFixed(2));
       if (entryCost === 0 || (lastAutoCost !== null && entryCost === lastAutoCost)) {
         setEntryCost(nextCost);
         setLastAutoCost(nextCost);
