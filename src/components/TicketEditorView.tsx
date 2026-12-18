@@ -1107,7 +1107,8 @@ export function TicketEditorView({
                     {inventory.map((it) => (
                       <option key={it.id} value={it.id}>
                         {it.name} ({it.quantity} {it.unit}
-                        {it.salePrice > 0 ? ` · ${formatMoney(it.salePrice, it.currency)}` : ''})
+                        {it.unitCost > 0 ? ` · ${uiLang === 'fr' ? 'Coût' : 'التكلفة'} ${formatMoney(it.unitCost, it.currency)}` : ''}
+                        {it.salePrice > 0 ? ` · ${uiLang === 'fr' ? 'Vente' : 'البيع'} ${formatMoney(it.salePrice, it.currency)}` : ''})
                       </option>
                     ))}
                   </select>
@@ -1132,36 +1133,84 @@ export function TicketEditorView({
                   </button>
                 </div>
 
-                {usedStock.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {usedStock.map((line) => (
-                      <span
-                        key={line.item.id}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium bg-white border border-slate-200 rounded-lg text-slate-800"
-                      >
-                        <span>
-                          {line.item.name} ·{' '}
-                          <span dir="ltr" className="font-mono font-bold">
-                            -{line.qty} {line.item.unit}
-                          </span>
-                          {line.addedCost > 0 && (
-                            <span dir="ltr" className="font-mono text-emerald-700 ms-1">
-                              (+{formatMoney(line.addedCost, form.currency)})
+                {usedStock.length > 0 && (() => {
+                  const totalStockCogs = usedStock.reduce(
+                    (sum, line) => sum + Math.max(0, (line.item.unitCost || 0) * line.qty),
+                    0,
+                  );
+                  const hasZeroCost = usedStock.some((line) => !(line.item.unitCost > 0));
+                  const estMargin = form.estimatedCost - totalStockCogs;
+                  return (
+                    <div className="space-y-2 pt-1">
+                      <div className="flex flex-wrap gap-1.5">
+                        {usedStock.map((line) => {
+                          const lineCogs = Number(((line.item.unitCost || 0) * line.qty).toFixed(2));
+                          return (
+                            <span
+                              key={line.item.id}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium bg-white border border-slate-200 rounded-lg text-slate-800"
+                            >
+                              <span>
+                                {line.item.name} ·{' '}
+                                <span dir="ltr" className="font-mono font-bold">
+                                  -{line.qty} {line.item.unit}
+                                </span>
+                                {lineCogs > 0 && (
+                                  <span dir="ltr" className="font-mono text-rose-700 ms-1">
+                                    ({uiLang === 'fr' ? 'Coût' : 'تكلفة'}: {formatMoney(lineCogs, line.item.currency)})
+                                  </span>
+                                )}
+                                {line.addedCost > 0 && (
+                                  <span dir="ltr" className="font-mono text-emerald-700 ms-1">
+                                    (+{formatMoney(line.addedCost, form.currency)})
+                                  </span>
+                                )}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveUsedStock(line)}
+                                className="text-slate-400 hover:text-red-700"
+                                aria-label="Remove stock item"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
                             </span>
-                          )}
+                          );
+                        })}
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-white border border-slate-200/80 rounded-lg px-3 py-1.5">
+                        <span className="text-slate-600">
+                          {uiLang === 'fr'
+                            ? 'Coût stock lié à la fiche (déduit auto à l’enregistrement) :'
+                            : 'تكلفة المخزون المسجّلة كـ مصروف (Coût) للزبون:'}{' '}
+                          <span dir="ltr" className="font-mono font-bold text-rose-700 tabular-nums">
+                            {formatMoney(totalStockCogs, form.currency)}
+                          </span>
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveUsedStock(line)}
-                          className="text-slate-400 hover:text-red-700"
-                          aria-label="Remove stock item"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
+                        {form.estimatedCost > 0 && totalStockCogs > 0 && (
+                          <span className="text-slate-600">
+                            {uiLang === 'fr' ? 'Bénéfice estimé :' : 'الربح التقريبي:'}{' '}
+                            <span
+                              dir="ltr"
+                              className={`font-mono font-bold tabular-nums ${
+                                estMargin < 0 ? 'text-rose-700' : 'text-emerald-700'
+                              }`}
+                            >
+                              {formatMoney(estMargin, form.currency)}
+                            </span>
+                          </span>
+                        )}
+                      </div>
+                      {hasZeroCost && (
+                        <div className="text-[10px] text-amber-700">
+                          {uiLang === 'fr'
+                            ? 'Astuce : renseignez le prix d’achat unitaire dans le Stock pour calculer le bénéfice exact.'
+                            : 'ملاحظة: أدخل سعر الشراء في المخزون ليتم حساب التكلفة والربح بدقة.'}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             )}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

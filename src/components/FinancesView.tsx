@@ -20,6 +20,7 @@ import {
   formatCurrencyCode,
   formatMoney,
   getLocalIsoDate,
+  isStockAllocationNote,
   stripTicketRefFromNote,
 } from '../lib/validation';
 import type {
@@ -166,6 +167,7 @@ export function FinancesView({
   const [useStockItemId, setUseStockItemId] = useState<string>('');
   const [useStockQty, setUseStockQty] = useState<number>(1);
   const [deductUsedStock, setDeductUsedStock] = useState<boolean>(true);
+  const [isStockCostEntry, setIsStockCostEntry] = useState<boolean>(false);
 
   // Build available years dynamically from existing data + sensible range
   const availableYears = useMemo(() => {
@@ -335,15 +337,22 @@ export function FinancesView({
       (s, t) => s + Math.max(0, (t.estimatedCost || 0) - (t.depositPaid || 0)),
       0,
     );
-    const totalExpenses = periodExpenses.reduce((s, e) => s + (e.amount || 0), 0);
+    const cashExpenses = periodExpenses.reduce(
+      (s, e) => s + (isStockAllocationNote(e.note || '') ? 0 : e.amount || 0),
+      0,
+    );
     const allocatedCost = profitRows.reduce((s, r) => s + r.allocatedCost, 0);
     const generalExpenses = periodExpenses.reduce(
-      (s, e) => s + (extractLinkedTicketNumber(e.note || '') ? 0 : e.amount || 0),
+      (s, e) =>
+        s +
+        (extractLinkedTicketNumber(e.note || '') || isStockAllocationNote(e.note || '')
+          ? 0
+          : e.amount || 0),
       0,
     );
     const serviceProfit = Number((billed - allocatedCost).toFixed(2));
     const netProfitBilled = Number((billed - allocatedCost - generalExpenses).toFixed(2));
-    const net = collected - totalExpenses;
+    const net = collected - cashExpenses;
     const unpaidCount = periodTickets.filter(
       (t) => Math.max(0, (t.estimatedCost || 0) - (t.depositPaid || 0)) > 0,
     ).length;
@@ -351,7 +360,7 @@ export function FinancesView({
       billed,
       collected,
       balance,
-      expenses: totalExpenses,
+      expenses: cashExpenses,
       allocatedCost,
       generalExpenses,
       serviceProfit,
@@ -375,7 +384,10 @@ export function FinancesView({
         (s, t) => s + Math.max(0, (t.estimatedCost || 0) - (t.depositPaid || 0)),
         0,
       );
-      const expSum = mExpenses.reduce((s, e) => s + (e.amount || 0), 0);
+      const expSum = mExpenses.reduce(
+        (s, e) => s + (isStockAllocationNote(e.note || '') ? 0 : e.amount || 0),
+        0,
+      );
       return {
         monthIndex: idx,
         labelFr: MONTH_NAMES_FR[idx],
@@ -449,6 +461,7 @@ export function FinancesView({
     setUseStockItemId('');
     setUseStockQty(1);
     setDeductUsedStock(true);
+    setIsStockCostEntry(false);
   };
 
   const quickAssignCostToTicket = (ticket: ServiceTicketRecord) => {
@@ -476,6 +489,7 @@ export function FinancesView({
     setExpLabel(ex.label);
     setExpAmount(String(ex.amount));
     setExpNote(stripTicketRefFromNote(ex.note || ''));
+    setIsStockCostEntry(isStockAllocationNote(ex.note || ''));
     setSyncToStock(false);
     setUseStockItemId('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -528,7 +542,10 @@ export function FinancesView({
     }
     setSavingExpense(true);
     try {
-      const noteWithRef = buildNoteWithTicketRef(expTicketNumber, expNote);
+      const fromStockFlag = editingExpenseId
+        ? isStockCostEntry
+        : Boolean(expTicketNumber && useStockItemId && deductUsedStock);
+      const noteWithRef = buildNoteWithTicketRef(expTicketNumber, expNote, fromStockFlag);
       const payload: ExpenseEntryData = {
         ownerId,
         date: expDate,
@@ -1192,6 +1209,13 @@ export function FinancesView({
                         {isFr ? 'Déduire du stock' : 'خصم من المخزون'}
                       </label>
                     )}
+                  </div>
+                )}
+                {useStockItemId && deductUsedStock && (
+                  <div className="lg:col-span-12 text-[11px] text-blue-800 bg-blue-50/70 border border-blue-200/80 rounded-xl px-3 py-2">
+                    {isFr
+                      ? 'Cette pièce sera déduite du Stock et comptée comme coût (Coût) pour ce client, sans double comptage dans la caisse.'
+                      : 'سيتم خصم هذه القطعة تلقائياً من المخزون وحسابها كـ تكلفة (Coût) لهذا الزبون، دون تكرارها كمخرج نقدي جديد في الصندوق.'}
                   </div>
                 )}
               </>
@@ -1954,6 +1978,7 @@ export function FinancesView({
                   <tbody className="divide-y divide-slate-100">
                     {periodExpenses.map((ex) => {
                       const linkedRef = extractLinkedTicketNumber(ex.note || '');
+                      const fromStock = isStockAllocationNote(ex.note || '');
                       const linkedTicket = linkedRef ? ticketByNumber.get(linkedRef.toUpperCase()) : undefined;
                       const cleanNote = stripTicketRefFromNote(ex.note || '');
                       return (
@@ -1963,25 +1988,37 @@ export function FinancesView({
                           </td>
                           <td className="py-3 px-3 text-xs text-slate-700 whitespace-nowrap">
                             <div>{isFr ? EXPENSE_CATEGORY_LABELS[ex.category].fr : EXPENSE_CATEGORY_LABELS[ex.category].ar}</div>
-                            {linkedRef ? (
-                              <button
-                                type="button"
-                                onClick={() => linkedTicket && onViewTicket(linkedTicket)}
-                                className="mt-0.5 text-[10px] font-mono font-semibold text-blue-700 hover:underline"
-                              >
-                                {linkedRef}{linkedTicket ? ` · ${linkedTicket.clientName}` : ''}
-                              </button>
-                            ) : (
-                              <div className="mt-0.5 text-[10px] text-slate-400">
-                                {isFr ? 'Général' : 'عام'}
-                              </div>
-                            )}
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                              {linkedRef ? (
+                                <button
+                                  type="button"
+                                  onClick={() => linkedTicket && onViewTicket(linkedTicket)}
+                                  className="text-[10px] font-mono font-semibold text-blue-700 hover:underline"
+                                >
+                                  {linkedRef}{linkedTicket ? ` · ${linkedTicket.clientName}` : ''}
+                                </button>
+                              ) : (
+                                <span className="text-[10px] text-slate-400">
+                                  {isFr ? 'Général' : 'عام'}
+                                </span>
+                              )}
+                              {fromStock && (
+                                <span className="text-[10px] font-semibold text-slate-600 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded">
+                                  {isFr ? 'Stock' : 'من المخزون'}
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td className="py-3 px-3">
                             <div className="font-medium text-slate-900">{ex.label}</div>
                             {cleanNote && <div className="text-xs text-slate-500">{cleanNote}</div>}
                           </td>
-                          <td dir="ltr" className="py-3 px-3 font-mono text-xs font-bold text-rose-700 text-end tabular-nums whitespace-nowrap">
+                          <td
+                            dir="ltr"
+                            className={`py-3 px-3 font-mono text-xs font-bold text-end tabular-nums whitespace-nowrap ${
+                              fromStock ? 'text-slate-700' : 'text-rose-700'
+                            }`}
+                          >
                             {formatMoney(ex.amount, ex.currency)}
                           </td>
                         <td className="py-3 px-4 text-end whitespace-nowrap">

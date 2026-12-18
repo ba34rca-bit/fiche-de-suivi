@@ -16,7 +16,13 @@ import {
 } from 'lucide-react';
 import { getFriendlyWriteErrorMessage } from '../lib/firebase';
 import { STATUS_META } from '../lib/i18n';
-import { addDaysToIsoDate, formatCurrencyCode, formatMoney, getLocalIsoDate } from '../lib/validation';
+import {
+  addDaysToIsoDate,
+  formatCurrencyCode,
+  formatMoney,
+  getLocalIsoDate,
+  isStockAllocationNote,
+} from '../lib/validation';
 import type {
   AppointmentRecord,
   CurrencyCode,
@@ -148,6 +154,7 @@ export function DashboardView({
     }
 
     for (const ex of expenses) {
+      if (isStockAllocationNote(ex.note || '')) continue;
       if ((ex.date || '').startsWith(currentMonth)) {
         monthExpenses += Number(ex.amount || 0);
       }
@@ -209,6 +216,7 @@ export function DashboardView({
       if (bucket) bucket.income += Number(tk.depositPaid || 0);
     }
     for (const ex of expenses) {
+      if (isStockAllocationNote(ex.note || '')) continue;
       const mk = (ex.date || '').slice(0, 7);
       const bucket = map.get(mk);
       if (bucket) bucket.expense += Number(ex.amount || 0);

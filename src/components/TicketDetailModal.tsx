@@ -968,7 +968,8 @@ export function TicketDetailModal({
                       {inventory.map((it) => (
                         <option key={it.id} value={it.id}>
                           {it.name} ({it.quantity} {it.unit}
-                          {it.salePrice > 0 ? ` · ${formatMoney(it.salePrice, it.currency)}` : ''})
+                          {it.unitCost > 0 ? ` · ${isFr ? 'Coût' : 'تكلفة'} ${formatMoney(it.unitCost, it.currency)}` : ''}
+                          {it.salePrice > 0 ? ` · ${isFr ? 'Vente' : 'بيع'} ${formatMoney(it.salePrice, it.currency)}` : ''})
                         </option>
                       ))}
                     </select>
@@ -988,6 +989,13 @@ export function TicketDetailModal({
                       placeholder="Qté"
                     />
                   </div>
+                  {selectedStockItem && selectedStockItem.unitCost > 0 && (
+                    <div className="text-[11px] text-blue-800 bg-blue-50/70 border border-blue-200/70 rounded-lg px-2.5 py-1.5">
+                      {isFr
+                        ? `Coût enregistré dans Finances : ${formatMoney(selectedStockItem.unitCost * selectedStockQty, selectedStockItem.currency)} (déduit du Stock, sans double comptage caisse)`
+                        : `سيتم خصم الكمية من المخزون وحسابها كـ تكلفة (Coût) في المالية: ${formatMoney(selectedStockItem.unitCost * selectedStockQty, selectedStockItem.currency)}`}
+                    </div>
+                  )}
                   {selectedStockItem && selectedStockQty > selectedStockItem.quantity && (
                     <div className="flex items-center gap-1.5 text-[11px] text-amber-700 font-medium">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0" />

@@ -776,23 +776,44 @@ export function buildWhatsAppUrl(
   return normalized ? `https://wa.me/${normalized}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
 }
 
-const EXPENSE_TICKET_PREFIX_RE = /^\[([A-Z0-9-]{3,32})\]\s*/;
+const EXPENSE_TICKET_PREFIX_RE = /^\[([A-Z0-9-]{3,32})\](\[STOCK\])?\s*/i;
+const EXPENSE_STOCK_ONLY_RE = /^\[STOCK\]\s*/i;
 
 export function extractLinkedTicketNumber(note: string): string {
   const match = (note ?? '').trim().match(EXPENSE_TICKET_PREFIX_RE);
-  return match?.[1] ?? '';
+  return match?.[1] ? match[1].toUpperCase() : '';
+}
+
+export function isStockAllocationNote(note: string): boolean {
+  const trimmed = (note ?? '').trim();
+  const match = trimmed.match(EXPENSE_TICKET_PREFIX_RE);
+  if (match?.[2]) return true;
+  return EXPENSE_STOCK_ONLY_RE.test(trimmed);
 }
 
 export function stripTicketRefFromNote(note: string): string {
-  return (note ?? '').trim().replace(EXPENSE_TICKET_PREFIX_RE, '').trim();
+  return (note ?? '')
+    .trim()
+    .replace(EXPENSE_TICKET_PREFIX_RE, '')
+    .replace(EXPENSE_STOCK_ONLY_RE, '')
+    .trim();
 }
 
-export function buildNoteWithTicketRef(ticketNumber: string, rawNote: string): string {
+export function buildNoteWithTicketRef(
+  ticketNumber: string,
+  rawNote: string,
+  fromStock = false,
+): string {
   const cleanNote = stripTicketRefFromNote(rawNote);
   const ref = (ticketNumber ?? '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 32);
-  if (!ref) return cleanNote.slice(0, FIELD_LIMITS.expenseNoteMax);
-  const prefix = `[${ref}]`;
+  if (!ref) {
+    const tag = fromStock ? '[STOCK]' : '';
+    if (!tag) return cleanNote.slice(0, FIELD_LIMITS.expenseNoteMax);
+    return (cleanNote ? `${tag} ${cleanNote}` : tag).slice(0, FIELD_LIMITS.expenseNoteMax);
+  }
+  const prefix = fromStock ? `[${ref}][STOCK]` : `[${ref}]`;
   if (!cleanNote) return prefix.slice(0, FIELD_LIMITS.expenseNoteMax);
   return `${prefix} ${cleanNote}`.slice(0, FIELD_LIMITS.expenseNoteMax);
 }
+
 

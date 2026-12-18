@@ -3,6 +3,7 @@ import {
   extractLinkedTicketNumber,
   formatMoney,
   getLocalIsoDate,
+  isStockAllocationNote,
   printWithDocumentTitle,
   stripTicketRefFromNote,
 } from '../lib/validation';
@@ -442,6 +443,7 @@ export function FinancialReportModal({
                   <tbody className="divide-y divide-slate-200/70">
                     {expenses.map((ex) => {
                       const linkedRef = extractLinkedTicketNumber(ex.note || '');
+                      const fromStock = isStockAllocationNote(ex.note || '');
                       const linkedTicket = linkedRef ? ticketByNumber.get(linkedRef.toUpperCase()) : undefined;
                       const cleanNote = stripTicketRefFromNote(ex.note || '');
                       return (
@@ -451,6 +453,11 @@ export function FinancialReportModal({
                           </td>
                           <td className="py-2 px-2 text-slate-700 whitespace-nowrap">
                             {isFr ? expenseCategoryLabels[ex.category].fr : expenseCategoryLabels[ex.category].ar}
+                            {fromStock && (
+                              <span className="ms-1 text-[10px] font-semibold text-slate-500">
+                                ({isFr ? 'Stock' : 'مخزون'})
+                              </span>
+                            )}
                           </td>
                           <td className="py-2 px-2 text-slate-700 whitespace-nowrap">
                             {linkedRef ? (
@@ -466,7 +473,12 @@ export function FinancialReportModal({
                             {ex.label}
                             {cleanNote && <span className="text-slate-400"> · {cleanNote}</span>}
                           </td>
-                          <td dir="ltr" className="py-2 ps-2 font-mono font-semibold text-rose-700 text-end tabular-nums whitespace-nowrap">
+                          <td
+                            dir="ltr"
+                            className={`py-2 ps-2 font-mono font-semibold text-end tabular-nums whitespace-nowrap ${
+                              fromStock ? 'text-slate-700' : 'text-rose-700'
+                            }`}
+                          >
                             {formatMoney(ex.amount, ex.currency)}
                           </td>
                         </tr>

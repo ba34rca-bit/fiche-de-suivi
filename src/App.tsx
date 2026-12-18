@@ -89,6 +89,7 @@ import {
 } from './lib/presets';
 import {
   addMonthsToIsoDate,
+  buildNoteWithTicketRef,
   extractFicheRefFromQr,
   extractTrackTokenFromQr,
   formatMoney,
@@ -821,17 +822,24 @@ function WorkspaceApp() {
       });
 
       const deductUsedStock = async () => {
-        if (!usedStock || usedStock.length === 0) return false;
+        if (!usedStock || usedStock.length === 0) return { deducted: false, costRecorded: 0 };
+        let costRecorded = 0;
         try {
           for (const entry of usedStock) {
             if (entry.qty > 0) {
-              await handleAdjustInventoryQty(entry.item, -entry.qty);
+              const recorded = await consumeStockForTicket(
+                entry.item,
+                entry.qty,
+                clean.ticketNumber,
+                clean.receivedDate || getLocalIsoDate(),
+              );
+              costRecorded += recorded;
             }
           }
-          return true;
+          return { deducted: true, costRecorded: Number(costRecorded.toFixed(2)) };
         } catch (stockErr) {
           console.warn('Stock deduction warning after ticket save:', stockErr);
-          return false;
+          return { deducted: false, costRecorded: 0 };
         }
       };
 
@@ -843,7 +851,7 @@ function WorkspaceApp() {
           activeUid,
           fullClean: clean,
         });
-        const stockDeducted = await deductUsedStock();
+        const stockResult = await deductUsedStock();
         const existingSnap = publicSnapshots.find((s) => s.ticketId === editingRecord.id);
         if (existingSnap && existingSnap.publicEnabled) {
           try {
@@ -883,8 +891,14 @@ function WorkspaceApp() {
           }
         }
         showToast(
-          stockDeducted
-            ? `${t.savedSuccess} · ${uiLang === 'fr' ? 'Stock déduit' : 'تم خصم المخزون'}`
+          stockResult.deducted
+            ? stockResult.costRecorded > 0
+              ? `${t.savedSuccess} · ${
+                  uiLang === 'fr'
+                    ? `Stock déduit & coût (${formatMoney(stockResult.costRecorded, clean.currency)}) lié`
+                    : `تم خصم المخزون وربط التكلفة (${formatMoney(stockResult.costRecorded, clean.currency)})`
+                }`
+              : `${t.savedSuccess} · ${uiLang === 'fr' ? 'Stock déduit' : 'تم خصم المخزون'}`
             : t.savedSuccess,
         );
         if (printAfter) {
@@ -899,10 +913,16 @@ function WorkspaceApp() {
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        const stockDeducted = await deductUsedStock();
+        const stockResult = await deductUsedStock();
         showToast(
-          stockDeducted
-            ? `${t.savedSuccess} · ${clean.ticketNumber} · ${uiLang === 'fr' ? 'Stock déduit' : 'تم خصم المخزون'}`
+          stockResult.deducted
+            ? stockResult.costRecorded > 0
+              ? `${t.savedSuccess} · ${clean.ticketNumber} · ${
+                  uiLang === 'fr'
+                    ? `Stock déduit & coût (${formatMoney(stockResult.costRecorded, clean.currency)})`
+                    : `تم خصم المخزون والتكلفة (${formatMoney(stockResult.costRecorded, clean.currency)})`
+                }`
+              : `${t.savedSuccess} · ${clean.ticketNumber} · ${uiLang === 'fr' ? 'Stock déduit' : 'تم خصم المخزون'}`
             : `${t.savedSuccess} · ${clean.ticketNumber}`,
         );
         if (printAfter) {
@@ -1316,7 +1336,12 @@ function WorkspaceApp() {
         }
       }
       for (const d of deductions.values()) {
-        await handleAdjustInventoryQty(d.item, -d.qty);
+        await consumeStockForTicket(
+          d.item,
+          d.qty,
+          ticketData.ticketNumber,
+          ticketData.receivedDate || getLocalIsoDate(),
+        );
       }
 
       const stockNote =
@@ -1395,6 +1420,46 @@ function WorkspaceApp() {
     } catch (error) {
       notifyWriteError(error, OperationType.UPDATE, path);
     }
+  };
+
+  /**
+   * Deducts inventory quantity AND records the consumed part's unitCost * qty
+   * as a linked [TICKET_NUMBER][STOCK] cost entry so per-client profitability
+   * reflects exact COGS without double-counting cashflow purchases.
+   */
+  const consumeStockForTicket = async (
+    item: InventoryItemRecord,
+    qty: number,
+    ticketNumber: string,
+    date?: string,
+  ): Promise<number> => {
+    if (qty <= 0) return 0;
+    await handleAdjustInventoryQty(item, -qty);
+    const unitCost = Math.max(0, Number(item.unitCost) || 0);
+    const costTotal = Number((unitCost * qty).toFixed(2));
+    if (costTotal > 0 && ticketNumber) {
+      const activeUid = requireUid('expenses', OperationType.CREATE);
+      const cleanExp = sanitizeExpensePayload({
+        ownerId: activeUid,
+        date: date || getLocalIsoDate(),
+        category: item.category === 'gaz' ? 'gaz' : 'pieces',
+        label: `${item.name} (${qty} ${item.unit})`.slice(0, 100),
+        amount: costTotal,
+        currency: item.currency,
+        note: buildNoteWithTicketRef(
+          ticketNumber,
+          `${uiLang === 'fr' ? 'Sortie Stock' : 'سحب من المخزون'}${item.sku ? ` · ${item.sku}` : ''}`,
+          true,
+        ),
+      });
+      await addDoc(collection(db, 'expenses'), {
+        ...cleanExp,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return costTotal;
+    }
+    return 0;
   };
 
   const handleSyncStockFromExpense = async (payload: FinanceStockSyncPayload) => {
@@ -1493,11 +1558,16 @@ function WorkspaceApp() {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      await handleAdjustInventoryQty(payload.item, -payload.qty);
+      await consumeStockForTicket(
+        payload.item,
+        payload.qty,
+        ticketData.ticketNumber,
+        ticketData.receivedDate || getLocalIsoDate(),
+      );
       showToast(
         uiLang === 'fr'
-          ? `Vente enregistrée (${ticketData.ticketNumber}) · Stock & Caisse mis à jour`
-          : `تم تسجيل البيع (${ticketData.ticketNumber}) وتحديث المخزون والحسابات`,
+          ? `Vente enregistrée (${ticketData.ticketNumber}) · Stock, coût & Finances mis à jour`
+          : `تم تسجيل البيع (${ticketData.ticketNumber}) وتحديث المخزون والتكلفة والأرباح`,
       );
     } catch (error) {
       notifyWriteError(error, OperationType.CREATE, 'tickets');
@@ -2987,7 +3057,14 @@ function WorkspaceApp() {
           uiLang={uiLang}
           inventory={inventory}
           publicSnapshot={publicSnapshots.find((s) => s.ticketId === detailTicket.id) ?? null}
-          onConsumeStock={(item, qty) => handleAdjustInventoryQty(item, -qty)}
+          onConsumeStock={async (item, qty) => {
+            await consumeStockForTicket(
+              item,
+              qty,
+              detailTicket.ticketNumber,
+              detailTicket.receivedDate || getLocalIsoDate(),
+            );
+          }}
           onAddCostToTicket={handleAddCostToTicket}
           onCollectBalance={handleCollectBalance}
           onScheduleAppointment={(tk) =>
