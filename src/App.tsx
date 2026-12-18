@@ -2789,6 +2789,7 @@ function WorkspaceApp() {
               onCollectBalance={handleCollectBalance}
               onViewTicket={(ticket) => setDetailTicket(ticket)}
               onSyncStockFromExpense={handleSyncStockFromExpense}
+              onAdjustInventoryQty={handleAdjustInventoryQty}
               onOpenStock={() => setView('inventory')}
             />
           )}

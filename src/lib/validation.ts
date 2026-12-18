@@ -775,3 +775,24 @@ export function buildWhatsAppUrl(
   const encoded = encodeURIComponent(message);
   return normalized ? `https://wa.me/${normalized}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
 }
+
+const EXPENSE_TICKET_PREFIX_RE = /^\[([A-Z0-9-]{3,32})\]\s*/;
+
+export function extractLinkedTicketNumber(note: string): string {
+  const match = (note ?? '').trim().match(EXPENSE_TICKET_PREFIX_RE);
+  return match?.[1] ?? '';
+}
+
+export function stripTicketRefFromNote(note: string): string {
+  return (note ?? '').trim().replace(EXPENSE_TICKET_PREFIX_RE, '').trim();
+}
+
+export function buildNoteWithTicketRef(ticketNumber: string, rawNote: string): string {
+  const cleanNote = stripTicketRefFromNote(rawNote);
+  const ref = (ticketNumber ?? '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 32);
+  if (!ref) return cleanNote.slice(0, FIELD_LIMITS.expenseNoteMax);
+  const prefix = `[${ref}]`;
+  if (!cleanNote) return prefix.slice(0, FIELD_LIMITS.expenseNoteMax);
+  return `${prefix} ${cleanNote}`.slice(0, FIELD_LIMITS.expenseNoteMax);
+}
+

@@ -12,7 +12,16 @@ import {
   X,
 } from 'lucide-react';
 import { getFriendlyWriteErrorMessage } from '../lib/firebase';
-import { ALLOWED_EXPENSE_CATEGORIES, REGEX_PATTERNS, formatCurrencyCode, formatMoney } from '../lib/validation';
+import {
+  ALLOWED_EXPENSE_CATEGORIES,
+  REGEX_PATTERNS,
+  buildNoteWithTicketRef,
+  extractLinkedTicketNumber,
+  formatCurrencyCode,
+  formatMoney,
+  getLocalIsoDate,
+  stripTicketRefFromNote,
+} from '../lib/validation';
 import type {
   BusinessProfileData,
   CurrencyCode,
@@ -26,7 +35,11 @@ import type {
   ServiceTicketRecord,
   UiLang,
 } from '../types';
-import { FinancialReportModal, type MonthlyBreakdownRow } from './FinancialReportModal';
+import {
+  type ClientProfitRow,
+  FinancialReportModal,
+  type MonthlyBreakdownRow,
+} from './FinancialReportModal';
 
 export interface FinanceStockSyncPayload {
   existingItem?: InventoryItemRecord;
@@ -48,6 +61,7 @@ interface FinancesViewProps {
   onCollectBalance: (ticket: ServiceTicketRecord) => Promise<void>;
   onViewTicket: (ticket: ServiceTicketRecord) => void;
   onSyncStockFromExpense?: (payload: FinanceStockSyncPayload) => Promise<void>;
+  onAdjustInventoryQty?: (item: InventoryItemRecord, delta: number) => Promise<void>;
   onOpenStock?: () => void;
 }
 
@@ -111,6 +125,7 @@ export function FinancesView({
   onCollectBalance,
   onViewTicket,
   onSyncStockFromExpense,
+  onAdjustInventoryQty,
   onOpenStock,
 }: FinancesViewProps) {
   const isFr = uiLang === 'fr';
@@ -121,13 +136,15 @@ export function FinancesView({
   const [periodMode, setPeriodMode] = useState<'month' | 'year' | 'all'>('month');
   const [selectedYear, setSelectedYear] = useState<number>(currentYear);
   const [selectedMonth, setSelectedMonth] = useState<number>(currentMonth); // 0..11
-  const [activeTab, setActiveTab] = useState<'overview' | 'income' | 'expenses'>('overview');
+  const [activeTab, setActiveTab] = useState<'profit' | 'overview' | 'income' | 'expenses'>('profit');
+  const [profitGroupMode, setProfitGroupMode] = useState<'ticket' | 'client'>('ticket');
   const [showReportModal, setShowReportModal] = useState(false);
 
   // Add / Edit Expense form state
   const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
-  const [expDate, setExpDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [expCategory, setExpCategory] = useState<ExpenseCategory>('gaz');
+  const [expDate, setExpDate] = useState(() => getLocalIsoDate());
+  const [expCategory, setExpCategory] = useState<ExpenseCategory>('pieces');
+  const [expTicketNumber, setExpTicketNumber] = useState<string>('');
   const [expLabel, setExpLabel] = useState('');
   const [expAmount, setExpAmount] = useState<string>('');
   const [expNote, setExpNote] = useState('');
@@ -138,12 +155,17 @@ export function FinancesView({
   >({});
   const [collectingId, setCollectingId] = useState<string | null>(null);
 
-  // Optional Finance -> Stock bidirectional sync state
+  // Optional Finance -> Stock bidirectional sync state (buy into stock)
   const [syncToStock, setSyncToStock] = useState(false);
   const [stockTargetId, setStockTargetId] = useState<string>('__new__');
   const [stockAddQty, setStockAddQty] = useState<number>(1);
   const [stockSalePrice, setStockSalePrice] = useState<string>('');
   const [stockUnit, setStockUnit] = useState<InventoryUnit>('pcs');
+
+  // Optional Stock -> Client Repair consumption (deduct from stock & allocate cost)
+  const [useStockItemId, setUseStockItemId] = useState<string>('');
+  const [useStockQty, setUseStockQty] = useState<number>(1);
+  const [deductUsedStock, setDeductUsedStock] = useState<boolean>(true);
 
   // Build available years dynamically from existing data + sensible range
   const availableYears = useMemo(() => {
@@ -202,6 +224,107 @@ export function FinancesView({
     [expenses, periodPrefix],
   );
 
+  const ticketByNumber = useMemo(() => {
+    const map = new Map<string, ServiceTicketRecord>();
+    for (const t of tickets) {
+      map.set(t.ticketNumber.toUpperCase(), t);
+    }
+    return map;
+  }, [tickets]);
+
+  // All allocated expenses per ticketNumber (across all dates so cross-month repairs stay accurate)
+  const allocatedExpensesByTicket = useMemo(() => {
+    const map = new Map<string, { total: number; count: number }>();
+    for (const ex of expenses) {
+      const ref = extractLinkedTicketNumber(ex.note || '');
+      if (!ref) continue;
+      const key = ref.toUpperCase();
+      const prev = map.get(key) ?? { total: 0, count: 0 };
+      map.set(key, {
+        total: Number((prev.total + (ex.amount || 0)).toFixed(2)),
+        count: prev.count + 1,
+      });
+    }
+    return map;
+  }, [expenses]);
+
+  const profitRows: ClientProfitRow[] = useMemo(() => {
+    return periodTickets.map((t) => {
+      const alloc = allocatedExpensesByTicket.get(t.ticketNumber.toUpperCase()) ?? {
+        total: 0,
+        count: 0,
+      };
+      const servicePrice = Number((t.estimatedCost || 0).toFixed(2));
+      const collected = Math.min(servicePrice, t.depositPaid || 0);
+      const profit = Number((servicePrice - alloc.total).toFixed(2));
+      const marginPct = servicePrice > 0 ? Math.round((profit / servicePrice) * 100) : null;
+      return {
+        id: t.id,
+        date: t.receivedDate,
+        ticketNumber: t.ticketNumber,
+        clientName: t.clientName,
+        deviceType: t.deviceType,
+        servicePrice,
+        collected,
+        allocatedCost: alloc.total,
+        expenseCount: alloc.count,
+        profit,
+        marginPct,
+        currency: t.currency,
+      };
+    });
+  }, [periodTickets, allocatedExpensesByTicket]);
+
+  const groupedClientProfitRows = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        key: string;
+        clientName: string;
+        ticketCount: number;
+        servicePrice: number;
+        collected: number;
+        allocatedCost: number;
+        expenseCount: number;
+        profit: number;
+        currency: CurrencyCode;
+        latestDate: string;
+      }
+    >();
+    for (const r of profitRows) {
+      const key = r.clientName.trim().toLowerCase() || r.ticketNumber;
+      const prev = map.get(key);
+      if (prev) {
+        prev.ticketCount += 1;
+        prev.servicePrice = Number((prev.servicePrice + r.servicePrice).toFixed(2));
+        prev.collected = Number((prev.collected + r.collected).toFixed(2));
+        prev.allocatedCost = Number((prev.allocatedCost + r.allocatedCost).toFixed(2));
+        prev.expenseCount += r.expenseCount;
+        prev.profit = Number((prev.profit + r.profit).toFixed(2));
+        if (r.date > prev.latestDate) prev.latestDate = r.date;
+      } else {
+        map.set(key, {
+          key,
+          clientName: r.clientName,
+          ticketCount: 1,
+          servicePrice: r.servicePrice,
+          collected: r.collected,
+          allocatedCost: r.allocatedCost,
+          expenseCount: r.expenseCount,
+          profit: r.profit,
+          currency: r.currency,
+          latestDate: r.date,
+        });
+      }
+    }
+    return Array.from(map.values())
+      .map((row) => ({
+        ...row,
+        marginPct: row.servicePrice > 0 ? Math.round((row.profit / row.servicePrice) * 100) : null,
+      }))
+      .sort((a, b) => b.profit - a.profit);
+  }, [profitRows]);
+
   const totals = useMemo(() => {
     const billed = periodTickets.reduce((s, t) => s + (t.estimatedCost || 0), 0);
     const collected = periodTickets.reduce(
@@ -213,12 +336,30 @@ export function FinancesView({
       0,
     );
     const totalExpenses = periodExpenses.reduce((s, e) => s + (e.amount || 0), 0);
+    const allocatedCost = profitRows.reduce((s, r) => s + r.allocatedCost, 0);
+    const generalExpenses = periodExpenses.reduce(
+      (s, e) => s + (extractLinkedTicketNumber(e.note || '') ? 0 : e.amount || 0),
+      0,
+    );
+    const serviceProfit = Number((billed - allocatedCost).toFixed(2));
+    const netProfitBilled = Number((billed - allocatedCost - generalExpenses).toFixed(2));
     const net = collected - totalExpenses;
     const unpaidCount = periodTickets.filter(
       (t) => Math.max(0, (t.estimatedCost || 0) - (t.depositPaid || 0)) > 0,
     ).length;
-    return { billed, collected, balance, expenses: totalExpenses, net, unpaidCount };
-  }, [periodTickets, periodExpenses]);
+    return {
+      billed,
+      collected,
+      balance,
+      expenses: totalExpenses,
+      allocatedCost,
+      generalExpenses,
+      serviceProfit,
+      netProfitBilled,
+      net,
+      unpaidCount,
+    };
+  }, [periodTickets, periodExpenses, profitRows]);
 
   const monthlyRows: MonthlyBreakdownRow[] = useMemo(() => {
     return Array.from({ length: 12 }, (_, idx) => {
@@ -294,8 +435,9 @@ export function FinancesView({
     setFormError('');
     setFieldErrors({});
     setEditingExpenseId(null);
-    setExpDate(new Date().toISOString().slice(0, 10));
-    setExpCategory('gaz');
+    setExpDate(getLocalIsoDate());
+    setExpCategory('pieces');
+    setExpTicketNumber('');
     setExpLabel('');
     setExpAmount('');
     setExpNote('');
@@ -304,6 +446,24 @@ export function FinancesView({
     setStockAddQty(1);
     setStockSalePrice('');
     setStockUnit('pcs');
+    setUseStockItemId('');
+    setUseStockQty(1);
+    setDeductUsedStock(true);
+  };
+
+  const quickAssignCostToTicket = (ticket: ServiceTicketRecord) => {
+    setFormError('');
+    setFieldErrors({});
+    setEditingExpenseId(null);
+    setExpDate(ticket.receivedDate || getLocalIsoDate());
+    setExpCategory('pieces');
+    setExpTicketNumber(ticket.ticketNumber);
+    setExpLabel('');
+    setExpAmount('');
+    setExpNote('');
+    setSyncToStock(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setTimeout(() => document.getElementById('fin-field-expLabel')?.focus(), 120);
   };
 
   const startEditExpense = (ex: ExpenseEntryRecord) => {
@@ -312,10 +472,12 @@ export function FinancesView({
     setEditingExpenseId(ex.id);
     setExpDate(ex.date);
     setExpCategory(ex.category);
+    setExpTicketNumber(extractLinkedTicketNumber(ex.note || ''));
     setExpLabel(ex.label);
     setExpAmount(String(ex.amount));
-    setExpNote(ex.note || '');
+    setExpNote(stripTicketRefFromNote(ex.note || ''));
     setSyncToStock(false);
+    setUseStockItemId('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -366,6 +528,7 @@ export function FinancesView({
     }
     setSavingExpense(true);
     try {
+      const noteWithRef = buildNoteWithTicketRef(expTicketNumber, expNote);
       const payload: ExpenseEntryData = {
         ownerId,
         date: expDate,
@@ -373,13 +536,25 @@ export function FinancesView({
         label: expLabel.trim(),
         amount: numericAmount,
         currency,
-        note: expNote.trim(),
+        note: noteWithRef,
       };
       if (editingExpenseId) {
         await onUpdateExpense(editingExpenseId, payload);
       } else {
         await onAddExpense(payload);
+        // Optional: deduct consumed spare part from Stock when assigned to a client repair
         if (
+          expTicketNumber &&
+          useStockItemId &&
+          deductUsedStock &&
+          onAdjustInventoryQty &&
+          useStockQty > 0
+        ) {
+          const usedItem = inventory.find((it) => it.id === useStockItemId);
+          if (usedItem) {
+            await onAdjustInventoryQty(usedItem, -useStockQty);
+          }
+        } else if (
           syncToStock &&
           isStockEligibleCategory &&
           onSyncStockFromExpense &&
@@ -435,30 +610,51 @@ export function FinancesView({
   };
 
   const handleExportCsv = () => {
-    const header = ['Type', 'Date', 'Ref/Categorie', 'Client/Libelle', 'Total', 'Encaisse/Sortie', 'Reste', 'Devise'];
+    const header = [
+      'Type',
+      'Date',
+      'Ref/Categorie',
+      'Client/Libelle',
+      'Fiche_Liee',
+      'Prix_Service',
+      'Encaisse/Sortie',
+      'Cout_Pieces',
+      'Benefice',
+      'Marge_%',
+      'Reste',
+      'Devise',
+    ];
     const rows: string[][] = [header];
-    for (const t of periodTickets) {
-      const paid = Math.min(t.estimatedCost || 0, t.depositPaid || 0);
-      const rest = Math.max(0, (t.estimatedCost || 0) - (t.depositPaid || 0));
+    for (const r of profitRows) {
+      const rest = Math.max(0, r.servicePrice - r.collected);
       rows.push([
-        'RECETTE',
-        t.receivedDate,
-        t.ticketNumber,
-        t.clientName,
-        String(t.estimatedCost || 0),
-        String(paid),
+        'SERVICE_CLIENT',
+        r.date,
+        r.ticketNumber,
+        r.clientName,
+        r.ticketNumber,
+        String(r.servicePrice),
+        String(r.collected),
+        String(r.allocatedCost),
+        String(r.profit),
+        r.marginPct === null ? '' : String(r.marginPct),
         String(rest),
-        t.currency,
+        r.currency,
       ]);
     }
     for (const ex of periodExpenses) {
+      const linked = extractLinkedTicketNumber(ex.note || '');
       rows.push([
         'DEPENSE',
         ex.date,
         ex.category,
         ex.label,
+        linked,
+        '0',
         String(ex.amount),
         String(ex.amount),
+        '0',
+        '',
         '0',
         ex.currency,
       ]);
@@ -638,52 +834,57 @@ export function FinancesView({
         <div className="bg-white border border-slate-200/90 rounded-2xl grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-slate-200/80 rtl:divide-x-reverse overflow-hidden shadow-2xs">
           <div className="p-5">
             <div className="text-xs font-medium text-slate-500">
-              {isFr ? 'Revenus encaissés' : 'المداخيل المحصّلة'}
+              {isFr ? 'Prix des services' : 'إجمالي ثمن الخدمات'}
             </div>
             <div
               dir="ltr"
-              className="font-mono text-2xl font-bold text-emerald-700 tabular-nums mt-1.5 rtl:text-right"
+              className="font-mono text-2xl font-bold text-slate-950 tabular-nums mt-1.5 rtl:text-right"
             >
-              {formatMoney(totals.collected, currency)}
+              {formatMoney(totals.billed, currency)}
             </div>
-            <div dir="ltr" className="text-xs font-mono text-slate-400 tabular-nums mt-1 rtl:text-right">
-              {isFr ? 'Facturé :' : 'المفوتر:'} {formatMoney(totals.billed, currency)}
+            <div dir="ltr" className="text-xs font-mono text-emerald-700 tabular-nums mt-1 rtl:text-right">
+              {isFr ? 'Encaissé :' : 'المحصّل:'} {formatMoney(totals.collected, currency)}
             </div>
           </div>
 
           <div className="p-5">
             <div className="text-xs font-medium text-slate-500">
-              {isFr ? 'Reste à percevoir' : 'الباقي عند الزبائن'}
-            </div>
-            <div
-              dir="ltr"
-              className="font-mono text-2xl font-bold text-amber-700 tabular-nums mt-1.5 rtl:text-right"
-            >
-              {formatMoney(totals.balance, currency)}
-            </div>
-            <div className="text-xs text-slate-400 mt-1 tabular-nums">
-              {totals.unpaidCount} {isFr ? 'fiche(s) en attente' : 'ملف غير مدفوع بالكامل'}
-            </div>
-          </div>
-
-          <div className="p-5">
-            <div className="text-xs font-medium text-slate-500">
-              {isFr ? 'Dépenses (sorties)' : 'المخروج والمصاريف'}
+              {isFr ? 'Coûts pièces & frais' : 'تكلفة القطع والمصاريف'}
             </div>
             <div
               dir="ltr"
               className="font-mono text-2xl font-bold text-rose-700 tabular-nums mt-1.5 rtl:text-right"
             >
-              {formatMoney(totals.expenses, currency)}
+              {formatMoney(totals.allocatedCost, currency)}
             </div>
-            <div className="text-xs text-slate-400 mt-1 tabular-nums">
-              {periodExpenses.length} {isFr ? 'opération(s)' : 'عملية مسجلة'}
+            <div dir="ltr" className="text-xs font-mono text-slate-400 tabular-nums mt-1 rtl:text-right">
+              {isFr ? 'Charges générales :' : 'مصاريف عامة:'} {formatMoney(totals.generalExpenses, currency)}
+            </div>
+          </div>
+
+          <div className="p-5">
+            <div className="text-xs font-medium text-slate-500">
+              {isFr ? 'Bénéfice services' : 'ربح الخدمات (بعد القطع)'}
+            </div>
+            <div
+              dir="ltr"
+              className={`font-mono text-2xl font-bold tabular-nums mt-1.5 rtl:text-right ${
+                totals.serviceProfit < 0 ? 'text-rose-700' : 'text-emerald-700'
+              }`}
+            >
+              {formatMoney(totals.serviceProfit, currency)}
+            </div>
+            <div className="text-xs text-amber-700 mt-1 tabular-nums">
+              {isFr ? 'Reste dû :' : 'الباقي عند الزبائن:'}{' '}
+              <span dir="ltr" className="font-mono font-semibold">
+                {formatMoney(totals.balance, currency)}
+              </span>
             </div>
           </div>
 
           <div className="p-5 bg-slate-900 text-white">
             <div className="text-xs font-medium text-slate-300">
-              {isFr ? 'Bénéfice net (caisse)' : 'الصافي (المداخيل − المخروج)'}
+              {isFr ? 'Bénéfice net (caisse)' : 'الصافي (المداخيل − كل المصاريف)'}
             </div>
             <div
               dir="ltr"
@@ -693,8 +894,8 @@ export function FinancesView({
             >
               {formatMoney(totals.net, currency)}
             </div>
-            <div className="text-xs text-slate-400 mt-1 tabular-nums">
-              {periodTickets.length} {isFr ? 'intervention(s)' : 'ملف في الفترة'}
+            <div dir="ltr" className="text-xs font-mono text-slate-300 tabular-nums mt-1 rtl:text-right">
+              {isFr ? 'Net facturé :' : 'صافي الفوترة:'} {formatMoney(totals.netProfitBilled, currency)}
             </div>
           </div>
         </div>
@@ -887,7 +1088,117 @@ export function FinancesView({
             </div>
           </div>
 
-          {!editingExpenseId && isStockEligibleCategory && onSyncStockFromExpense && (
+          {/* Link expense to a specific Client / Repair or Installation ticket */}
+          <div className="pt-2 border-t border-slate-100 grid grid-cols-1 lg:grid-cols-12 gap-3 items-end">
+            <label className="lg:col-span-5 block">
+              <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                {isFr
+                  ? 'Affecter à un client / fiche (calcul des bénéfices)'
+                  : 'تخصيص المصروف / القطعة لزبون أو ملف (لحساب الربح)'}
+              </span>
+              <select
+                value={expTicketNumber}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setExpTicketNumber(val);
+                  if (val) setSyncToStock(false);
+                }}
+                className={`w-full px-3 py-2 text-xs border rounded-xl focus:bg-white focus:outline-none focus:border-slate-900 ${
+                  expTicketNumber
+                    ? 'bg-blue-50/70 border-blue-300 font-semibold text-blue-950'
+                    : 'bg-slate-50 border-slate-200 text-slate-700'
+                }`}
+              >
+                <option value="">
+                  {isFr
+                    ? 'Charge générale atelier (non liée à un client)'
+                    : 'مصروف عام للمحل (غير مرتبط بزبون محدد)'}
+                </option>
+                {tickets.map((tk) => (
+                  <option key={tk.id} value={tk.ticketNumber}>
+                    {tk.ticketNumber} — {tk.clientName} ({tk.deviceType})
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {!editingExpenseId && expTicketNumber && inventory.length > 0 && (
+              <>
+                <label className="lg:col-span-4 block">
+                  <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    {isFr ? 'Ou choisir une pièce du Stock (optionnel)' : 'أو اختر قطعة من المخزون (اختياري)'}
+                  </span>
+                  <select
+                    value={useStockItemId}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setUseStockItemId(val);
+                      const found = inventory.find((it) => it.id === val);
+                      if (!found) return;
+                      clearFieldError('expLabel');
+                      clearFieldError('expAmount');
+                      const qty = useStockQty > 0 ? useStockQty : 1;
+                      setExpCategory(found.category === 'gaz' ? 'gaz' : 'pieces');
+                      setExpLabel(`${found.name} (${qty} ${found.unit})`.slice(0, 100));
+                      if (found.unitCost > 0) {
+                        setExpAmount(String(Number((found.unitCost * qty).toFixed(2))));
+                      }
+                      setSyncToStock(false);
+                    }}
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-slate-900"
+                  >
+                    <option value="">{isFr ? 'Saisie libre (sans stock)...' : 'إدخال يدوي بدون مخزون...'}</option>
+                    {inventory.map((it) => (
+                      <option key={it.id} value={it.id}>
+                        {it.name} ({it.quantity} {it.unit} · {formatMoney(it.unitCost, it.currency)})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {useStockItemId && (
+                  <div className="lg:col-span-3 flex items-end gap-2">
+                    <label className="block w-20">
+                      <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                        {isFr ? 'Qté' : 'الكمية'}
+                      </span>
+                      <input
+                        type="number"
+                        min={0.1}
+                        step="any"
+                        dir="ltr"
+                        value={useStockQty}
+                        onChange={(e) => {
+                          const qty = Math.max(0.1, Number(e.target.value) || 1);
+                          setUseStockQty(qty);
+                          const found = inventory.find((it) => it.id === useStockItemId);
+                          if (found) {
+                            setExpLabel(`${found.name} (${qty} ${found.unit})`.slice(0, 100));
+                            if (found.unitCost > 0) {
+                              setExpAmount(String(Number((found.unitCost * qty).toFixed(2))));
+                            }
+                          }
+                        }}
+                        className="w-full px-2.5 py-2 text-xs font-mono bg-white border border-slate-200 rounded-xl"
+                      />
+                    </label>
+                    {onAdjustInventoryQty && (
+                      <label className="flex items-center gap-1.5 text-[11px] text-slate-700 pb-2 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={deductUsedStock}
+                          onChange={(e) => setDeductUsedStock(e.target.checked)}
+                          className="rounded border-slate-300 text-slate-900"
+                        />
+                        {isFr ? 'Déduire du stock' : 'خصم من المخزون'}
+                      </label>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          {!editingExpenseId && !expTicketNumber && isStockEligibleCategory && onSyncStockFromExpense && (
             <div className="pt-2 border-t border-slate-100 space-y-2.5">
               <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-800 cursor-pointer select-none">
                 <input
@@ -1047,6 +1358,12 @@ export function FinancesView({
         <div className="border-b border-slate-200 flex items-center gap-6 overflow-x-auto">
           {(
             [
+              {
+                key: 'profit',
+                label: isFr
+                  ? `Rentabilité Clients (${profitRows.length})`
+                  : `أرباح الزبائن (${profitRows.length})`,
+              },
               { key: 'overview', label: isFr ? 'Synthèse & Graphique' : 'الملخص والرسم البياني' },
               {
                 key: 'income',
@@ -1079,6 +1396,275 @@ export function FinancesView({
             );
           })}
         </div>
+
+        {/* Tab 0: Per-Client / Per-Ticket Profitability */}
+        {activeTab === 'profit' && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex bg-slate-200/70 p-1 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => setProfitGroupMode('ticket')}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
+                    profitGroupMode === 'ticket' ? 'bg-white text-slate-950 shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  {isFr ? 'Par intervention / fiche' : 'حسب كل ملف خدمة'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setProfitGroupMode('client')}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
+                    profitGroupMode === 'client' ? 'bg-white text-slate-950 shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  {isFr ? 'Regroupé par client' : 'مجمّع حسب الزبون'}
+                </button>
+              </div>
+              <div className="text-xs text-slate-500">
+                {isFr
+                  ? 'Cliquez sur « + Coût » pour affecter des pièces ou frais à un client.'
+                  : 'اضغط على « + تكلفة » لربط ثمن قطع الغيار أو مصاريف التصليح بأي زبون.'}
+              </div>
+            </div>
+
+            <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden">
+              {profitRows.length === 0 ? (
+                <div className="p-10 text-center text-sm text-slate-500">
+                  {isFr
+                    ? 'Aucune intervention sur cette période.'
+                    : 'لا توجد خدمات أو تصليحات مسجلة خلال هذه الفترة.'}
+                </div>
+              ) : profitGroupMode === 'ticket' ? (
+                <>
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-sm border-collapse">
+                      <thead>
+                        <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                          <th className="py-3 px-4 text-start">{isFr ? 'Réf. / Date' : 'المرجع / التاريخ'}</th>
+                          <th className="py-3 px-3 text-start">{isFr ? 'Client / Appareil' : 'الزبون / الجهاز'}</th>
+                          <th className="py-3 px-3 text-end">{isFr ? 'Prix service' : 'ثمن الخدمة'}</th>
+                          <th className="py-3 px-3 text-end">{isFr ? 'Coût pièces / frais' : 'تكلفة القطع والمصاريف'}</th>
+                          <th className="py-3 px-3 text-end">{isFr ? 'Bénéfice' : 'الربح'}</th>
+                          <th className="py-3 px-3 text-end">{isFr ? 'Marge' : 'النسبة'}</th>
+                          <th className="py-3 px-4 text-end">{isFr ? 'Action' : 'إجراء'}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {profitRows.map((row) => {
+                          const ticket = ticketByNumber.get(row.ticketNumber.toUpperCase());
+                          return (
+                            <tr key={row.id} className="hover:bg-slate-50/60">
+                              <td className="py-3 px-4 whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  onClick={() => ticket && onViewTicket(ticket)}
+                                  dir="ltr"
+                                  className="font-mono text-xs font-bold text-slate-900 hover:underline tabular-nums"
+                                >
+                                  {row.ticketNumber}
+                                </button>
+                                <div className="text-[11px] font-mono text-slate-400 tabular-nums">
+                                  {row.date}
+                                </div>
+                              </td>
+                              <td className="py-3 px-3">
+                                <div className="font-medium text-slate-900">{row.clientName}</div>
+                                <div className="text-xs text-slate-500">{row.deviceType}</div>
+                              </td>
+                              <td dir="ltr" className="py-3 px-3 font-mono text-xs font-semibold text-slate-900 text-end tabular-nums whitespace-nowrap">
+                                {formatMoney(row.servicePrice, row.currency)}
+                              </td>
+                              <td dir="ltr" className="py-3 px-3 font-mono text-xs text-rose-700 text-end tabular-nums whitespace-nowrap">
+                                <div className="font-semibold">{formatMoney(row.allocatedCost, row.currency)}</div>
+                                {row.expenseCount > 0 && (
+                                  <div className="text-[10px] text-slate-400">
+                                    {row.expenseCount} {isFr ? 'frais' : 'مصروف'}
+                                  </div>
+                                )}
+                              </td>
+                              <td
+                                dir="ltr"
+                                className={`py-3 px-3 font-mono text-xs font-bold text-end tabular-nums whitespace-nowrap ${
+                                  row.profit < 0 ? 'text-rose-700' : 'text-emerald-700'
+                                }`}
+                              >
+                                {formatMoney(row.profit, row.currency)}
+                              </td>
+                              <td dir="ltr" className="py-3 px-3 font-mono text-xs text-slate-600 text-end tabular-nums whitespace-nowrap">
+                                {row.marginPct === null ? '—' : `${row.marginPct}%`}
+                              </td>
+                              <td className="py-3 px-4 text-end whitespace-nowrap">
+                                {ticket && (
+                                  <button
+                                    type="button"
+                                    onClick={() => quickAssignCostToTicket(ticket)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                    {isFr ? 'Coût' : 'تكلفة'}
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                      <tfoot>
+                        <tr className="border-t-2 border-slate-200 bg-slate-50/90 font-mono text-xs font-bold tabular-nums">
+                          <td colSpan={2} className="py-3 px-4 font-sans text-slate-900">
+                            {isFr ? 'Total services clients' : 'مجموع خدمات الزبائن'}
+                          </td>
+                          <td dir="ltr" className="py-3 px-3 text-end text-slate-950">
+                            {formatMoney(totals.billed, currency)}
+                          </td>
+                          <td dir="ltr" className="py-3 px-3 text-end text-rose-700">
+                            {formatMoney(totals.allocatedCost, currency)}
+                          </td>
+                          <td
+                            dir="ltr"
+                            className={`py-3 px-3 text-end ${
+                              totals.serviceProfit < 0 ? 'text-rose-700' : 'text-emerald-700'
+                            }`}
+                          >
+                            {formatMoney(totals.serviceProfit, currency)}
+                          </td>
+                          <td dir="ltr" className="py-3 px-3 text-end text-slate-700">
+                            {totals.billed > 0 ? `${Math.round((totals.serviceProfit / totals.billed) * 100)}%` : '—'}
+                          </td>
+                          <td />
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+
+                  {/* Mobile cards */}
+                  <div className="md:hidden divide-y divide-slate-100">
+                    {profitRows.map((row) => {
+                      const ticket = ticketByNumber.get(row.ticketNumber.toUpperCase());
+                      return (
+                        <div key={row.id} className="p-4 space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="font-semibold text-sm text-slate-950 truncate">{row.clientName}</div>
+                              <div className="text-xs text-slate-500 truncate">
+                                <span dir="ltr" className="font-mono font-semibold text-slate-700">{row.ticketNumber}</span> · {row.deviceType}
+                              </div>
+                            </div>
+                            {ticket && (
+                              <button
+                                type="button"
+                                onClick={() => quickAssignCostToTicket(ticket)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-800 bg-slate-100 rounded-lg shrink-0"
+                              >
+                                <Plus className="w-3 h-3" />
+                                {isFr ? 'Coût' : 'تكلفة'}
+                              </button>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-3 gap-2 pt-1 text-xs font-mono tabular-nums">
+                            <div>
+                              <div className="font-sans text-[10px] text-slate-400">{isFr ? 'Service' : 'الخدمة'}</div>
+                              <div dir="ltr" className="font-semibold text-slate-900 rtl:text-right">{formatMoney(row.servicePrice, row.currency)}</div>
+                            </div>
+                            <div>
+                              <div className="font-sans text-[10px] text-slate-400">{isFr ? 'Coût' : 'التكلفة'}</div>
+                              <div dir="ltr" className="font-semibold text-rose-700 rtl:text-right">{formatMoney(row.allocatedCost, row.currency)}</div>
+                            </div>
+                            <div>
+                              <div className="font-sans text-[10px] text-slate-400">{isFr ? 'Bénéfice' : 'الربح'}</div>
+                              <div dir="ltr" className={`font-bold rtl:text-right ${row.profit < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                                {formatMoney(row.profit, row.currency)}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                        <th className="py-3 px-4 text-start">{isFr ? 'Client' : 'الزبون'}</th>
+                        <th className="py-3 px-3 text-center">{isFr ? 'Services' : 'العدد'}</th>
+                        <th className="py-3 px-3 text-end">{isFr ? 'Total services' : 'إجمالي الخدمات'}</th>
+                        <th className="py-3 px-3 text-end">{isFr ? 'Coût pièces / frais' : 'تكلفة القطع والمصاريف'}</th>
+                        <th className="py-3 px-3 text-end">{isFr ? 'Bénéfice' : 'الربح'}</th>
+                        <th className="py-3 px-4 text-end">{isFr ? 'Marge' : 'النسبة'}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {groupedClientProfitRows.map((g) => (
+                        <tr key={g.key} className="hover:bg-slate-50/60">
+                          <td className="py-3 px-4">
+                            <div className="font-semibold text-slate-900">{g.clientName}</div>
+                            <div className="text-[11px] font-mono text-slate-400 tabular-nums">
+                              {g.latestDate}
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 text-center font-mono text-xs text-slate-600 tabular-nums">
+                            {g.ticketCount}
+                          </td>
+                          <td dir="ltr" className="py-3 px-3 font-mono text-xs font-semibold text-slate-900 text-end tabular-nums whitespace-nowrap">
+                            {formatMoney(g.servicePrice, g.currency)}
+                          </td>
+                          <td dir="ltr" className="py-3 px-3 font-mono text-xs text-rose-700 text-end tabular-nums whitespace-nowrap">
+                            {formatMoney(g.allocatedCost, g.currency)}
+                          </td>
+                          <td
+                            dir="ltr"
+                            className={`py-3 px-3 font-mono text-xs font-bold text-end tabular-nums whitespace-nowrap ${
+                              g.profit < 0 ? 'text-rose-700' : 'text-emerald-700'
+                            }`}
+                          >
+                            {formatMoney(g.profit, g.currency)}
+                          </td>
+                          <td dir="ltr" className="py-3 px-4 font-mono text-xs text-slate-600 text-end tabular-nums whitespace-nowrap">
+                            {g.marginPct === null ? '—' : `${g.marginPct}%`}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {/* Profit Bridge Footer Note */}
+            <div className="bg-slate-50 border border-slate-200/80 rounded-2xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-1 font-mono tabular-nums">
+                <span className="text-slate-600">
+                  <span className="font-sans">{isFr ? 'Bénéfice services :' : 'ربح الخدمات:'}</span>{' '}
+                  <strong dir="ltr" className={totals.serviceProfit < 0 ? 'text-rose-700' : 'text-emerald-700'}>
+                    {formatMoney(totals.serviceProfit, currency)}
+                  </strong>
+                </span>
+                <span className="text-slate-600">
+                  <span className="font-sans">{isFr ? '− Charges générales :' : '− مصاريف المحل العامة:'}</span>{' '}
+                  <strong dir="ltr" className="text-rose-700">
+                    {formatMoney(totals.generalExpenses, currency)}
+                  </strong>
+                </span>
+                <span className="text-slate-900">
+                  <span className="font-sans font-semibold">{isFr ? '= Net facturé :' : '= الصافي بعد كل المصاريف:'}</span>{' '}
+                  <strong dir="ltr" className={totals.netProfitBilled < 0 ? 'text-rose-700' : 'text-slate-950'}>
+                    {formatMoney(totals.netProfitBilled, currency)}
+                  </strong>
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowReportModal(true)}
+                className="font-semibold text-blue-700 hover:underline whitespace-nowrap"
+              >
+                {isFr ? 'Télécharger ce bilan en PDF →' : 'تحميل هذا الكشف بصيغة PDF ←'}
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Tab 1: Overview & Cashflow Chart */}
         {activeTab === 'overview' && (
@@ -1366,21 +1952,38 @@ export function FinancesView({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {periodExpenses.map((ex) => (
-                      <tr key={ex.id} className="hover:bg-slate-50/60">
-                        <td className="py-3 px-4 font-mono text-xs text-slate-500 tabular-nums whitespace-nowrap">
-                          {ex.date}
-                        </td>
-                        <td className="py-3 px-3 text-xs text-slate-700 whitespace-nowrap">
-                          {isFr ? EXPENSE_CATEGORY_LABELS[ex.category].fr : EXPENSE_CATEGORY_LABELS[ex.category].ar}
-                        </td>
-                        <td className="py-3 px-3">
-                          <div className="font-medium text-slate-900">{ex.label}</div>
-                          {ex.note && <div className="text-xs text-slate-500">{ex.note}</div>}
-                        </td>
-                        <td dir="ltr" className="py-3 px-3 font-mono text-xs font-bold text-rose-700 text-end tabular-nums whitespace-nowrap">
-                          {formatMoney(ex.amount, ex.currency)}
-                        </td>
+                    {periodExpenses.map((ex) => {
+                      const linkedRef = extractLinkedTicketNumber(ex.note || '');
+                      const linkedTicket = linkedRef ? ticketByNumber.get(linkedRef.toUpperCase()) : undefined;
+                      const cleanNote = stripTicketRefFromNote(ex.note || '');
+                      return (
+                        <tr key={ex.id} className="hover:bg-slate-50/60">
+                          <td className="py-3 px-4 font-mono text-xs text-slate-500 tabular-nums whitespace-nowrap">
+                            {ex.date}
+                          </td>
+                          <td className="py-3 px-3 text-xs text-slate-700 whitespace-nowrap">
+                            <div>{isFr ? EXPENSE_CATEGORY_LABELS[ex.category].fr : EXPENSE_CATEGORY_LABELS[ex.category].ar}</div>
+                            {linkedRef ? (
+                              <button
+                                type="button"
+                                onClick={() => linkedTicket && onViewTicket(linkedTicket)}
+                                className="mt-0.5 text-[10px] font-mono font-semibold text-blue-700 hover:underline"
+                              >
+                                {linkedRef}{linkedTicket ? ` · ${linkedTicket.clientName}` : ''}
+                              </button>
+                            ) : (
+                              <div className="mt-0.5 text-[10px] text-slate-400">
+                                {isFr ? 'Général' : 'عام'}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-3">
+                            <div className="font-medium text-slate-900">{ex.label}</div>
+                            {cleanNote && <div className="text-xs text-slate-500">{cleanNote}</div>}
+                          </td>
+                          <td dir="ltr" className="py-3 px-3 font-mono text-xs font-bold text-rose-700 text-end tabular-nums whitespace-nowrap">
+                            {formatMoney(ex.amount, ex.currency)}
+                          </td>
                         <td className="py-3 px-4 text-end whitespace-nowrap">
                           <div className="inline-flex items-center gap-1">
                             <button
@@ -1404,7 +2007,8 @@ export function FinancesView({
                           </div>
                         </td>
                       </tr>
-                    ))}
+                    );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -1426,9 +2030,14 @@ export function FinancesView({
             collected: totals.collected,
             balance: totals.balance,
             expenses: totals.expenses,
+            allocatedCost: totals.allocatedCost,
+            generalExpenses: totals.generalExpenses,
+            serviceProfit: totals.serviceProfit,
+            netProfitBilled: totals.netProfitBilled,
             net: totals.net,
           }}
           monthlyRows={monthlyRows}
+          profitRows={profitRows}
           tickets={periodTickets}
           expenses={periodExpenses}
           expenseCategoryLabels={EXPENSE_CATEGORY_LABELS}

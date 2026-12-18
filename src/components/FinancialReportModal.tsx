@@ -1,5 +1,11 @@
 import { Download, X } from 'lucide-react';
-import { formatMoney, printWithDocumentTitle } from '../lib/validation';
+import {
+  extractLinkedTicketNumber,
+  formatMoney,
+  getLocalIsoDate,
+  printWithDocumentTitle,
+  stripTicketRefFromNote,
+} from '../lib/validation';
 import type {
   BusinessProfileData,
   CurrencyCode,
@@ -22,6 +28,21 @@ export interface MonthlyBreakdownRow {
   ticketCount: number;
 }
 
+export interface ClientProfitRow {
+  id: string;
+  date: string;
+  ticketNumber: string;
+  clientName: string;
+  deviceType: string;
+  servicePrice: number;
+  collected: number;
+  allocatedCost: number;
+  expenseCount: number;
+  profit: number;
+  marginPct: number | null;
+  currency: CurrencyCode;
+}
+
 interface FinancialReportModalProps {
   periodMode: 'month' | 'year' | 'all';
   periodLabel: string;
@@ -34,9 +55,14 @@ interface FinancialReportModalProps {
     collected: number;
     balance: number;
     expenses: number;
+    allocatedCost: number;
+    generalExpenses: number;
+    serviceProfit: number;
+    netProfitBilled: number;
     net: number;
   };
   monthlyRows: MonthlyBreakdownRow[];
+  profitRows: ClientProfitRow[];
   tickets: ServiceTicketRecord[];
   expenses: ExpenseEntryRecord[];
   expenseCategoryLabels: Record<ExpenseCategory, { fr: string; ar: string }>;
@@ -52,6 +78,7 @@ export function FinancialReportModal({
   uiLang,
   totals,
   monthlyRows,
+  profitRows,
   tickets,
   expenses,
   expenseCategoryLabels,
@@ -59,7 +86,7 @@ export function FinancialReportModal({
 }: FinancialReportModalProps) {
   const isFr = uiLang === 'fr';
   const accent = business.accentColor || '#0F172A';
-  const generatedOn = new Date().toISOString().slice(0, 10);
+  const generatedOn = getLocalIsoDate();
 
   const handleDownloadPdf = () => {
     printWithDocumentTitle(`Rapport-Financier-${periodFileSlug}`);
@@ -78,9 +105,11 @@ export function FinancialReportModal({
           ? 'Bilan mensuel'
           : 'التقرير المالي الشهري';
 
+  const ticketByNumber = new Map(tickets.map((t) => [t.ticketNumber.toUpperCase(), t]));
+
   return (
     <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-2 sm:p-6 overflow-y-auto print-surface">
-      <div className="w-full max-w-[900px] bg-white rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[96vh] print-surface">
+      <div className="w-full max-w-[940px] bg-white rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[96vh] print-surface">
         {/* Toolbar */}
         <div className="no-print px-5 py-3.5 bg-slate-50 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -116,7 +145,7 @@ export function FinancialReportModal({
         >
           <div className="h-1.5 w-full" style={{ backgroundColor: accent }} />
 
-          <div className="p-6 sm:p-10 space-y-8">
+          <div className="p-6 sm:p-10 space-y-7">
             {/* Masthead */}
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-5 pb-6 border-b border-slate-200">
               <div className="flex items-start gap-4">
@@ -154,35 +183,39 @@ export function FinancialReportModal({
             {/* Executive Summary Band */}
             <div className="grid grid-cols-2 sm:grid-cols-4 border border-slate-200 rounded-xl divide-y sm:divide-y-0 divide-x divide-slate-200 rtl:divide-x-reverse overflow-hidden pdf-avoid-break">
               <div className="p-4">
-                <div className="text-xs text-slate-500">{isFr ? 'Revenus encaissés' : 'المداخيل المحصّلة'}</div>
-                <div dir="ltr" className="font-mono text-lg font-bold text-emerald-700 tabular-nums mt-1 rtl:text-right">
-                  {formatMoney(totals.collected, currency)}
+                <div className="text-xs text-slate-500">{isFr ? 'Prix des services' : 'إجمالي قيمة الخدمات'}</div>
+                <div dir="ltr" className="font-mono text-lg font-bold text-slate-950 tabular-nums mt-1 rtl:text-right">
+                  {formatMoney(totals.billed, currency)}
                 </div>
-                <div dir="ltr" className="text-[11px] font-mono text-slate-400 tabular-nums mt-0.5 rtl:text-right">
-                  {isFr ? 'Facturé :' : 'الإجمالي:'} {formatMoney(totals.billed, currency)}
-                </div>
-              </div>
-              <div className="p-4">
-                <div className="text-xs text-slate-500">{isFr ? 'Reste à percevoir' : 'الباقي المستحق'}</div>
-                <div dir="ltr" className="font-mono text-lg font-bold text-amber-700 tabular-nums mt-1 rtl:text-right">
-                  {formatMoney(totals.balance, currency)}
-                </div>
-                <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
-                  {tickets.filter((t) => Math.max(0, t.estimatedCost - t.depositPaid) > 0).length}{' '}
-                  {isFr ? 'fiches dues' : 'ملف متبقي'}
+                <div dir="ltr" className="text-[11px] font-mono text-emerald-700 tabular-nums mt-0.5 rtl:text-right">
+                  {isFr ? 'Encaissé :' : 'المحصّل:'} {formatMoney(totals.collected, currency)}
                 </div>
               </div>
               <div className="p-4">
-                <div className="text-xs text-slate-500">{isFr ? 'Total dépenses' : 'إجمالي المخروج'}</div>
+                <div className="text-xs text-slate-500">{isFr ? 'Coûts pièces & frais' : 'تكلفة القطع والمصاريف'}</div>
                 <div dir="ltr" className="font-mono text-lg font-bold text-rose-700 tabular-nums mt-1 rtl:text-right">
-                  {formatMoney(totals.expenses, currency)}
+                  {formatMoney(totals.allocatedCost, currency)}
                 </div>
-                <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
-                  {expenses.length} {isFr ? 'opérations' : 'عملية'}
+                <div dir="ltr" className="text-[11px] font-mono text-slate-500 tabular-nums mt-0.5 rtl:text-right">
+                  {isFr ? 'Charges atelier :' : 'مصاريف عامة:'} {formatMoney(totals.generalExpenses, currency)}
+                </div>
+              </div>
+              <div className="p-4">
+                <div className="text-xs text-slate-500">{isFr ? 'Bénéfice services' : 'ربح الخدمات المباشر'}</div>
+                <div
+                  dir="ltr"
+                  className={`font-mono text-lg font-bold tabular-nums mt-1 rtl:text-right ${
+                    totals.serviceProfit < 0 ? 'text-rose-700' : 'text-emerald-700'
+                  }`}
+                >
+                  {formatMoney(totals.serviceProfit, currency)}
+                </div>
+                <div dir="ltr" className="text-[11px] font-mono text-amber-700 tabular-nums mt-0.5 rtl:text-right">
+                  {isFr ? 'Reste dû :' : 'باقي عند الزبائن:'} {formatMoney(totals.balance, currency)}
                 </div>
               </div>
               <div className="p-4 bg-slate-900 text-white">
-                <div className="text-xs text-slate-300">{isFr ? 'Résultat net' : 'الصافي (المداخيل − المخروج)'}</div>
+                <div className="text-xs text-slate-300">{isFr ? 'Bénéfice net (caisse)' : 'الصافي النهائي (بالصندوق)'}</div>
                 <div
                   dir="ltr"
                   className={`font-mono text-lg font-bold tabular-nums mt-1 rtl:text-right ${
@@ -191,8 +224,47 @@ export function FinancialReportModal({
                 >
                   {formatMoney(totals.net, currency)}
                 </div>
-                <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
-                  {tickets.length} {isFr ? 'interventions' : 'تدخل'}
+                <div dir="ltr" className="text-[11px] font-mono text-slate-300 tabular-nums mt-0.5 rtl:text-right">
+                  {isFr ? 'Net facturé :' : 'صافي الفوترة:'} {formatMoney(totals.netProfitBilled, currency)}
+                </div>
+              </div>
+            </div>
+
+            {/* Profit Bridge Summary */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-5 py-3.5 text-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pdf-avoid-break">
+              <div>
+                <div className="text-slate-500">{isFr ? 'Services facturés' : 'ثمن الخدمات'}</div>
+                <div dir="ltr" className="font-mono font-bold text-slate-900 tabular-nums rtl:text-right">
+                  {formatMoney(totals.billed, currency)}
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-500">{isFr ? '− Coûts clients' : '− تكاليف الزبائن'}</div>
+                <div dir="ltr" className="font-mono font-bold text-rose-700 tabular-nums rtl:text-right">
+                  {formatMoney(totals.allocatedCost, currency)}
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-500">{isFr ? '= Marge brute' : '= الربح المباشر'}</div>
+                <div dir="ltr" className="font-mono font-bold text-emerald-700 tabular-nums rtl:text-right">
+                  {formatMoney(totals.serviceProfit, currency)}
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-500">{isFr ? '− Charges générales' : '− مصاريف المحل العامة'}</div>
+                <div dir="ltr" className="font-mono font-bold text-rose-700 tabular-nums rtl:text-right">
+                  {formatMoney(totals.generalExpenses, currency)}
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-500">{isFr ? '= Bénéfice net' : '= صافي الأرباح'}</div>
+                <div
+                  dir="ltr"
+                  className={`font-mono font-bold tabular-nums rtl:text-right ${
+                    totals.netProfitBilled < 0 ? 'text-rose-700' : 'text-slate-950'
+                  }`}
+                >
+                  {formatMoney(totals.netProfitBilled, currency)}
                 </div>
               </div>
             </div>
@@ -263,55 +335,86 @@ export function FinancialReportModal({
               </div>
             )}
 
-            {/* Itemized Income & Balances */}
+            {/* Per-Client / Per-Service Profitability Table */}
             <div className="space-y-3">
               <h3 className="text-sm font-bold text-slate-900">
-                {isFr ? 'Détail des recettes & restes clients' : 'تفصيل المداخيل والباقي حسب الملفات'}
+                {isFr
+                  ? 'Rentabilité par client (Service − Coût pièces & frais = Bénéfice)'
+                  : 'الأرباح حسب كل زبون (ثمن الخدمة − تكلفة القطع والمصاريف = الربح)'}
               </h3>
-              {tickets.length === 0 ? (
+              {profitRows.length === 0 ? (
                 <p className="text-xs text-slate-500">
                   {isFr ? 'Aucune fiche enregistrée sur cette période.' : 'لا توجد ملفات خلال هذه الفترة.'}
                 </p>
               ) : (
                 <table className="w-full text-xs border-collapse">
                   <thead>
-                    <tr className="border-y border-slate-300 text-slate-600 font-semibold">
-                      <th className="py-2 text-start">{isFr ? 'Date' : 'التاريخ'}</th>
-                      <th className="py-2 px-2 text-start">{isFr ? 'Réf.' : 'المرجع'}</th>
+                    <tr className="border-y border-slate-900 text-slate-700 font-semibold">
+                      <th className="py-2 text-start">{isFr ? 'Date / Réf.' : 'التاريخ / المرجع'}</th>
                       <th className="py-2 px-2 text-start">{isFr ? 'Client / Appareil' : 'الزبون / الجهاز'}</th>
-                      <th className="py-2 px-2 text-end">{isFr ? 'Total' : 'الإجمالي'}</th>
-                      <th className="py-2 px-2 text-end">{isFr ? 'Encaissé' : 'المدفوع'}</th>
-                      <th className="py-2 ps-2 text-end">{isFr ? 'Reste' : 'الباقي'}</th>
+                      <th className="py-2 px-2 text-end">{isFr ? 'Prix service' : 'ثمن الخدمة'}</th>
+                      <th className="py-2 px-2 text-end">{isFr ? 'Coût pièces/frais' : 'تكلفة القطع/المصاريف'}</th>
+                      <th className="py-2 px-2 text-end">{isFr ? 'Bénéfice' : 'الربح'}</th>
+                      <th className="py-2 ps-2 text-end">{isFr ? 'Marge' : 'النسبة'}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200/70">
-                    {tickets.map((t) => {
-                      const paid = Math.min(t.estimatedCost || 0, t.depositPaid || 0);
-                      const rest = Math.max(0, (t.estimatedCost || 0) - (t.depositPaid || 0));
-                      return (
-                        <tr key={t.id}>
-                          <td className="py-2 font-mono text-slate-500 tabular-nums whitespace-nowrap">
-                            {t.receivedDate}
-                          </td>
-                          <td dir="ltr" className="py-2 px-2 font-mono font-semibold text-slate-800 whitespace-nowrap">
-                            {t.ticketNumber}
-                          </td>
-                          <td className="py-2 px-2 text-slate-800">
-                            {t.clientName} <span className="text-slate-400">· {t.deviceType}</span>
-                          </td>
-                          <td dir="ltr" className="py-2 px-2 font-mono text-end tabular-nums whitespace-nowrap">
-                            {formatMoney(t.estimatedCost, t.currency)}
-                          </td>
-                          <td dir="ltr" className="py-2 px-2 font-mono text-emerald-700 text-end tabular-nums whitespace-nowrap">
-                            {formatMoney(paid, t.currency)}
-                          </td>
-                          <td dir="ltr" className={`py-2 ps-2 font-mono text-end tabular-nums whitespace-nowrap ${rest > 0 ? 'text-amber-700 font-semibold' : 'text-slate-400'}`}>
-                            {formatMoney(rest, t.currency)}
-                          </td>
-                        </tr>
-                      );
-                    })}
+                    {profitRows.map((row) => (
+                      <tr key={row.id}>
+                        <td className="py-2 font-mono text-slate-500 tabular-nums whitespace-nowrap">
+                          <div>{row.date}</div>
+                          <div dir="ltr" className="text-[10px] font-semibold text-slate-700 rtl:text-right">
+                            {row.ticketNumber}
+                          </div>
+                        </td>
+                        <td className="py-2 px-2 text-slate-900">
+                          <div className="font-medium">{row.clientName}</div>
+                          <div className="text-[11px] text-slate-400">{row.deviceType}</div>
+                        </td>
+                        <td dir="ltr" className="py-2 px-2 font-mono text-end tabular-nums whitespace-nowrap">
+                          {formatMoney(row.servicePrice, row.currency)}
+                        </td>
+                        <td dir="ltr" className="py-2 px-2 font-mono text-rose-700 text-end tabular-nums whitespace-nowrap">
+                          {formatMoney(row.allocatedCost, row.currency)}
+                        </td>
+                        <td
+                          dir="ltr"
+                          className={`py-2 px-2 font-mono font-bold text-end tabular-nums whitespace-nowrap ${
+                            row.profit < 0 ? 'text-rose-700' : 'text-emerald-700'
+                          }`}
+                        >
+                          {formatMoney(row.profit, row.currency)}
+                        </td>
+                        <td dir="ltr" className="py-2 ps-2 font-mono text-end text-slate-600 tabular-nums whitespace-nowrap">
+                          {row.marginPct === null ? '—' : `${row.marginPct}%`}
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
+                  <tfoot>
+                    <tr className="border-t-2 border-slate-900 font-mono font-bold tabular-nums text-slate-950">
+                      <td colSpan={2} className="py-2.5 font-sans">
+                        {isFr ? 'Total services clients' : 'مجموع خدمات الزبائن'}
+                      </td>
+                      <td dir="ltr" className="py-2.5 px-2 text-end">
+                        {formatMoney(totals.billed, currency)}
+                      </td>
+                      <td dir="ltr" className="py-2.5 px-2 text-end text-rose-700">
+                        {formatMoney(totals.allocatedCost, currency)}
+                      </td>
+                      <td
+                        dir="ltr"
+                        className={`py-2.5 px-2 text-end ${
+                          totals.serviceProfit < 0 ? 'text-rose-700' : 'text-emerald-700'
+                        }`}
+                      >
+                        {formatMoney(totals.serviceProfit, currency)}
+                      </td>
+                      <td dir="ltr" className="py-2.5 ps-2 text-end">
+                        {totals.billed > 0 ? `${Math.round((totals.serviceProfit / totals.billed) * 100)}%` : '—'}
+                      </td>
+                    </tr>
+                  </tfoot>
                 </table>
               )}
             </div>
@@ -319,7 +422,7 @@ export function FinancialReportModal({
             {/* Itemized Expenses */}
             <div className="space-y-3">
               <h3 className="text-sm font-bold text-slate-900">
-                {isFr ? 'Détail des dépenses (sorties de caisse)' : 'تفصيل المخروج والمصاريف'}
+                {isFr ? 'Détail des dépenses (pièces clients & charges générales)' : 'تفصيل المصاريف (مخصصة للزبائن وعامة للمحل)'}
               </h3>
               {expenses.length === 0 ? (
                 <p className="text-xs text-slate-500">
@@ -331,28 +434,44 @@ export function FinancialReportModal({
                     <tr className="border-y border-slate-300 text-slate-600 font-semibold">
                       <th className="py-2 text-start">{isFr ? 'Date' : 'التاريخ'}</th>
                       <th className="py-2 px-2 text-start">{isFr ? 'Catégorie' : 'الصنف'}</th>
+                      <th className="py-2 px-2 text-start">{isFr ? 'Client / Fiche' : 'الزبون / الملف'}</th>
                       <th className="py-2 px-2 text-start">{isFr ? 'Libellé / Détail' : 'البيان'}</th>
                       <th className="py-2 ps-2 text-end">{isFr ? 'Montant' : 'المبلغ'}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200/70">
-                    {expenses.map((ex) => (
-                      <tr key={ex.id}>
-                        <td className="py-2 font-mono text-slate-500 tabular-nums whitespace-nowrap">
-                          {ex.date}
-                        </td>
-                        <td className="py-2 px-2 text-slate-700 whitespace-nowrap">
-                          {isFr ? expenseCategoryLabels[ex.category].fr : expenseCategoryLabels[ex.category].ar}
-                        </td>
-                        <td className="py-2 px-2 text-slate-900">
-                          {ex.label}
-                          {ex.note && <span className="text-slate-400"> · {ex.note}</span>}
-                        </td>
-                        <td dir="ltr" className="py-2 ps-2 font-mono font-semibold text-rose-700 text-end tabular-nums whitespace-nowrap">
-                          {formatMoney(ex.amount, ex.currency)}
-                        </td>
-                      </tr>
-                    ))}
+                    {expenses.map((ex) => {
+                      const linkedRef = extractLinkedTicketNumber(ex.note || '');
+                      const linkedTicket = linkedRef ? ticketByNumber.get(linkedRef.toUpperCase()) : undefined;
+                      const cleanNote = stripTicketRefFromNote(ex.note || '');
+                      return (
+                        <tr key={ex.id}>
+                          <td className="py-2 font-mono text-slate-500 tabular-nums whitespace-nowrap">
+                            {ex.date}
+                          </td>
+                          <td className="py-2 px-2 text-slate-700 whitespace-nowrap">
+                            {isFr ? expenseCategoryLabels[ex.category].fr : expenseCategoryLabels[ex.category].ar}
+                          </td>
+                          <td className="py-2 px-2 text-slate-700 whitespace-nowrap">
+                            {linkedRef ? (
+                              <span>
+                                <span dir="ltr" className="font-mono font-semibold text-blue-800">{linkedRef}</span>
+                                {linkedTicket ? ` · ${linkedTicket.clientName}` : ''}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">{isFr ? 'Général' : 'عام'}</span>
+                            )}
+                          </td>
+                          <td className="py-2 px-2 text-slate-900">
+                            {ex.label}
+                            {cleanNote && <span className="text-slate-400"> · {cleanNote}</span>}
+                          </td>
+                          <td dir="ltr" className="py-2 ps-2 font-mono font-semibold text-rose-700 text-end tabular-nums whitespace-nowrap">
+                            {formatMoney(ex.amount, ex.currency)}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               )}
@@ -376,3 +495,4 @@ export function FinancialReportModal({
     </div>
   );
 }
+
