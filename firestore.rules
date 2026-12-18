@@ -91,6 +91,10 @@ service cloud.firestore {
       return val is string && val in ['scheduled', 'confirmed', 'done', 'cancelled'];
     }
 
+    function isValidSupplierPaymentStatus(val) {
+      return val is string && val in ['unpaid', 'partial', 'paid'];
+    }
+
     function isValidBrandMark(val) {
       return val is string && val in ['snowflake', 'wind', 'thermometer', 'wrench', 'cpu', 'shield', 'zap', 'smartphone', 'settings'];
     }
@@ -487,9 +491,70 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidSupplier(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'phone', 'address', 'mapUrl', 'specialty', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'phone', 'address', 'mapUrl', 'specialty', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isBoundedString(data.name, 1, 80)
+        && isBoundedString(data.phone, 0, 30)
+        && isBoundedString(data.address, 0, 180)
+        && isBoundedString(data.mapUrl, 0, 400)
+        && (data.mapUrl == '' || data.mapUrl.matches('^https://.+$'))
+        && isBoundedString(data.specialty, 0, 80)
+        && isBoundedString(data.notes, 0, 240)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupplierPurchase(data) {
+      return data.keys().hasAll([
+          'ownerId', 'supplierId', 'supplierName', 'date', 'partName',
+          'quantity', 'unit', 'unitPrice', 'totalAmount', 'paidAmount',
+          'paymentStatus', 'currency', 'invoiceRef', 'dueDate', 'notes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'supplierId', 'supplierName', 'date', 'partName',
+          'quantity', 'unit', 'unitPrice', 'totalAmount', 'paidAmount',
+          'paymentStatus', 'currency', 'invoiceRef', 'dueDate', 'notes',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.supplierId)
+        && isBoundedString(data.supplierName, 1, 80)
+        && isBoundedString(data.date, 10, 20)
+        && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && isBoundedString(data.partName, 1, 120)
+        && (data.quantity is number && data.quantity >= 0 && data.quantity <= 1000000)
+        && isValidInventoryUnit(data.unit)
+        && (data.unitPrice is number && data.unitPrice >= 0 && data.unitPrice <= 10000000)
+        && (data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 100000000)
+        && (data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 100000000)
+        && data.paidAmount <= data.totalAmount
+        && isValidSupplierPaymentStatus(data.paymentStatus)
+        && isValidCurrency(data.currency)
+        && isBoundedString(data.invoiceRef, 0, 40)
+        && isBoundedString(data.dueDate, 0, 20)
+        && (data.dueDate == '' || data.dueDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+        && isBoundedString(data.notes, 0, 240)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function ownsParentTicket(ticketId) {
       return exists(/databases/$(database)/documents/tickets/$(ticketId))
         && get(/databases/$(database)/documents/tickets/$(ticketId)).data.ownerId == request.auth.uid;
+    }
+
+    function ownsSupplier(supplierId) {
+      return exists(/databases/$(database)/documents/suppliers/$(supplierId))
+        && get(/databases/$(database)/documents/suppliers/$(supplierId)).data.ownerId == request.auth.uid;
     }
 
     // Private per-user business profile
@@ -805,6 +870,73 @@ service cloud.firestore {
         ]);
       allow delete: if isVerified()
         && isValidId(token)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // Private per-user spare parts suppliers directory
+    match /suppliers/{supplierId} {
+      allow get: if isVerified()
+        && isValidId(supplierId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerified()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(supplierId)
+        && isValidSupplier(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(supplierId)
+        && isValidSupplier(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'phone', 'address', 'mapUrl', 'specialty', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isVerified()
+        && isValidId(supplierId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // Private per-user supplier purchases & paid/unpaid balance ledger
+    match /supplierPurchases/{purchaseId} {
+      allow get: if isVerified()
+        && isValidId(purchaseId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerified()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(purchaseId)
+        && isValidSupplierPurchase(incoming())
+        && ownsSupplier(incoming().supplierId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(purchaseId)
+        && isValidSupplierPurchase(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Full edit of purchase details
+          (
+            (incoming().supplierId == existing().supplierId || ownsSupplier(incoming().supplierId))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'supplierId', 'supplierName', 'date', 'partName',
+              'quantity', 'unit', 'unitPrice', 'totalAmount', 'paidAmount',
+              'paymentStatus', 'currency', 'invoiceRef', 'dueDate', 'notes', 'updatedAt'
+            ])
+          ) ||
+          // Action 2: Quick payment settlement / partial payment update
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'paidAmount', 'paymentStatus', 'notes', 'updatedAt'
+          ])
+        );
+      allow delete: if isVerified()
+        && isValidId(purchaseId)
         && existing().ownerId == request.auth.uid;
     }
   }

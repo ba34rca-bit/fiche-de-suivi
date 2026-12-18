@@ -300,12 +300,56 @@ export interface PublicTicketSnapshotRecord extends PublicTicketSnapshotData {
   updatedAt: Timestamp | null;
 }
 
+export type SupplierPaymentStatus = 'unpaid' | 'partial' | 'paid';
+
+export interface SupplierData {
+  ownerId: string;
+  name: string;
+  phone: string;
+  address: string;
+  mapUrl: string;
+  specialty: string;
+  notes: string;
+}
+
+export interface SupplierRecord extends SupplierData {
+  id: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
+export interface SupplierPurchaseData {
+  ownerId: string;
+  supplierId: string;
+  supplierName: string;
+  date: string;
+  partName: string;
+  quantity: number;
+  unit: InventoryUnit;
+  unitPrice: number;
+  totalAmount: number;
+  paidAmount: number;
+  paymentStatus: SupplierPaymentStatus;
+  currency: CurrencyCode;
+  invoiceRef: string;
+  dueDate: string;
+  notes: string;
+}
+
+export interface SupplierPurchaseRecord extends SupplierPurchaseData {
+  id: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
 export type WorkspaceView =
+  | 'dashboard'
   | 'blank_labels'
   | 'tickets'
   | 'agenda'
   | 'quotes'
   | 'contracts'
+  | 'suppliers'
   | 'inventory'
   | 'finance'
   | 'clients'

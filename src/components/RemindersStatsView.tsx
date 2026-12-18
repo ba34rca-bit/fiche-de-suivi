@@ -1,6 +1,7 @@
 import { type ChangeEvent, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Banknote,
   CalendarClock,
   CalendarPlus,
   CheckCircle2,
@@ -10,10 +11,12 @@ import {
   MessageCircle,
   Package,
   ShieldCheck,
+  Truck,
   Upload,
+  Wallet,
 } from 'lucide-react';
 import { CATEGORY_OPTIONS } from '../lib/presets';
-import { buildFicheDeepLink, buildWhatsAppUrl, formatMoney } from '../lib/validation';
+import { buildFicheDeepLink, buildWhatsAppUrl, formatMoney, getLocalIsoDate } from '../lib/validation';
 import type {
   AppointmentRecord,
   BusinessProfileData,
@@ -25,6 +28,8 @@ import type {
   QuoteRecord,
   ServiceTicketData,
   ServiceTicketRecord,
+  SupplierPurchaseRecord,
+  SupplierRecord,
   UiLang,
 } from '../types';
 
@@ -38,10 +43,14 @@ interface RemindersStatsViewProps {
   expenses?: ExpenseEntryRecord[];
   quotes?: QuoteRecord[];
   appointments?: AppointmentRecord[];
+  suppliers?: SupplierRecord[];
+  supplierPurchases?: SupplierPurchaseRecord[];
   onViewTicket: (ticket: ServiceTicketRecord) => void;
   onRestoreBackup: (items: ServiceTicketData[]) => Promise<number>;
   onOpenStock?: () => void;
   onOpenContracts?: () => void;
+  onOpenUnpaidSuppliers?: () => void;
+  onCollectBalance?: (ticket: ServiceTicketRecord) => Promise<void>;
   onScheduleAppointment?: (ticket: ServiceTicketRecord) => void;
 }
 
@@ -59,7 +68,7 @@ function addDaysToIso(dateStr: string, days: number): string {
   const d = new Date(`${dateStr}T00:00:00`);
   if (Number.isNaN(d.getTime())) return '';
   d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
+  return getLocalIsoDate(d);
 }
 
 export function RemindersStatsView({
@@ -72,19 +81,24 @@ export function RemindersStatsView({
   expenses = [],
   quotes = [],
   appointments = [],
+  suppliers = [],
+  supplierPurchases = [],
   onViewTicket,
   onRestoreBackup,
   onOpenStock,
   onOpenContracts,
+  onOpenUnpaidSuppliers,
+  onCollectBalance,
   onScheduleAppointment,
 }: RemindersStatsViewProps) {
   const isFr = uiLang === 'fr';
+  const todayIso = getLocalIsoDate();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [backupStatus, setBackupStatus] = useState<string>('');
   const [restoring, setRestoring] = useState(false);
 
   const stats = useMemo(() => {
-    const nowMonth = new Date().toISOString().slice(0, 7);
+    const nowMonth = todayIso.slice(0, 7);
     const thisMonthCount = tickets.filter((t) => t.receivedDate?.startsWith(nowMonth)).length;
     const totalBilled = tickets.reduce((sum, t) => sum + (t.estimatedCost || 0), 0);
     const totalCollected = tickets.reduce((sum, t) => sum + Math.min(t.estimatedCost || 0, t.depositPaid || 0), 0);
@@ -154,6 +168,33 @@ export function RemindersStatsView({
       .sort((a, b) => a.daysLeft - b.daysLeft);
   }, [contracts]);
 
+  const clientDebts = useMemo(() => {
+    const rows = tickets
+      .filter((t) => t.status !== 'unrepairable')
+      .map((t) => ({
+        ticket: t,
+        remaining: Math.max(0, Number(((t.estimatedCost || 0) - (t.depositPaid || 0)).toFixed(2))),
+      }))
+      .filter((row) => row.remaining > 0)
+      .sort((a, b) => b.remaining - a.remaining);
+    const total = rows.reduce((sum, r) => sum + r.remaining, 0);
+    return { total, count: rows.length, rows: rows.slice(0, 12) };
+  }, [tickets]);
+
+  const supplierDebts = useMemo(() => {
+    const rows = supplierPurchases
+      .filter((p) => p.paymentStatus !== 'paid')
+      .map((p) => ({
+        purchase: p,
+        remaining: Math.max(0, Number(((p.totalAmount || 0) - (p.paidAmount || 0)).toFixed(2))),
+        overdue: Boolean(p.dueDate && p.dueDate < todayIso),
+      }))
+      .filter((row) => row.remaining > 0)
+      .sort((a, b) => (a.purchase.dueDate || '9999').localeCompare(b.purchase.dueDate || '9999'));
+    const total = rows.reduce((sum, r) => sum + r.remaining, 0);
+    return { total, count: rows.length, rows: rows.slice(0, 12) };
+  }, [supplierPurchases, todayIso]);
+
   const handleExportJson = () => {
     const stripMeta = <T extends { id?: string; createdAt?: unknown; updatedAt?: unknown }>(
       arr: T[],
@@ -161,7 +202,7 @@ export function RemindersStatsView({
 
     const payload = {
       app: 'EtiquettePro',
-      version: 2,
+      version: 3,
       exportedAt: new Date().toISOString(),
       business,
       tickets: stripMeta(tickets),
@@ -170,20 +211,22 @@ export function RemindersStatsView({
       quotes: stripMeta(quotes),
       contracts: stripMeta(contracts),
       appointments: stripMeta(appointments),
+      suppliers: stripMeta(suppliers),
+      supplierPurchases: stripMeta(supplierPurchases),
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `etiquette-pro-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    link.download = `etiquette-pro-backup-${getLocalIsoDate()}.json`;
     document.body.appendChild(link);
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
     setBackupStatus(
       isFr
-        ? `Sauvegarde téléchargée (${tickets.length} fiches, ${inventory.length} articles stock, ${expenses.length} dépenses).`
-        : `تم تنزيل النسخة الاحتياطية (${tickets.length} بطاقة، ${inventory.length} صنف مخزون، ${expenses.length} مصروف).`,
+        ? `Sauvegarde complète v3 téléchargée (${tickets.length} fiches, ${inventory.length} articles, ${expenses.length} dépenses, ${suppliers.length} fournisseurs, ${supplierPurchases.length} achats).`
+        : `تم تنزيل النسخة الاحتياطية الكاملة (${tickets.length} بطاقة، ${inventory.length} صنف مخزون، ${expenses.length} مصروف، ${suppliers.length} مورد، ${supplierPurchases.length} فاتورة شراء).`,
     );
   };
 
@@ -211,6 +254,32 @@ export function RemindersStatsView({
     } finally {
       setRestoring(false);
     }
+  };
+
+  const buildDebtWhatsApp = (ticket: ServiceTicketRecord, remaining: number) => {
+    const link = buildFicheDeepLink(ticket.ticketNumber);
+    const formatted = formatMoney(remaining, ticket.currency);
+    const message = isFr
+      ? [
+          `Bonjour ${ticket.clientName},`,
+          `Rappel amiable concernant le solde restant de votre intervention : ${ticket.deviceType}${ticket.deviceBrand ? ` (${ticket.deviceBrand})` : ''}.`,
+          `Réf. Fiche : ${ticket.ticketNumber}`,
+          `Montant restant : ${formatted}`,
+          business.companyName ? `— ${business.companyName}${business.phone ? ` · ${business.phone}` : ''}` : '',
+          `Lien : ${link}`,
+        ]
+          .filter(Boolean)
+          .join('\n')
+      : [
+          `مرحباً ${ticket.clientName}،`,
+          `تذكير ودي بخصوص المبلغ المتبقي لعملية الصيانة: ${ticket.deviceType}${ticket.deviceBrand ? ` (${ticket.deviceBrand})` : ''}.`,
+          `رقم البطاقة: ${ticket.ticketNumber}`,
+          `المبلغ المتبقي: ${formatted}`,
+          business.companyName ? `— ${business.companyName}${business.phone ? ` · ${business.phone}` : ''}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n');
+    return buildWhatsAppUrl(ticket.clientPhone, message);
   };
 
   const buildReminderWhatsApp = (ticket: ServiceTicketRecord) => {
@@ -392,6 +461,138 @@ export function RemindersStatsView({
           )}
         </div>
       )}
+
+      {/* Unified Debts & Due Follow-Up */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+              <Wallet className="w-4 h-4 text-amber-700" />
+              {isFr ? 'Créances clients (Restes à payer)' : 'ديون الزبائن (المبالغ المتبقية)'}
+            </div>
+            <span dir="ltr" className="text-xs font-mono font-bold text-amber-700 tabular-nums">
+              {formatMoney(clientDebts.total, defaultCurrency)}
+            </span>
+          </div>
+
+          {clientDebts.rows.length === 0 ? (
+            <div className="p-6 text-center text-xs text-slate-500 flex flex-col items-center gap-2">
+              <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+              {isFr ? 'Aucune créance client en attente.' : 'لا توجد ديون معلقة على الزبائن.'}
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-200 max-h-[340px] overflow-y-auto">
+              {clientDebts.rows.map(({ ticket, remaining }) => (
+                <div key={ticket.id} className="p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 text-xs">
+                      <span dir="ltr" className="font-mono font-bold text-blue-700 tabular-nums">
+                        {ticket.ticketNumber}
+                      </span>
+                      <span className="font-semibold text-slate-900 truncate">{ticket.clientName}</span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                      {ticket.deviceType}
+                      {ticket.deviceBrand ? ` · ${ticket.deviceBrand}` : ''}
+                    </div>
+                    <div dir="ltr" className="text-xs font-mono font-bold text-amber-700 tabular-nums mt-0.5 rtl:text-right">
+                      {formatMoney(remaining, ticket.currency)}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {ticket.clientPhone && (
+                      <a
+                        href={buildDebtWhatsApp(ticket, remaining)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 whitespace-nowrap"
+                        title={isFr ? 'Rappel WhatsApp' : 'تذكير واتساب'}
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        WA
+                      </a>
+                    )}
+                    {onCollectBalance && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void onCollectBalance(ticket);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-slate-800 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+                        title={isFr ? 'Encaisser le solde' : 'تحصيل الباقي'}
+                      >
+                        <Banknote className="w-3.5 h-3.5" />
+                        {isFr ? 'Encaisser' : 'تحصيل'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onViewTicket(ticket)}
+                      className="p-1.5 text-slate-600 border border-slate-200 rounded-lg hover:bg-slate-50"
+                      aria-label={isFr ? 'Voir' : 'عرض'}
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+              <Truck className="w-4 h-4 text-rose-700" />
+              {isFr ? 'Dettes fournisseurs & échéances' : 'ديون الموردين والمستحقات'}
+            </div>
+            <span dir="ltr" className="text-xs font-mono font-bold text-rose-700 tabular-nums">
+              {formatMoney(supplierDebts.total, defaultCurrency)}
+            </span>
+          </div>
+
+          {supplierDebts.rows.length === 0 ? (
+            <div className="p-6 text-center text-xs text-slate-500 flex flex-col items-center gap-2">
+              <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+              {isFr ? 'Toutes les factures fournisseurs sont soldées.' : 'جميع فواتير الموردين مسددة بالكامل.'}
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-200 max-h-[340px] overflow-y-auto">
+              {supplierDebts.rows.map(({ purchase, remaining, overdue }) => (
+                <div key={purchase.id} className="p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 text-xs">
+                      {overdue && <AlertTriangle className="w-3.5 h-3.5 text-rose-700 shrink-0" />}
+                      <span className="font-semibold text-slate-900 truncate">{purchase.supplierName}</span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                      {purchase.partName}
+                      {purchase.dueDate ? (
+                        <span className={overdue ? ' text-rose-700 font-semibold font-mono' : ' font-mono'}>
+                          {' '}
+                          · {isFr ? 'Éch.' : 'استحقاق'} {purchase.dueDate}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div dir="ltr" className="text-xs font-mono font-bold text-rose-700 tabular-nums mt-0.5 rtl:text-right">
+                      {formatMoney(remaining, purchase.currency)}
+                    </div>
+                  </div>
+                  {onOpenUnpaidSuppliers && (
+                    <button
+                      type="button"
+                      onClick={onOpenUnpaidSuppliers}
+                      className="px-2.5 py-1.5 text-[11px] font-semibold text-rose-800 bg-rose-50 border border-rose-200 rounded-lg hover:bg-rose-100 whitespace-nowrap shrink-0"
+                    >
+                      {isFr ? 'Payer / Gérer' : 'دفع / تسيير'}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
 
       {/* Reminders List */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">

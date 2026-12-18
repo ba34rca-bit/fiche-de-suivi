@@ -459,6 +459,66 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "Spare parts, refrigerant gas, and consumables supplier directory entry.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "address": { "type": "string", "maxLength": 180 },
+        "mapUrl": { "type": "string", "maxLength": 400, "pattern": "^(|https://.+)$" },
+        "specialty": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "phone", "address", "mapUrl", "specialty", "notes", "createdAt", "updatedAt"]
+    },
+    "SupplierPurchase": {
+      "title": "SupplierPurchase",
+      "description": "Spare parts and gas purchase invoice from a supplier with paid/partial/unpaid balance tracking.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "supplierId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "supplierName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "date": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "partName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "quantity": { "type": "number" },
+        "unit": { "type": "string", "enum": ["pcs", "kg", "bouteille", "m", "lot"] },
+        "unitPrice": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["unpaid", "partial", "paid"] },
+        "currency": { "type": "string", "enum": ["MAD", "DZD", "TND", "EUR", "USD", "SAR", "AED"] },
+        "invoiceRef": { "type": "string", "maxLength": 40 },
+        "dueDate": { "type": "string", "maxLength": 20, "pattern": "^(|[0-9]{4}-[0-9]{2}-[0-9]{2})$" },
+        "notes": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "supplierId",
+        "supplierName",
+        "date",
+        "partName",
+        "quantity",
+        "unit",
+        "unitPrice",
+        "totalAmount",
+        "paidAmount",
+        "paymentStatus",
+        "currency",
+        "invoiceRef",
+        "dueDate",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -501,6 +561,14 @@
     "/publicTickets/{token}": {
       "schema": { "$ref": "#/entities/PublicTicketSnapshot" },
       "description": "Minimal PII-stripped public tracking snapshots keyed by random token."
+    },
+    "/suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/Supplier" },
+      "description": "Per-user spare parts and refrigerant gas suppliers directory."
+    },
+    "/supplierPurchases/{purchaseId}": {
+      "schema": { "$ref": "#/entities/SupplierPurchase" },
+      "description": "Per-user supplier purchases and paid/partial/unpaid balance ledger."
     }
   }
 }

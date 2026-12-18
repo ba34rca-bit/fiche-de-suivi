@@ -27,6 +27,7 @@ import type {
   InventoryItemData,
   InventoryItemRecord,
   InventoryUnit,
+  SupplierRecord,
   UiLang,
 } from '../types';
 
@@ -46,6 +47,7 @@ interface InventoryViewProps {
   currency: CurrencyCode;
   uiLang: UiLang;
   existingClients?: { name: string; phone: string; address: string }[];
+  suppliers?: SupplierRecord[];
   onSaveItem: (data: InventoryItemData, existingId?: string) => Promise<void>;
   onDeleteItem: (item: InventoryItemRecord) => Promise<void>;
   onAdjustQuantity: (item: InventoryItemRecord, delta: number) => Promise<void>;
@@ -99,6 +101,7 @@ export function InventoryView({
   currency,
   uiLang,
   existingClients = [],
+  suppliers = [],
   onSaveItem,
   onDeleteItem,
   onAdjustQuantity,
@@ -749,10 +752,18 @@ export function InventoryView({
                   <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Fournisseur' : 'المورد'}</span>
                   <input
                     type="text"
+                    list="inv-suppliers-datalist"
                     value={draft.supplier}
                     onChange={(e) => setDraft({ ...draft, supplier: e.target.value })}
                     className="w-full px-3 py-2 border border-slate-200 rounded-lg"
                   />
+                  {suppliers.length > 0 && (
+                    <datalist id="inv-suppliers-datalist">
+                      {suppliers.map((s) => (
+                        <option key={s.id} value={s.name} />
+                      ))}
+                    </datalist>
+                  )}
                 </label>
                 <label className="block">
                   <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Devise' : 'العملة'}</span>

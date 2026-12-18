@@ -16,6 +16,7 @@ import {
   ALLOWED_APPOINTMENT_STATUSES,
   REGEX_PATTERNS,
   buildMapsHref,
+  buildTelHref,
   buildWhatsAppUrl,
   sanitizeAppointmentPayload,
 } from '../lib/validation';
@@ -380,9 +381,9 @@ export function AgendaView({
                             <MapPin className="w-3.5 h-3.5" />
                           </a>
                         )}
-                        {a.clientPhone && (
+                        {buildTelHref(a.clientPhone) && (
                           <a
-                            href={`tel:${a.clientPhone}`}
+                            href={buildTelHref(a.clientPhone)}
                             className="p-1.5 text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50"
                             title="Appeler"
                           >

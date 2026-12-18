@@ -20,7 +20,7 @@ import {
 import { exportTicketsToCsv } from '../lib/csv';
 import { STATUS_META, UI_COPY, getStatusLabel } from '../lib/i18n';
 import { CATEGORY_OPTIONS, REFRIGERANT_OPTIONS } from '../lib/presets';
-import { buildMapsHref, buildWhatsAppUrl, formatMoney } from '../lib/validation';
+import { buildMapsHref, buildTelHref, buildWhatsAppUrl, formatMoney } from '../lib/validation';
 import type {
   CurrencyCode,
   EquipmentCategory,
@@ -511,7 +511,7 @@ export function TicketListView({
                       </button>
                     ) : (
                       <a
-                        href={`tel:${ticket.clientPhone}`}
+                        href={buildTelHref(ticket.clientPhone) || undefined}
                         className="flex flex-col items-center justify-center py-2 text-[10px] font-semibold text-slate-700 border border-slate-200 rounded-lg min-h-[44px]"
                       >
                         <Phone className="w-4 h-4 mb-0.5" />

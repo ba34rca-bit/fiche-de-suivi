@@ -18,6 +18,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
+  AlertTriangle,
   Building2,
   CalendarClock,
   CalendarDays,
@@ -25,6 +26,7 @@ import {
   FileSignature,
   FileSpreadsheet,
   Globe,
+  LayoutDashboard,
   LayoutGrid,
   LogOut,
   MoreHorizontal,
@@ -32,8 +34,10 @@ import {
   PenLine,
   Plus,
   QrCode,
+  RefreshCw,
   Search,
   Snowflake,
+  Truck,
   Users,
   Wallet,
   X,
@@ -44,6 +48,7 @@ import { BlankLabelsView } from './components/BlankLabelsView';
 import { BusinessProfileView } from './components/BusinessProfileView';
 import { type ClientPrefill, ClientsView } from './components/ClientsView';
 import { ContractsView } from './components/ContractsView';
+import { DashboardView } from './components/DashboardView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FinancesView, type FinanceStockSyncPayload } from './components/FinancesView';
 import { InventoryView, type InventorySalePayload } from './components/InventoryView';
@@ -55,6 +60,7 @@ import { PublicTrackingView } from './components/PublicTrackingView';
 import { QrScannerView } from './components/QrScannerView';
 import { QuotesView } from './components/QuotesView';
 import { RemindersStatsView } from './components/RemindersStatsView';
+import { SuppliersView } from './components/SuppliersView';
 import { TicketDetailModal } from './components/TicketDetailModal';
 import { TicketEditorView } from './components/TicketEditorView';
 import { TicketListView } from './components/TicketListView';
@@ -81,8 +87,10 @@ import {
   addMonthsToIsoDate,
   extractFicheRefFromQr,
   extractTrackTokenFromQr,
+  formatMoney,
   generateFallbackTicketNumber,
   generatePublicTrackingToken,
+  getLocalIsoDate,
   sanitizeAppointmentPayload,
   sanitizeBusinessProfilePayload,
   sanitizeContractPayload,
@@ -90,6 +98,8 @@ import {
   sanitizeInventoryItemPayload,
   sanitizePublicSnapshotPayload,
   sanitizeQuotePayload,
+  sanitizeSupplierPayload,
+  sanitizeSupplierPurchasePayload,
   sanitizeTicketPayload,
 } from './lib/validation';
 import type {
@@ -109,6 +119,11 @@ import type {
   QuoteRecord,
   ServiceTicketData,
   ServiceTicketRecord,
+  SupplierData,
+  SupplierPaymentStatus,
+  SupplierPurchaseData,
+  SupplierPurchaseRecord,
+  SupplierRecord,
   TicketCounterData,
   TicketStatus,
   UiLang,
@@ -123,7 +138,7 @@ function WorkspaceApp() {
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState('');
 
-  const [view, setView] = useState<WorkspaceView>('tickets');
+  const [view, setView] = useState<WorkspaceView>('dashboard');
   const [businessRecord, setBusinessRecord] = useState<BusinessProfileRecord | null>(null);
   const [tickets, setTickets] = useState<ServiceTicketRecord[]>([]);
   const [expenses, setExpenses] = useState<ExpenseEntryRecord[]>([]);
@@ -131,6 +146,13 @@ function WorkspaceApp() {
   const [inventory, setInventory] = useState<InventoryItemRecord[]>([]);
   const [contracts, setContracts] = useState<MaintenanceContractRecord[]>([]);
   const [appointments, setAppointments] = useState<AppointmentRecord[]>([]);
+  const [suppliers, setSuppliers] = useState<SupplierRecord[]>([]);
+  const [supplierPurchases, setSupplierPurchases] = useState<SupplierPurchaseRecord[]>([]);
+  const [suppliersLaunch, setSuppliersLaunch] = useState<{
+    tab?: 'purchases' | 'suppliers';
+    statusFilter?: SupplierPaymentStatus | 'all' | 'due';
+    openPurchase?: boolean;
+  } | null>(null);
   const [publicSnapshots, setPublicSnapshots] = useState<PublicTicketSnapshotRecord[]>([]);
   const [ticketCounter, setTicketCounter] = useState<TicketCounterData | null>(null);
   const [ticketsLoading, setTicketsLoading] = useState(false);
@@ -144,6 +166,7 @@ function WorkspaceApp() {
   const [printModalTicket, setPrintModalTicket] = useState<ServiceTicketRecord | null>(null);
   const [quickLookup, setQuickLookup] = useState('');
   const [toast, setToast] = useState<{ text: string; variant: 'success' | 'error' } | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [publicTrackToken, setPublicTrackToken] = useState<string | null>(null);
   const [standaloneLabelsMode, setStandaloneLabelsMode] = useState(false);
@@ -169,6 +192,22 @@ function WorkspaceApp() {
       return handleFirestoreError(error, op, path);
     },
     [showToast, uiLang],
+  );
+
+  const reportSyncError = useCallback(
+    (error: unknown, op: OperationType, path: string | null) => {
+      console.error(
+        'Firestore sync error:',
+        JSON.stringify({
+          error: error instanceof Error ? error.message : String(error),
+          operationType: op,
+          path,
+          userId: auth.currentUser?.uid,
+        }),
+      );
+      setSyncError(getFriendlyWriteErrorMessage(error, uiLang));
+    },
+    [uiLang],
   );
 
   const requireUid = useCallback(
@@ -307,14 +346,14 @@ function WorkspaceApp() {
           });
         }
       } catch (error) {
-        handleFirestoreError(error, OperationType.GET, path);
+        reportSyncError(error, OperationType.GET, path);
       }
     };
     loadProfile();
     return () => {
       cancelled = true;
     };
-  }, [authReady, uid]);
+  }, [authReady, uid, reportSyncError]);
 
   // Live subscription to per-user sequential numbering counter (1 tiny doc)
   useEffect(() => {
@@ -343,11 +382,11 @@ function WorkspaceApp() {
         }
       },
       (error) => {
-        handleFirestoreError(error, OperationType.GET, path);
+        reportSyncError(error, OperationType.GET, path);
       },
     );
     return unsubscribe;
-  }, [authReady, uid]);
+  }, [authReady, uid, reportSyncError]);
 
   useEffect(() => {
     if (!authReady || !uid) {
@@ -380,11 +419,11 @@ function WorkspaceApp() {
       },
       (error) => {
         setTicketsLoading(false);
-        handleFirestoreError(error, OperationType.LIST, path);
+        reportSyncError(error, OperationType.LIST, path);
       },
     );
     return unsubscribe;
-  }, [authReady, uid]);
+  }, [authReady, uid, reportSyncError]);
 
   // Subscribe to per-user business expenses for Finances & accounting
   useEffect(() => {
@@ -405,11 +444,11 @@ function WorkspaceApp() {
         setExpenses(rows);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, path);
+        reportSyncError(error, OperationType.LIST, path);
       },
     );
     return unsubscribe;
-  }, [authReady, uid]);
+  }, [authReady, uid, reportSyncError]);
 
   // Subscribe to Quotes, Inventory, Contracts, Appointments & Public Tracking links
   useEffect(() => {
@@ -418,6 +457,8 @@ function WorkspaceApp() {
       setInventory([]);
       setContracts([]);
       setAppointments([]);
+      setSuppliers([]);
+      setSupplierPurchases([]);
       setPublicSnapshots([]);
       return;
     }
@@ -428,7 +469,7 @@ function WorkspaceApp() {
         rows.sort((a, b) => (b.issueDate || '').localeCompare(a.issueDate || ''));
         setQuotes(rows);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'quotes'),
+      (err) => reportSyncError(err, OperationType.LIST, 'quotes'),
     );
     const unsubInv = onSnapshot(
       query(collection(db, 'inventory'), where('ownerId', '==', uid), limit(300)),
@@ -440,7 +481,7 @@ function WorkspaceApp() {
         rows.sort((a, b) => a.name.localeCompare(b.name));
         setInventory(rows);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'inventory'),
+      (err) => reportSyncError(err, OperationType.LIST, 'inventory'),
     );
     const unsubContracts = onSnapshot(
       query(collection(db, 'contracts'), where('ownerId', '==', uid), limit(200)),
@@ -452,7 +493,7 @@ function WorkspaceApp() {
         rows.sort((a, b) => (a.nextVisitDate || '9999').localeCompare(b.nextVisitDate || '9999'));
         setContracts(rows);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'contracts'),
+      (err) => reportSyncError(err, OperationType.LIST, 'contracts'),
     );
     const unsubAppts = onSnapshot(
       query(collection(db, 'appointments'), where('ownerId', '==', uid), limit(300)),
@@ -463,7 +504,31 @@ function WorkspaceApp() {
         }));
         setAppointments(rows);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'appointments'),
+      (err) => reportSyncError(err, OperationType.LIST, 'appointments'),
+    );
+    const unsubSuppliers = onSnapshot(
+      query(collection(db, 'suppliers'), where('ownerId', '==', uid), limit(300)),
+      (snap) => {
+        const rows = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<SupplierRecord, 'id'>),
+        }));
+        rows.sort((a, b) => a.name.localeCompare(b.name));
+        setSuppliers(rows);
+      },
+      (err) => reportSyncError(err, OperationType.LIST, 'suppliers'),
+    );
+    const unsubSupplierPurchases = onSnapshot(
+      query(collection(db, 'supplierPurchases'), where('ownerId', '==', uid), limit(500)),
+      (snap) => {
+        const rows = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<SupplierPurchaseRecord, 'id'>),
+        }));
+        rows.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+        setSupplierPurchases(rows);
+      },
+      (err) => reportSyncError(err, OperationType.LIST, 'supplierPurchases'),
     );
     const unsubPublic = onSnapshot(
       query(collection(db, 'publicTickets'), where('ownerId', '==', uid), limit(200)),
@@ -474,16 +539,18 @@ function WorkspaceApp() {
         }));
         setPublicSnapshots(rows);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'publicTickets'),
+      (err) => reportSyncError(err, OperationType.LIST, 'publicTickets'),
     );
     return () => {
       unsubQuotes();
       unsubInv();
       unsubContracts();
       unsubAppts();
+      unsubSuppliers();
+      unsubSupplierPurchases();
       unsubPublic();
     };
-  }, [authReady, uid]);
+  }, [authReady, uid, reportSyncError]);
 
   const handleLookupByRef = useCallback(
     (rawRef: string) => {
@@ -559,7 +626,7 @@ function WorkspaceApp() {
     setEditorDraft(null);
     setDetailTicket(null);
     setPrintModalTicket(null);
-    setView('tickets');
+    setView('dashboard');
   };
 
   const handleSaveBusiness = async (data: BusinessProfileData) => {
@@ -1334,6 +1401,50 @@ function WorkspaceApp() {
     }
   };
 
+  const handleSyncStockFromPurchase = async (payload: {
+    existingItem?: InventoryItemRecord;
+    deltaQty: number;
+    unitCost?: number;
+    newItem?: InventoryItemData;
+  }) => {
+    if (payload.existingItem && payload.deltaQty > 0) {
+      const incomingCost = Number(payload.unitCost);
+      if (Number.isFinite(incomingCost) && incomingCost > 0) {
+        const path = `inventory/${payload.existingItem.id}`;
+        const activeUid = requireUid(path, OperationType.UPDATE);
+        const { id: _id, createdAt: _c, updatedAt: _u, ...fields } = payload.existingItem;
+        const oldQty = Math.max(0, payload.existingItem.quantity || 0);
+        const newQty = Number((oldQty + payload.deltaQty).toFixed(2));
+        const avgCost =
+          oldQty > 0 && payload.existingItem.unitCost > 0
+            ? Number((((oldQty * payload.existingItem.unitCost) + (payload.deltaQty * incomingCost)) / newQty).toFixed(2))
+            : Number(incomingCost.toFixed(2));
+        const clean = sanitizeInventoryItemPayload({
+          ...fields,
+          ownerId: activeUid,
+          quantity: newQty,
+          unitCost: avgCost,
+        });
+        const { ownerId: _o, ...fullUpdatable } = clean;
+        try {
+          await safeUpdateOrRepairDoc({
+            ref: doc(db, 'inventory', payload.existingItem.id),
+            patch: { quantity: clean.quantity, unitCost: clean.unitCost },
+            activeUid,
+            fullClean: clean,
+            fullUpdatable,
+          });
+        } catch (error) {
+          notifyWriteError(error, OperationType.UPDATE, path);
+        }
+      } else {
+        await handleAdjustInventoryQty(payload.existingItem, payload.deltaQty);
+      }
+    } else if (payload.newItem) {
+      await handleSaveInventoryItem(payload.newItem);
+    }
+  };
+
   const handleSellInventoryItem = async (payload: InventorySalePayload) => {
     const activeUid = requireUid('tickets', OperationType.CREATE);
     try {
@@ -1646,6 +1757,146 @@ function WorkspaceApp() {
     }
   };
 
+  // --- Suppliers & Spare Parts Purchases ---
+  const handleSaveSupplier = async (
+    data: SupplierData,
+    existingId?: string,
+  ): Promise<string | undefined> => {
+    const path = existingId ? `suppliers/${existingId}` : 'suppliers';
+    const activeUid = requireUid(path, existingId ? OperationType.UPDATE : OperationType.CREATE);
+    const clean = sanitizeSupplierPayload({ ...data, ownerId: activeUid });
+    try {
+      if (existingId) {
+        const { ownerId: _o, ...updatable } = clean;
+        await safeUpdateOrRepairDoc({
+          ref: doc(db, 'suppliers', existingId),
+          patch: updatable,
+          activeUid,
+          fullClean: clean,
+        });
+        showToast(t.savedSuccess);
+        return existingId;
+      }
+      const created = await addDoc(collection(db, 'suppliers'), {
+        ...clean,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      showToast(t.savedSuccess);
+      return created.id;
+    } catch (error) {
+      return notifyWriteError(
+        error,
+        existingId ? OperationType.UPDATE : OperationType.CREATE,
+        path,
+      );
+    }
+  };
+
+  const handleDeleteSupplier = async (supplier: SupplierRecord) => {
+    const path = `suppliers/${supplier.id}`;
+    requireUid(path, OperationType.DELETE);
+    try {
+      await deleteDoc(doc(db, 'suppliers', supplier.id));
+      showToast(t.savedSuccess);
+    } catch (error) {
+      notifyWriteError(error, OperationType.DELETE, path);
+    }
+  };
+
+  const handleSaveSupplierPurchase = async (
+    data: SupplierPurchaseData,
+    existingId?: string,
+  ) => {
+    const path = existingId ? `supplierPurchases/${existingId}` : 'supplierPurchases';
+    const activeUid = requireUid(path, existingId ? OperationType.UPDATE : OperationType.CREATE);
+    const clean = sanitizeSupplierPurchasePayload({ ...data, ownerId: activeUid });
+    try {
+      if (existingId) {
+        const { ownerId: _o, ...updatable } = clean;
+        await safeUpdateOrRepairDoc({
+          ref: doc(db, 'supplierPurchases', existingId),
+          patch: updatable,
+          activeUid,
+          fullClean: clean,
+        });
+      } else {
+        await addDoc(collection(db, 'supplierPurchases'), {
+          ...clean,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      showToast(t.savedSuccess);
+    } catch (error) {
+      notifyWriteError(error, existingId ? OperationType.UPDATE : OperationType.CREATE, path);
+    }
+  };
+
+  const handlePaySupplierPurchase = async (
+    purchase: SupplierPurchaseRecord,
+    addPaymentAmount: number,
+    note?: string,
+  ) => {
+    const path = `supplierPurchases/${purchase.id}`;
+    const activeUid = requireUid(path, OperationType.UPDATE);
+    const { id: _id, createdAt: _c, updatedAt: _u, ...fields } = purchase;
+    const nextPaid = Math.min(
+      purchase.totalAmount,
+      Number(((purchase.paidAmount || 0) + Math.max(0, addPaymentAmount)).toFixed(2)),
+    );
+    const appliedPayment = Math.max(0, Number((nextPaid - (purchase.paidAmount || 0)).toFixed(2)));
+    const stamp =
+      appliedPayment > 0
+        ? `[${getLocalIsoDate()}: +${formatMoney(appliedPayment, purchase.currency)}]`
+        : '';
+    const manualNote = (note || '').trim();
+    const combinedNotes = [purchase.notes, stamp, manualNote].filter(Boolean).join(' · ');
+    const nextNotes = combinedNotes.length > 240 ? combinedNotes.slice(-240) : combinedNotes;
+    const clean = sanitizeSupplierPurchasePayload({
+      ...fields,
+      ownerId: activeUid,
+      paidAmount: nextPaid,
+      notes: nextNotes,
+    });
+    const { ownerId: _o, ...fullUpdatable } = clean;
+    try {
+      await safeUpdateOrRepairDoc({
+        ref: doc(db, 'supplierPurchases', purchase.id),
+        patch: {
+          paidAmount: clean.paidAmount,
+          paymentStatus: clean.paymentStatus,
+          notes: clean.notes,
+        },
+        activeUid,
+        fullClean: clean,
+        fullUpdatable,
+      });
+      showToast(
+        clean.paymentStatus === 'paid'
+          ? uiLang === 'fr'
+            ? 'Facture fournisseur soldée'
+            : 'تم تسديد الفاتورة بالكامل'
+          : uiLang === 'fr'
+            ? 'Paiement partiel enregistré'
+            : 'تم تسجيل الدفعة الجزئية',
+      );
+    } catch (error) {
+      notifyWriteError(error, OperationType.UPDATE, path);
+    }
+  };
+
+  const handleDeleteSupplierPurchase = async (purchase: SupplierPurchaseRecord) => {
+    const path = `supplierPurchases/${purchase.id}`;
+    requireUid(path, OperationType.DELETE);
+    try {
+      await deleteDoc(doc(db, 'supplierPurchases', purchase.id));
+      showToast(t.savedSuccess);
+    } catch (error) {
+      notifyWriteError(error, OperationType.DELETE, path);
+    }
+  };
+
   const handleLoadSamples = async () => {
     if (!uid) return;
     setLoadingSamples(true);
@@ -1811,44 +2062,69 @@ function WorkspaceApp() {
   }
 
   const lowStockCount = inventory.filter((i) => i.quantity <= i.minThreshold).length;
+  const unpaidSuppliersCount = supplierPurchases.filter((p) => p.paymentStatus !== 'paid').length;
 
   const navGroups: {
     title: string;
-    items: { key: WorkspaceView; label: string; icon: typeof ClipboardList; badge?: number }[];
+    items: {
+      key: WorkspaceView;
+      label: string;
+      icon: typeof ClipboardList;
+      badge?: number;
+      badgeTone?: 'amber' | 'rose';
+    }[];
   }[] = [
     {
-      title: uiLang === 'fr' ? 'Opérations' : 'العمليات اليومية',
+      title: uiLang === 'fr' ? 'Général' : 'نظرة عامة',
       items: [
         {
-          key: 'blank_labels',
-          label: uiLang === 'fr' ? 'Étiquettes (Stylo)' : 'ملصقات بالقلم',
-          icon: PenLine,
+          key: 'dashboard',
+          label: uiLang === 'fr' ? 'Tableau de bord' : 'لوحة التحكم',
+          icon: LayoutDashboard,
         },
-        { key: 'tickets', label: t.menuTickets, icon: ClipboardList },
-        { key: 'agenda', label: uiLang === 'fr' ? 'Agenda GPS' : 'الأجندة والمواعيد', icon: CalendarDays },
-        { key: 'scanner', label: t.menuScanner, icon: QrCode },
-        { key: 'editor', label: t.menuNewSticker, icon: Plus },
       ],
     },
     {
-      title: uiLang === 'fr' ? 'Commercial & Stock' : 'التجارة والمخزون',
+      title: uiLang === 'fr' ? 'Atelier' : 'الورشة والعمل',
       items: [
-        { key: 'quotes', label: uiLang === 'fr' ? 'Devis PDF' : 'عروض الأسعار', icon: FileSpreadsheet },
-        { key: 'contracts', label: uiLang === 'fr' ? 'Contrats' : 'عقود الصيانة', icon: FileSignature },
+        { key: 'tickets', label: t.menuTickets, icon: ClipboardList },
+        { key: 'editor', label: t.menuNewSticker, icon: Plus },
+        { key: 'agenda', label: uiLang === 'fr' ? 'Agenda GPS' : 'الأجندة والمواعيد', icon: CalendarDays },
+        { key: 'scanner', label: t.menuScanner, icon: QrCode },
+      ],
+    },
+    {
+      title: uiLang === 'fr' ? 'Achats & Finance' : 'المشتريات والمالية',
+      items: [
+        {
+          key: 'suppliers',
+          label: uiLang === 'fr' ? 'Fournisseurs' : 'الموردون والقطع',
+          icon: Truck,
+          badge: unpaidSuppliersCount > 0 ? unpaidSuppliersCount : undefined,
+          badgeTone: 'rose',
+        },
         {
           key: 'inventory',
           label: uiLang === 'fr' ? 'Stock Gaz & Pièces' : 'المخزون والغاز',
           icon: Package,
           badge: lowStockCount > 0 ? lowStockCount : undefined,
+          badgeTone: 'amber',
         },
         { key: 'finance', label: uiLang === 'fr' ? 'Finances & Caisse' : 'الحسابات والمالية', icon: Wallet },
       ],
     },
     {
-      title: uiLang === 'fr' ? 'Outils' : 'أدوات وإعدادات',
+      title: uiLang === 'fr' ? 'Clients & Outils' : 'الزبائن والأدوات',
       items: [
         { key: 'clients', label: uiLang === 'fr' ? 'Clients' : 'الزبائن', icon: Users },
+        { key: 'quotes', label: uiLang === 'fr' ? 'Devis PDF' : 'عروض الأسعار', icon: FileSpreadsheet },
+        { key: 'contracts', label: uiLang === 'fr' ? 'Contrats' : 'عقود الصيانة', icon: FileSignature },
         { key: 'reminders', label: uiLang === 'fr' ? 'Rappels & Stats' : 'التذكيرات والإحصاء', icon: CalendarClock },
+        {
+          key: 'blank_labels',
+          label: uiLang === 'fr' ? 'Étiquettes (Stylo)' : 'ملصقات بالقلم',
+          icon: PenLine,
+        },
         { key: 'batch', label: t.menuBatchPrint, icon: LayoutGrid },
         { key: 'business', label: t.menuBusiness, icon: Building2 },
       ],
@@ -1858,10 +2134,10 @@ function WorkspaceApp() {
   const allNavItems = navGroups.flatMap((g) => g.items);
 
   const mobileTabs: { key: WorkspaceView | 'more'; label: string; icon: typeof ClipboardList }[] = [
-    { key: 'blank_labels', label: uiLang === 'fr' ? 'Stylo' : 'بالقلم', icon: PenLine },
-    { key: 'tickets', label: uiLang === 'fr' ? 'Fiches' : 'الأرشيف', icon: ClipboardList },
-    { key: 'scanner', label: uiLang === 'fr' ? 'Scanner' : 'مسح', icon: QrCode },
-    { key: 'quotes', label: uiLang === 'fr' ? 'Devis' : 'الأسعار', icon: FileSpreadsheet },
+    { key: 'dashboard', label: uiLang === 'fr' ? 'Accueil' : 'الرئيسية', icon: LayoutDashboard },
+    { key: 'tickets', label: uiLang === 'fr' ? 'Fiches' : 'التذاكر', icon: ClipboardList },
+    { key: 'suppliers', label: uiLang === 'fr' ? 'Fourn.' : 'الموردون', icon: Truck },
+    { key: 'finance', label: uiLang === 'fr' ? 'Finance' : 'المالية', icon: Wallet },
     { key: 'more', label: uiLang === 'fr' ? 'Plus' : 'المزيد', icon: MoreHorizontal },
   ];
 
@@ -1918,8 +2194,14 @@ function WorkspaceApp() {
                     </span>
                     {item.badge !== undefined && (
                       <span
-                        className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md ${
-                          active ? 'bg-amber-400 text-slate-950' : 'bg-amber-100 text-amber-800'
+                        className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md tabular-nums ${
+                          item.badgeTone === 'rose'
+                            ? active
+                              ? 'bg-rose-400 text-slate-950'
+                              : 'bg-rose-100 text-rose-800'
+                            : active
+                              ? 'bg-amber-400 text-slate-950'
+                              : 'bg-amber-100 text-amber-800'
                         }`}
                       >
                         {item.badge}
@@ -2076,6 +2358,68 @@ function WorkspaceApp() {
             printModalTicket || detailTicket ? 'no-print' : 'print-surface'
           }`}
         >
+          {syncError && (
+            <div
+              role="alert"
+              className="mb-4 no-print flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950"
+            >
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div className="font-bold">
+                    {uiLang === 'fr' ? 'Problème de synchronisation' : 'تنبيه في مزامنة البيانات'}
+                  </div>
+                  <div className="text-amber-900 mt-0.5">{syncError}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-amber-950 hover:bg-amber-100"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  {uiLang === 'fr' ? 'Recharger' : 'إعادة التحميل'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSyncError(null)}
+                  aria-label={uiLang === 'fr' ? 'Fermer' : 'إغلاق'}
+                  className="rounded-lg p-1 text-amber-800 hover:bg-amber-100"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+          {view === 'dashboard' && (
+            <DashboardView
+              companyName={businessRecord?.companyName || ''}
+              currency={effectiveBusiness.defaultCurrency}
+              uiLang={uiLang}
+              tickets={tickets}
+              expenses={expenses}
+              inventory={inventory}
+              contracts={contracts}
+              appointments={appointments}
+              supplierPurchases={supplierPurchases}
+              onNavigate={(next) => setView(next)}
+              onNewTicket={() => openNewTicketEditor()}
+              onOpenNewPurchase={() => {
+                setSuppliersLaunch({ tab: 'purchases', openPurchase: true });
+                setView('suppliers');
+              }}
+              onOpenUnpaidSuppliers={() => {
+                setSuppliersLaunch({ tab: 'purchases', statusFilter: 'due' });
+                setView('suppliers');
+              }}
+              onViewTicket={(ticket) => setDetailTicket(ticket)}
+              onCollectTicketBalance={handleCollectBalance}
+              onPaySupplierPurchase={handlePaySupplierPurchase}
+              onRecordExpense={uid ? (exp) => handleAddExpense({ ...exp, ownerId: uid }) : undefined}
+            />
+          )}
+
           {view === 'blank_labels' && (
             <BlankLabelsView
               uiLang={uiLang}
@@ -2187,7 +2531,7 @@ function WorkspaceApp() {
                   clientPhone: c.clientPhone,
                   address: c.clientAddress,
                   mapUrl: c.mapUrl,
-                  date: c.nextVisitDate || new Date().toISOString().slice(0, 10),
+                  date: c.nextVisitDate || getLocalIsoDate(),
                   purpose:
                     (uiLang === 'fr' ? 'Visite contrat ' : 'زيارة عقد ') +
                     c.contractNumber +
@@ -2198,6 +2542,28 @@ function WorkspaceApp() {
             />
           )}
 
+          {view === 'suppliers' && uid && (
+            <SuppliersView
+              suppliers={suppliers}
+              purchases={supplierPurchases}
+              inventory={inventory}
+              ownerId={uid}
+              currency={effectiveBusiness.defaultCurrency}
+              uiLang={uiLang}
+              initialTab={suppliersLaunch?.tab}
+              initialStatusFilter={suppliersLaunch?.statusFilter}
+              initialOpenPurchase={suppliersLaunch?.openPurchase}
+              onConsumeInitial={() => setSuppliersLaunch(null)}
+              onSaveSupplier={handleSaveSupplier}
+              onDeleteSupplier={handleDeleteSupplier}
+              onSavePurchase={handleSaveSupplierPurchase}
+              onPayPurchase={handlePaySupplierPurchase}
+              onDeletePurchase={handleDeleteSupplierPurchase}
+              onRecordExpense={handleAddExpense}
+              onSyncStockFromPurchase={handleSyncStockFromPurchase}
+            />
+          )}
+
           {view === 'inventory' && uid && (
             <InventoryView
               items={inventory}
@@ -2205,6 +2571,7 @@ function WorkspaceApp() {
               currency={effectiveBusiness.defaultCurrency}
               uiLang={uiLang}
               existingClients={existingClients}
+              suppliers={suppliers}
               onSaveItem={handleSaveInventoryItem}
               onDeleteItem={handleDeleteInventoryItem}
               onAdjustQuantity={handleAdjustInventoryQty}
@@ -2262,17 +2629,24 @@ function WorkspaceApp() {
               expenses={expenses}
               quotes={quotes}
               appointments={appointments}
+              suppliers={suppliers}
+              supplierPurchases={supplierPurchases}
               onViewTicket={(ticket) => setDetailTicket(ticket)}
               onRestoreBackup={handleRestoreBackup}
               onOpenStock={() => setView('inventory')}
               onOpenContracts={() => setView('contracts')}
+              onOpenUnpaidSuppliers={() => {
+                setSuppliersLaunch({ tab: 'purchases', statusFilter: 'due' });
+                setView('suppliers');
+              }}
+              onCollectBalance={handleCollectBalance}
               onScheduleAppointment={(tk) =>
                 openAgendaWithPrefill({
                   clientName: tk.clientName,
                   clientPhone: tk.clientPhone,
                   address: tk.clientAddress,
                   mapUrl: tk.clientMapUrl ?? '',
-                  date: tk.nextMaintenanceDate || new Date().toISOString().slice(0, 10),
+                  date: tk.nextMaintenanceDate || getLocalIsoDate(),
                   purpose:
                     (uiLang === 'fr' ? 'Entretien ' : 'صيانة دورية ') +
                     `${tk.deviceType} (${tk.ticketNumber})`,

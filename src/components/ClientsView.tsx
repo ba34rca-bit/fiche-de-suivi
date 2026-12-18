@@ -13,7 +13,7 @@ import {
   Users,
 } from 'lucide-react';
 import { getStatusLabel } from '../lib/i18n';
-import { buildMapsHref, buildWhatsAppUrl, formatMoney } from '../lib/validation';
+import { buildMapsHref, buildTelHref, buildWhatsAppUrl, formatMoney } from '../lib/validation';
 import type { CurrencyCode, ServiceTicketRecord, UiLang } from '../types';
 
 export interface ClientPrefill {
@@ -183,7 +183,7 @@ export function ClientsView({
                     {client.clientPhone && (
                       <>
                         <a
-                          href={`tel:${client.clientPhone}`}
+                          href={buildTelHref(client.clientPhone) || undefined}
                           className="p-2 text-slate-600 border border-slate-200 rounded-lg hover:bg-slate-50"
                           aria-label="Call"
                         >

@@ -16,6 +16,7 @@ import { getStatusLabel } from '../lib/i18n';
 import {
   addDaysToIsoDate,
   buildMapsHref,
+  buildTelHref,
   buildWhatsAppUrl,
   formatMoney,
 } from '../lib/validation';
@@ -53,6 +54,13 @@ export function PublicTrackingView({
     const load = async () => {
       setLoading(true);
       setError(false);
+      if (!/^[a-zA-Z0-9_-]{12,128}$/.test(token)) {
+        if (!cancelled) {
+          setSnapshot(null);
+          setLoading(false);
+        }
+        return;
+      }
       try {
         const snap = await getDoc(doc(db, 'publicTickets', token));
         if (!cancelled) {
@@ -453,7 +461,7 @@ export function PublicTrackingView({
               {snapshot.companyPhone && (
                 <div className="grid grid-cols-2 gap-2.5 pt-1">
                   <a
-                    href={`tel:${snapshot.companyPhone}`}
+                    href={buildTelHref(snapshot.companyPhone) || undefined}
                     className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 text-xs font-semibold text-slate-950 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 transition-colors"
                   >
                     <Phone className="w-4 h-4" />

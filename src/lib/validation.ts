@@ -25,6 +25,9 @@ import type {
   StickerLang,
   StickerSize,
   StickerTheme,
+  SupplierData,
+  SupplierPaymentStatus,
+  SupplierPurchaseData,
   TicketPriority,
   TicketStatus,
 } from '../types';
@@ -159,6 +162,11 @@ export const ALLOWED_APPOINTMENT_STATUSES: AppointmentStatus[] = [
   'confirmed',
   'done',
   'cancelled',
+];
+export const ALLOWED_SUPPLIER_PAYMENT_STATUSES: SupplierPaymentStatus[] = [
+  'unpaid',
+  'partial',
+  'paid',
 ];
 export const ALLOWED_BRAND_MARKS: BrandMarkKey[] = [
   'snowflake',
@@ -524,6 +532,61 @@ export function sanitizeAppointmentPayload(input: AppointmentData): AppointmentD
   };
 }
 
+export function sanitizeSupplierPayload(input: SupplierData): SupplierData {
+  return {
+    ownerId: clampStr(input.ownerId, FIELD_LIMITS.ownerIdMax),
+    name: clampStr(input.name, 80),
+    phone: clampStr(input.phone, FIELD_LIMITS.phoneMax),
+    address: clampStr(input.address, FIELD_LIMITS.addressMax),
+    mapUrl: resolveMapUrlInput(input.mapUrl ?? '', FIELD_LIMITS.mapUrlMax),
+    specialty: clampStr(input.specialty, 80),
+    notes: clampStr(input.notes, FIELD_LIMITS.notesMax),
+  };
+}
+
+export function deriveSupplierPaymentStatus(
+  paidAmount: number,
+  totalAmount: number,
+): SupplierPaymentStatus {
+  if (totalAmount <= 0) return paidAmount > 0 ? 'paid' : 'unpaid';
+  if (paidAmount >= totalAmount) return 'paid';
+  if (paidAmount > 0) return 'partial';
+  return 'unpaid';
+}
+
+export function sanitizeSupplierPurchasePayload(
+  input: SupplierPurchaseData,
+): SupplierPurchaseData {
+  const today = new Date().toISOString().slice(0, 10);
+  const quantity = Number(clampNum(Number(input.quantity), 0, 1000000).toFixed(2));
+  const unitPrice = Number(clampNum(Number(input.unitPrice), 0, FIELD_LIMITS.costMax).toFixed(2));
+  const rawTotal = Number.isFinite(Number(input.totalAmount)) && Number(input.totalAmount) >= 0
+    ? Number(input.totalAmount)
+    : quantity * unitPrice;
+  const totalAmount = Number(clampNum(rawTotal, 0, 100000000).toFixed(2));
+  const paidAmount = Number(clampNum(Number(input.paidAmount), 0, totalAmount).toFixed(2));
+  const paymentStatus = deriveSupplierPaymentStatus(paidAmount, totalAmount);
+
+  return {
+    ownerId: clampStr(input.ownerId, FIELD_LIMITS.ownerIdMax),
+    supplierId: clampStr(input.supplierId, FIELD_LIMITS.ownerIdMax),
+    supplierName: clampStr(input.supplierName, 80),
+    date: REGEX_PATTERNS.date.test(input.date) ? input.date : today,
+    partName: clampStr(input.partName, 120),
+    quantity,
+    unit: ALLOWED_INVENTORY_UNITS.includes(input.unit) ? input.unit : 'pcs',
+    unitPrice,
+    totalAmount,
+    paidAmount,
+    paymentStatus,
+    currency: ALLOWED_CURRENCIES.includes(input.currency) ? input.currency : 'MAD',
+    invoiceRef: clampStr(input.invoiceRef, 40),
+    dueDate:
+      input.dueDate === '' || REGEX_PATTERNS.date.test(input.dueDate) ? input.dueDate : '',
+    notes: clampStr(input.notes, FIELD_LIMITS.notesMax),
+  };
+}
+
 export function sanitizePublicSnapshotPayload(
   input: PublicTicketSnapshotData,
 ): PublicTicketSnapshotData {
@@ -594,6 +657,13 @@ export function buildMapsHref(mapUrl: string, address: string): string {
   const cleanAddr = (address ?? '').trim();
   if (!cleanAddr) return '';
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(cleanAddr)}`;
+}
+
+export function getLocalIsoDate(date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 }
 
 export function addMonthsToIsoDate(isoDate: string, months: number): string {
@@ -689,6 +759,11 @@ export function formatMoney(amount: number, currency: CurrencyCode): string {
   const clean = rounded === 0 ? 0 : rounded;
   const formatted = Number.isInteger(clean) ? String(clean) : clean.toFixed(2);
   return `${formatted} ${formatCurrencyCode(currency)}`;
+}
+
+export function buildTelHref(phone: string): string {
+  const clean = (phone ?? '').replace(/[^0-9+*#]/g, '');
+  return clean ? `tel:${clean}` : '';
 }
 
 export function buildWhatsAppUrl(

@@ -53,6 +53,7 @@ import {
   buildFicheDeepLink,
   buildMapsHref,
   buildPublicTrackingUrl,
+  buildTelHref,
   formatCurrencyCode,
   formatMoney,
   sanitizeInterventionPayload,
@@ -508,7 +509,7 @@ export function TicketDetailModal({
           {/* Quick Actions (Thumb-friendly) */}
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
             <a
-              href={`tel:${ticket.clientPhone}`}
+              href={buildTelHref(ticket.clientPhone) || undefined}
               className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-semibold text-slate-800 bg-slate-100 rounded-lg hover:bg-slate-200 transition-colors min-h-[42px]"
             >
               <Phone className="w-3.5 h-3.5" />
