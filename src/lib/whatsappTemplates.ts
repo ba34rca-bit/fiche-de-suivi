@@ -115,3 +115,50 @@ export function buildAppointmentWhatsAppMessage(
   }
   return `مرحباً ${appt.clientName}،\nنؤكد لكم موعد الزيارة لـ « ${appt.purpose} » يوم ${when}${appt.address ? `\nالعنوان: ${appt.address}` : ''}.\nفي حال أي تغيير يرجى إشعارنا.\n${company}${business.phone ? ' · ' + business.phone : ''}`;
 }
+
+export function buildAppointmentTechnicianWhatsAppMessage(
+  appt: AppointmentRecord,
+  business: BusinessProfileData,
+  uiLang: UiLang,
+  mapsHref?: string,
+  technicianNameOverride?: string,
+): string {
+  const isFr = uiLang === 'fr';
+  const company = business.companyName || 'Service Froid & Clim';
+  const tech = (technicianNameOverride ?? appt.technician ?? '').trim();
+  const when = `${appt.date}${appt.time ? (isFr ? ' à ' : ' الساعة ') + appt.time : ''}`;
+
+  if (isFr) {
+    const lines = [
+      tech ? `Bonjour ${tech},` : 'Bonjour,',
+      `Nouvelle intervention assignée :`,
+      `• Date / Heure : ${when}`,
+      `• Client : ${appt.clientName}`,
+      appt.clientPhone ? `• Téléphone client : ${appt.clientPhone}` : '',
+      `• Intervention : ${appt.purpose}`,
+      appt.ticketNumber ? `• N° Fiche : ${appt.ticketNumber}` : '',
+      appt.address ? `• Adresse : ${appt.address}` : '',
+      mapsHref ? `• GPS Maps : ${mapsHref}` : '',
+      appt.notes ? `• Notes : ${appt.notes}` : '',
+      '',
+      company,
+    ].filter((l) => l !== '');
+    return lines.join('\n');
+  }
+
+  const lines = [
+    tech ? `مرحباً ${tech}،` : 'مرحباً،',
+    `تفاصيل مهمة جديدة:`,
+    `• التاريخ / الوقت: ${when}`,
+    `• الزبون: ${appt.clientName}`,
+    appt.clientPhone ? `• هاتف الزبون: ${appt.clientPhone}` : '',
+    `• نوع التدخل: ${appt.purpose}`,
+    appt.ticketNumber ? `• رقم البطاقة: ${appt.ticketNumber}` : '',
+    appt.address ? `• العنوان: ${appt.address}` : '',
+    mapsHref ? `• الموقع GPS: ${mapsHref}` : '',
+    appt.notes ? `• ملاحظات: ${appt.notes}` : '',
+    '',
+    company,
+  ].filter((l) => l !== '');
+  return lines.join('\n');
+}

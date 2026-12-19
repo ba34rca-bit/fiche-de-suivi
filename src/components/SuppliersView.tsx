@@ -605,11 +605,17 @@ export function SuppliersView({
       ) {
         const normName = clean.partName.trim().toLowerCase();
         const existingItem = inventory.find((it) => it.name.trim().toLowerCase() === normName);
+        const resolvedUnitCost =
+          clean.unitPrice > 0
+            ? clean.unitPrice
+            : clean.totalAmount > 0 && clean.quantity > 0
+              ? Number((clean.totalAmount / clean.quantity).toFixed(2))
+              : 0;
         if (existingItem) {
           await onSyncStockFromPurchase({
             existingItem,
             deltaQty: clean.quantity,
-            unitCost: clean.unitPrice > 0 ? clean.unitPrice : undefined,
+            unitCost: resolvedUnitCost > 0 ? resolvedUnitCost : undefined,
           });
         } else {
           await onSyncStockFromPurchase({
@@ -622,7 +628,7 @@ export function SuppliersView({
               unit: clean.unit,
               quantity: clean.quantity,
               minThreshold: 2,
-              unitCost: clean.unitPrice,
+              unitCost: resolvedUnitCost,
               salePrice: 0,
               currency: clean.currency,
               supplier: clean.supplierName.slice(0, 80),
@@ -1923,10 +1929,15 @@ export function SuppliersView({
                     onWheel={(e) => e.currentTarget.blur()}
                     onChange={(e) => {
                       const tot = Math.max(0, Number(e.target.value) || 0);
+                      const derivedUnit =
+                        purchaseDraft.quantity > 0 && tot > 0
+                          ? Number((tot / purchaseDraft.quantity).toFixed(2))
+                          : purchaseDraft.unitPrice;
                       setPurchaseFieldErrors((prev) => ({ ...prev, totalAmount: undefined }));
                       setPurchaseDraft({
                         ...purchaseDraft,
                         totalAmount: tot,
+                        unitPrice: derivedUnit,
                         paidAmount: Math.min(purchaseDraft.paidAmount, tot),
                       });
                     }}
@@ -2100,6 +2111,20 @@ export function SuppliersView({
                         {isFr
                           ? `Ajouter aussi (+${purchaseDraft.quantity}) dans le Stock`
                           : `إضافة الكمية (+${purchaseDraft.quantity}) تلقائياً إلى المخزون`}
+                        {(() => {
+                          const unitPreview =
+                            purchaseDraft.unitPrice > 0
+                              ? purchaseDraft.unitPrice
+                              : purchaseDraft.totalAmount > 0 && purchaseDraft.quantity > 0
+                                ? Number((purchaseDraft.totalAmount / purchaseDraft.quantity).toFixed(2))
+                                : 0;
+                          if (unitPreview <= 0) return null;
+                          return (
+                            <span dir="ltr" className="ms-1 font-mono text-[11px] text-blue-800">
+                              ({formatMoney(unitPreview, purchaseDraft.currency)} / u)
+                            </span>
+                          );
+                        })()}
                       </span>
                     </label>
                   )}

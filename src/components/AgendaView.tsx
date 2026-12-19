@@ -2,16 +2,18 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   ClipboardPlus,
+  Copy,
   MapPin,
   MessageCircle,
   Phone,
   Plus,
+  Send,
   SquarePen,
   Trash2,
   X,
 } from 'lucide-react';
 import { getFriendlyWriteErrorMessage } from '../lib/firebase';
-import { loadPrinterPrefs } from '../lib/printerPrefs';
+import { loadPrinterPrefs, saveTechnicianPhone } from '../lib/printerPrefs';
 import {
   ALLOWED_APPOINTMENT_STATUSES,
   REGEX_PATTERNS,
@@ -20,7 +22,10 @@ import {
   buildWhatsAppUrl,
   sanitizeAppointmentPayload,
 } from '../lib/validation';
-import { buildAppointmentWhatsAppMessage } from '../lib/whatsappTemplates';
+import {
+  buildAppointmentTechnicianWhatsAppMessage,
+  buildAppointmentWhatsAppMessage,
+} from '../lib/whatsappTemplates';
 import { MapLocationPicker } from './MapLocationPicker';
 import type {
   AppointmentData,
@@ -92,6 +97,55 @@ export function AgendaView({
   const [fieldErrors, setFieldErrors] = useState<
     Partial<Record<'date' | 'clientName' | 'purpose', string>>
   >({});
+
+  // Technician WhatsApp dispatch modal state
+  const [techShareAppt, setTechShareAppt] = useState<AppointmentRecord | null>(null);
+  const [techShareName, setTechShareName] = useState('');
+  const [techSharePhone, setTechSharePhone] = useState('');
+  const [techShareMessage, setTechShareMessage] = useState('');
+  const [techCopied, setTechCopied] = useState(false);
+
+  const openTechDispatchModal = (appt: AppointmentRecord) => {
+    const prefs = loadPrinterPrefs();
+    const initialTech = (appt.technician || '').trim();
+    const rememberedPhone = initialTech ? (prefs.technicianPhones?.[initialTech] ?? '') : '';
+    const mapsHref = buildMapsHref(appt.mapUrl, appt.address);
+    setTechShareAppt(appt);
+    setTechShareName(initialTech);
+    setTechSharePhone(rememberedPhone);
+    setTechShareMessage(
+      buildAppointmentTechnicianWhatsAppMessage(appt, business, uiLang, mapsHref, initialTech),
+    );
+    setTechCopied(false);
+  };
+
+  const handleTechNameChangeInModal = (nextName: string) => {
+    setTechShareName(nextName);
+    if (!techShareAppt) return;
+    const prefs = loadPrinterPrefs();
+    const savedPhone = prefs.technicianPhones?.[nextName.trim()];
+    if (savedPhone) setTechSharePhone(savedPhone);
+    const mapsHref = buildMapsHref(techShareAppt.mapUrl, techShareAppt.address);
+    setTechShareMessage(
+      buildAppointmentTechnicianWhatsAppMessage(
+        techShareAppt,
+        business,
+        uiLang,
+        mapsHref,
+        nextName,
+      ),
+    );
+  };
+
+  const handleCopyTechMessage = async () => {
+    try {
+      await navigator.clipboard.writeText(techShareMessage);
+      setTechCopied(true);
+      setTimeout(() => setTechCopied(false), 1800);
+    } catch {
+      // Clipboard unavailable
+    }
+  };
 
   useEffect(() => {
     if (!prefillDraft) return;
@@ -395,10 +449,23 @@ export function AgendaView({
                           target="_blank"
                           rel="noopener noreferrer"
                           className="p-1.5 text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100"
-                          title="WhatsApp"
+                          title={isFr ? 'WhatsApp Client' : 'مراسلة الزبون عبر واتساب'}
                         >
                           <MessageCircle className="w-3.5 h-3.5" />
                         </a>
+                        <button
+                          type="button"
+                          onClick={() => openTechDispatchModal(a)}
+                          className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 whitespace-nowrap"
+                          title={
+                            isFr
+                              ? 'Envoyer infos client & GPS au technicien'
+                              : 'إرسال معلومات الزبون والموقع للتقني'
+                          }
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>{isFr ? 'Tech' : 'تقني'}</span>
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
@@ -699,6 +766,127 @@ export function AgendaView({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Technician WhatsApp Dispatch Modal */}
+      {techShareAppt && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3 sm:p-5 overflow-y-auto">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md overflow-hidden shadow-xl">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold text-slate-950 truncate">
+                  {isFr ? 'Envoyer au technicien' : 'إرسال تفاصيل الموعد للتقني'}
+                </h2>
+                <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                  {techShareAppt.clientName} · {techShareAppt.date}
+                  {techShareAppt.time ? ` · ${techShareAppt.time}` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTechShareAppt(null)}
+                className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3.5 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="block">
+                  <span className="block font-medium text-slate-600 mb-1">
+                    {isFr ? 'Technicien' : 'اسم التقني'}
+                  </span>
+                  <input
+                    type="text"
+                    list="agenda-tech-list"
+                    value={techShareName}
+                    onChange={(e) => handleTechNameChangeInModal(e.target.value)}
+                    placeholder={isFr ? 'Nom du technicien...' : 'اختر أو اكتب اسم التقني...'}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:border-slate-900"
+                  />
+                </label>
+                <label className="block">
+                  <span className="block font-medium text-slate-600 mb-1">
+                    {isFr ? 'Téléphone technicien' : 'رقم هاتف التقني'}
+                  </span>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={techSharePhone}
+                    onChange={(e) => setTechSharePhone(e.target.value)}
+                    placeholder="05 55 12 34 56"
+                    className="w-full px-3 py-2 font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-slate-900"
+                  />
+                </label>
+              </div>
+
+              {technicians.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {technicians.map((name) => (
+                    <button
+                      key={name}
+                      type="button"
+                      onClick={() => handleTechNameChangeInModal(name)}
+                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors ${
+                        techShareName.trim() === name
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {name}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <label className="block">
+                <span className="block font-medium text-slate-600 mb-1">
+                  {isFr ? 'Message à envoyer (modifiable)' : 'الرسالة (قابلة للتعديل قبل الإرسال)'}
+                </span>
+                <textarea
+                  rows={8}
+                  value={techShareMessage}
+                  onChange={(e) => setTechShareMessage(e.target.value)}
+                  className="w-full px-3 py-2 text-xs leading-relaxed border border-slate-200 rounded-lg focus:outline-none focus:border-slate-900 resize-y"
+                />
+              </label>
+
+              <p className="text-[10.5px] text-slate-400">
+                {isFr
+                  ? 'Le numéro du technicien sera mémorisé automatiquement pour vos prochains envois.'
+                  : 'سيتم حفظ رقم التقني تلقائياً على هذا الجهاز لاستخدامه في المواعيد القادمة.'}
+              </p>
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={handleCopyTechMessage}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-100"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                {techCopied
+                  ? isFr ? 'Copié' : 'تم النسخ'
+                  : isFr ? 'Copier' : 'نسخ النص'}
+              </button>
+              <a
+                href={buildWhatsAppUrl(techSharePhone, techShareMessage)}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => {
+                  if (techShareName.trim()) {
+                    saveTechnicianPhone(techShareName, techSharePhone);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 rounded-lg hover:bg-emerald-800"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                {isFr ? 'Envoyer WhatsApp' : 'إرسال عبر واتساب'}
+              </a>
+            </div>
+          </div>
         </div>
       )}
     </div>

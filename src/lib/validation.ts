@@ -559,11 +559,17 @@ export function sanitizeSupplierPurchasePayload(
 ): SupplierPurchaseData {
   const today = new Date().toISOString().slice(0, 10);
   const quantity = Number(clampNum(Number(input.quantity), 0, 1000000).toFixed(2));
-  const unitPrice = Number(clampNum(Number(input.unitPrice), 0, FIELD_LIMITS.costMax).toFixed(2));
-  const rawTotal = Number.isFinite(Number(input.totalAmount)) && Number(input.totalAmount) >= 0
-    ? Number(input.totalAmount)
-    : quantity * unitPrice;
-  const totalAmount = Number(clampNum(rawTotal, 0, 100000000).toFixed(2));
+  let unitPrice = Number(clampNum(Number(input.unitPrice), 0, FIELD_LIMITS.costMax).toFixed(2));
+  const rawTotal =
+    Number.isFinite(Number(input.totalAmount)) && Number(input.totalAmount) >= 0
+      ? Number(input.totalAmount)
+      : quantity * unitPrice;
+  let totalAmount = Number(clampNum(rawTotal, 0, 100000000).toFixed(2));
+  if (unitPrice <= 0 && totalAmount > 0 && quantity > 0) {
+    unitPrice = Number(clampNum(totalAmount / quantity, 0, FIELD_LIMITS.costMax).toFixed(2));
+  } else if (totalAmount <= 0 && unitPrice > 0 && quantity > 0) {
+    totalAmount = Number(clampNum(quantity * unitPrice, 0, 100000000).toFixed(2));
+  }
   const paidAmount = Number(clampNum(Number(input.paidAmount), 0, totalAmount).toFixed(2));
   const paymentStatus = deriveSupplierPaymentStatus(paidAmount, totalAmount);
 
