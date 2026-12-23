@@ -787,7 +787,7 @@ export function FinancesView({
                 : 'اختر الشهر أو السنة أو كل الفترات لعرض المداخيل والمخروج وتحميل التقرير بصيغة PDF أو Excel (CSV).'}
             </p>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={handleExportCsv}
@@ -922,12 +922,12 @@ export function FinancesView({
         </div>
 
         {/* Status Scope Filter Bar (Finished services by default) */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex w-full sm:w-auto bg-slate-200/70 p-1 rounded-xl text-xs">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2">
+          <div className="grid grid-cols-2 sm:inline-flex gap-1 w-full sm:w-auto bg-slate-200/80 p-1 rounded-xl">
             <button
               type="button"
               onClick={() => setProfitStatusScope('delivered')}
-              className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap ${
+              className={`min-w-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors text-center leading-tight min-h-[38px] sm:min-h-0 ${
                 profitStatusScope === 'delivered'
                   ? 'bg-white text-slate-950 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -940,7 +940,7 @@ export function FinancesView({
             <button
               type="button"
               onClick={() => setProfitStatusScope('all')}
-              className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap ${
+              className={`min-w-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors text-center leading-tight min-h-[38px] sm:min-h-0 ${
                 profitStatusScope === 'all'
                   ? 'bg-white text-slate-950 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -1792,6 +1792,56 @@ export function FinancesView({
                         </div>
                       );
                     })}
+                    {/* Mobile Summary Footer */}
+                    <div className="p-4 bg-slate-50/90 border-t-2 border-slate-200 space-y-2">
+                      <div className="flex items-center justify-between text-xs font-bold text-slate-900">
+                        <span>
+                          {profitStatusScope === 'delivered'
+                            ? isFr
+                              ? `Total services terminés (${activeServiceSummary.count})`
+                              : `مجموع الخدمات المنتهية (${activeServiceSummary.count})`
+                            : isFr
+                              ? `Total services clients (${activeServiceSummary.count})`
+                              : `مجموع خدمات الزبائن (${activeServiceSummary.count})`}
+                        </span>
+                        {activeServiceSummary.marginPct !== null && (
+                          <span dir="ltr" className="font-mono text-slate-700 tabular-nums">
+                            {activeServiceSummary.marginPct}%
+                          </span>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 text-xs font-mono font-bold tabular-nums">
+                        <div>
+                          <div className="font-sans text-[10px] font-medium text-slate-500">
+                            {isFr ? 'Service' : 'الخدمة'}
+                          </div>
+                          <div dir="ltr" className="text-slate-950 rtl:text-right">
+                            {formatMoney(activeServiceSummary.billed, currency)}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="font-sans text-[10px] font-medium text-slate-500">
+                            {isFr ? 'Pièces' : 'القطع'}
+                          </div>
+                          <div dir="ltr" className="text-rose-700 rtl:text-right">
+                            {formatMoney(activeServiceSummary.partsCost, currency)}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="font-sans text-[10px] font-medium text-slate-500">
+                            {isFr ? 'Bénéfice' : 'الفائدة'}
+                          </div>
+                          <div
+                            dir="ltr"
+                            className={`rtl:text-right ${
+                              activeServiceSummary.profit < 0 ? 'text-rose-700' : 'text-emerald-700'
+                            }`}
+                          >
+                            {formatMoney(activeServiceSummary.profit, currency)}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </>
               ) : (
