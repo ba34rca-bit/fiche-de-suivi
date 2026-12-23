@@ -923,11 +923,11 @@ export function FinancesView({
 
         {/* Status Scope Filter Bar (Finished services by default) */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex bg-slate-200/70 p-1 rounded-xl text-xs">
+          <div className="flex w-full sm:w-auto bg-slate-200/70 p-1 rounded-xl text-xs">
             <button
               type="button"
               onClick={() => setProfitStatusScope('delivered')}
-              className={`px-3 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap ${
+              className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap ${
                 profitStatusScope === 'delivered'
                   ? 'bg-white text-slate-950 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -940,7 +940,7 @@ export function FinancesView({
             <button
               type="button"
               onClick={() => setProfitStatusScope('all')}
-              className={`px-3 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap ${
+              className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap ${
                 profitStatusScope === 'all'
                   ? 'bg-white text-slate-950 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -961,9 +961,9 @@ export function FinancesView({
         </div>
 
         {/* Executive 4-Column KPI Strip */}
-        <div className="bg-white border border-slate-200/90 rounded-2xl grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-slate-200/80 rtl:divide-x-reverse overflow-hidden shadow-2xs">
-          <div className="p-5">
-            <div className="text-xs font-medium text-slate-500">
+        <div className="border border-slate-200/90 rounded-2xl grid grid-cols-2 lg:grid-cols-4 gap-px bg-slate-200/80 overflow-hidden shadow-2xs">
+          <div className="p-3.5 sm:p-5 bg-white">
+            <div className="text-[11px] sm:text-xs font-medium text-slate-500 leading-snug">
               {profitStatusScope === 'delivered'
                 ? isFr
                   ? 'Montant final (terminés)'
@@ -974,17 +974,17 @@ export function FinancesView({
             </div>
             <div
               dir="ltr"
-              className="font-mono text-2xl font-bold text-slate-950 tabular-nums mt-1.5 rtl:text-right"
+              className="font-mono text-lg sm:text-2xl font-bold text-slate-950 tabular-nums mt-1.5 rtl:text-right break-words"
             >
               {formatMoney(activeServiceSummary.billed, currency)}
             </div>
-            <div dir="ltr" className="text-xs font-mono text-emerald-700 tabular-nums mt-1 rtl:text-right">
+            <div dir="ltr" className="text-[11px] sm:text-xs font-mono text-emerald-700 tabular-nums mt-1 rtl:text-right">
               {isFr ? 'Encaissé :' : 'المحصّل:'} {formatMoney(activeServiceSummary.collected, currency)}
             </div>
           </div>
 
-          <div className="p-5">
-            <div className="text-xs font-medium text-slate-500">
+          <div className="p-3.5 sm:p-5 bg-white">
+            <div className="text-[11px] sm:text-xs font-medium text-slate-500 leading-snug">
               {profitStatusScope === 'delivered'
                 ? isFr
                   ? 'Pièces utilisées (terminés)'
@@ -995,17 +995,17 @@ export function FinancesView({
             </div>
             <div
               dir="ltr"
-              className="font-mono text-2xl font-bold text-rose-700 tabular-nums mt-1.5 rtl:text-right"
+              className="font-mono text-lg sm:text-2xl font-bold text-rose-700 tabular-nums mt-1.5 rtl:text-right break-words"
             >
               {formatMoney(activeServiceSummary.partsCost, currency)}
             </div>
-            <div dir="ltr" className="text-xs font-mono text-slate-400 tabular-nums mt-1 rtl:text-right">
+            <div dir="ltr" className="text-[11px] sm:text-xs font-mono text-slate-400 tabular-nums mt-1 rtl:text-right">
               {isFr ? 'Charges générales :' : 'مصاريف عامة:'} {formatMoney(totals.generalExpenses, currency)}
             </div>
           </div>
 
-          <div className="p-5">
-            <div className="text-xs font-medium text-slate-500">
+          <div className="p-3.5 sm:p-5 bg-white">
+            <div className="text-[11px] sm:text-xs font-medium text-slate-500 leading-snug">
               {profitStatusScope === 'delivered'
                 ? isFr
                   ? 'Bénéfice net (terminés)'
@@ -1016,13 +1016,13 @@ export function FinancesView({
             </div>
             <div
               dir="ltr"
-              className={`font-mono text-2xl font-bold tabular-nums mt-1.5 rtl:text-right ${
+              className={`font-mono text-lg sm:text-2xl font-bold tabular-nums mt-1.5 rtl:text-right break-words ${
                 activeServiceSummary.profit < 0 ? 'text-rose-700' : 'text-emerald-700'
               }`}
             >
               {formatMoney(activeServiceSummary.profit, currency)}
             </div>
-            <div className="text-xs text-slate-500 mt-1 tabular-nums flex flex-wrap items-center gap-x-2">
+            <div className="text-[11px] sm:text-xs text-slate-500 mt-1 tabular-nums flex flex-wrap items-center gap-x-2">
               {activeServiceSummary.marginPct !== null && (
                 <span dir="ltr" className="font-mono font-semibold text-slate-700">
                   {activeServiceSummary.marginPct}%
@@ -1039,19 +1039,19 @@ export function FinancesView({
             </div>
           </div>
 
-          <div className="p-5 bg-slate-900 text-white">
-            <div className="text-xs font-medium text-slate-300">
+          <div className="p-3.5 sm:p-5 bg-slate-900 text-white">
+            <div className="text-[11px] sm:text-xs font-medium text-slate-300 leading-snug">
               {isFr ? 'Bénéfice net (caisse)' : 'الصافي بالصندوق (caisse)'}
             </div>
             <div
               dir="ltr"
-              className={`font-mono text-2xl font-bold tabular-nums mt-1.5 rtl:text-right ${
+              className={`font-mono text-lg sm:text-2xl font-bold tabular-nums mt-1.5 rtl:text-right break-words ${
                 totals.net < 0 ? 'text-rose-300' : 'text-white'
               }`}
             >
               {formatMoney(totals.net, currency)}
             </div>
-            <div dir="ltr" className="text-xs font-mono text-slate-300 tabular-nums mt-1 rtl:text-right">
+            <div dir="ltr" className="text-[11px] sm:text-xs font-mono text-slate-300 tabular-nums mt-1 rtl:text-right">
               {profitStatusScope === 'delivered' && totals.pendingCount > 0
                 ? `${isFr ? 'En cours' : 'قيد الإنجاز'} (${totals.pendingCount}) : ${formatMoney(totals.pendingBilled, currency)}`
                 : `${isFr ? 'Net facturé :' : 'صافي الفوترة:'} ${formatMoney(totals.netProfitBilled, currency)}`}
@@ -1746,13 +1746,20 @@ export function FinancesView({
                   <div className="md:hidden divide-y divide-slate-100">
                     {profitRows.map((row) => {
                       const ticket = ticketByNumber.get(row.ticketNumber.toUpperCase());
+                      const stMeta = row.status ? STATUS_META[row.status] : null;
                       return (
                         <div key={row.id} className="p-4 space-y-2">
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
                               <div className="font-semibold text-sm text-slate-950 truncate">{row.clientName}</div>
-                              <div className="text-xs text-slate-500 truncate">
-                                <span dir="ltr" className="font-mono font-semibold text-slate-700">{row.ticketNumber}</span> · {row.deviceType}
+                              <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5">
+                                <span dir="ltr" className="font-mono font-semibold text-slate-700">{row.ticketNumber}</span>
+                                <span>· {row.deviceType}</span>
+                                {stMeta && (
+                                  <span className={`text-[10px] font-semibold ${stMeta.colorClass}`}>
+                                    · {isFr ? stMeta.fr : stMeta.ar}
+                                  </span>
+                                )}
                               </div>
                             </div>
                             {ticket && (

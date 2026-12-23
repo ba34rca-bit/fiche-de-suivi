@@ -307,7 +307,7 @@ export function DashboardView({
       </div>
 
       {/* Quick Actions Strip */}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex sm:flex-wrap items-center gap-2 overflow-x-auto pb-1 sm:pb-0 -mx-1 px-1">
         <button
           type="button"
           onClick={onOpenNewPurchase}
@@ -359,20 +359,20 @@ export function DashboardView({
       </div>
 
       {/* 4 Flat KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
         <button
           type="button"
           onClick={() => onNavigate('finance')}
-          className="text-start bg-white border border-slate-200/80 rounded-2xl p-4 hover:border-slate-300 transition-colors"
+          className="text-start bg-white border border-slate-200/80 rounded-2xl p-3.5 sm:p-4 hover:border-slate-300 transition-colors"
         >
-          <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>{isFr ? 'Encaissé ce mois' : 'المداخيل هذا الشهر'}</span>
-            <Wallet className="w-4 h-4 text-slate-400" />
+          <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-slate-500">
+            <span className="truncate">{isFr ? 'Encaissé ce mois' : 'المداخيل هذا الشهر'}</span>
+            <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-400 shrink-0" />
           </div>
-          <div dir="ltr" className="font-mono text-xl sm:text-2xl font-bold text-slate-950 tabular-nums mt-2 rtl:text-right">
+          <div dir="ltr" className="font-mono text-lg sm:text-2xl font-bold text-slate-950 tabular-nums mt-1.5 sm:mt-2 rtl:text-right break-words">
             {formatMoney(metrics.monthCollected, currency)}
           </div>
-          <div className="text-[11px] mt-1.5 font-mono tabular-nums text-slate-500">
+          <div className="text-[11px] mt-1 font-mono tabular-nums text-slate-500">
             {isFr ? 'Net:' : 'الصافي:'}{' '}
             <span className={metrics.monthNet >= 0 ? 'text-emerald-700 font-semibold' : 'text-rose-700 font-semibold'}>
               {formatMoney(metrics.monthNet, currency)}
@@ -383,21 +383,21 @@ export function DashboardView({
         <button
           type="button"
           onClick={() => onNavigate('tickets')}
-          className="text-start bg-white border border-slate-200/80 rounded-2xl p-4 hover:border-slate-300 transition-colors"
+          className="text-start bg-white border border-slate-200/80 rounded-2xl p-3.5 sm:p-4 hover:border-slate-300 transition-colors"
         >
-          <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>{isFr ? 'Reste clients' : 'باقي عند الزبائن'}</span>
-            <Banknote className="w-4 h-4 text-slate-400" />
+          <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-slate-500">
+            <span className="truncate">{isFr ? 'Reste clients' : 'باقي عند الزبائن'}</span>
+            <Banknote className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-400 shrink-0" />
           </div>
           <div
             dir="ltr"
-            className={`font-mono text-xl sm:text-2xl font-bold tabular-nums mt-2 rtl:text-right ${
+            className={`font-mono text-lg sm:text-2xl font-bold tabular-nums mt-1.5 sm:mt-2 rtl:text-right break-words ${
               metrics.clientReceivable > 0 ? 'text-blue-700' : 'text-slate-950'
             }`}
           >
             {formatMoney(metrics.clientReceivable, currency)}
           </div>
-          <div className="text-[11px] mt-1.5 text-slate-500">
+          <div className="text-[11px] mt-1 text-slate-500 truncate">
             {isFr ? 'À encaisser sur les fiches' : 'مبالغ متبقية للتحصيل'}
           </div>
         </button>
@@ -405,21 +405,21 @@ export function DashboardView({
         <button
           type="button"
           onClick={onOpenUnpaidSuppliers}
-          className="text-start bg-white border border-slate-200/80 rounded-2xl p-4 hover:border-slate-300 transition-colors"
+          className="text-start bg-white border border-slate-200/80 rounded-2xl p-3.5 sm:p-4 hover:border-slate-300 transition-colors"
         >
-          <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>{isFr ? 'Dû fournisseurs' : 'مستحقات الموردين'}</span>
-            <Truck className="w-4 h-4 text-slate-400" />
+          <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-slate-500">
+            <span className="truncate">{isFr ? 'Dû fournisseurs' : 'مستحقات الموردين'}</span>
+            <Truck className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-400 shrink-0" />
           </div>
           <div
             dir="ltr"
-            className={`font-mono text-xl sm:text-2xl font-bold tabular-nums mt-2 rtl:text-right ${
+            className={`font-mono text-lg sm:text-2xl font-bold tabular-nums mt-1.5 sm:mt-2 rtl:text-right break-words ${
               metrics.supplierDue > 0 ? 'text-rose-700' : 'text-emerald-700'
             }`}
           >
             {formatMoney(metrics.supplierDue, currency)}
           </div>
-          <div className="text-[11px] mt-1.5 font-mono tabular-nums text-slate-500">
+          <div className="text-[11px] mt-1 font-mono tabular-nums text-slate-500 truncate">
             {metrics.supplierUnpaidCount > 0
               ? isFr
                 ? `${metrics.supplierUnpaidCount} facture(s) impayée(s)`
@@ -433,16 +433,16 @@ export function DashboardView({
         <button
           type="button"
           onClick={() => onNavigate('tickets')}
-          className="text-start bg-white border border-slate-200/80 rounded-2xl p-4 hover:border-slate-300 transition-colors"
+          className="text-start bg-white border border-slate-200/80 rounded-2xl p-3.5 sm:p-4 hover:border-slate-300 transition-colors"
         >
-          <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>{isFr ? 'Fiches actives' : 'البطاقات المفتوحة'}</span>
-            <ClipboardList className="w-4 h-4 text-slate-400" />
+          <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-slate-500">
+            <span className="truncate">{isFr ? 'Fiches actives' : 'البطاقات المفتوحة'}</span>
+            <ClipboardList className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-400 shrink-0" />
           </div>
-          <div className="font-mono text-xl sm:text-2xl font-bold text-slate-950 tabular-nums mt-2">
+          <div className="font-mono text-lg sm:text-2xl font-bold text-slate-950 tabular-nums mt-1.5 sm:mt-2">
             {metrics.activeTickets}
           </div>
-          <div className="text-[11px] mt-1.5 text-slate-500 font-mono tabular-nums">
+          <div className="text-[11px] mt-1 text-slate-500 font-mono tabular-nums truncate">
             {metrics.readyTickets} {isFr ? 'prête(s)' : 'جاهزة'} · {metrics.lowStockItems.length}{' '}
             {isFr ? 'stock bas' : 'نقص مخزون'}
           </div>
@@ -482,8 +482,63 @@ export function DashboardView({
               </button>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
+            <>
+              {/* Mobile Cards */}
+              <div className="md:hidden divide-y divide-slate-100">
+                {recentTickets.map((tk) => {
+                  const balance =
+                    tk.status === 'unrepairable'
+                      ? 0
+                      : Math.max(0, Number(tk.estimatedCost || 0) - Number(tk.depositPaid || 0));
+                  const stMeta = STATUS_META[tk.status];
+                  return (
+                    <div
+                      key={tk.id}
+                      onClick={() => onViewTicket(tk)}
+                      className="p-3.5 space-y-2 active:bg-slate-50 cursor-pointer"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-sm text-slate-950 truncate">{tk.clientName}</div>
+                          <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-1.5 mt-0.5">
+                            <span dir="ltr" className="font-mono font-semibold text-slate-700">{tk.ticketNumber}</span>
+                            <span className="truncate">· {tk.deviceType}</span>
+                          </div>
+                        </div>
+                        <span className={`text-[11px] font-semibold shrink-0 ${stMeta.colorClass}`}>
+                          {isFr ? stMeta.fr : stMeta.ar}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-0.5">
+                        <span
+                          dir="ltr"
+                          className={`text-xs font-mono font-bold tabular-nums ${
+                            balance > 0 ? 'text-slate-950' : 'text-emerald-700'
+                          }`}
+                        >
+                          {balance > 0 ? formatMoney(balance, tk.currency) : isFr ? 'Soldé' : 'مدفوع'}
+                        </span>
+                        {balance > 0 && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onCollectTicketBalance(tk);
+                            }}
+                            className="px-3 py-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100"
+                          >
+                            {isFr ? 'Encaisser' : 'تحصيل'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Table */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-xs">
                 <thead className="bg-slate-50/70 border-b border-slate-100 text-slate-500">
                   <tr>
                     <th className="py-2.5 px-4 text-start font-semibold">{isFr ? 'N° Fiche' : 'الرقم'}</th>
@@ -549,7 +604,8 @@ export function DashboardView({
                   })}
                 </tbody>
               </table>
-            </div>
+              </div>
+            </>
           )}
         </section>
 

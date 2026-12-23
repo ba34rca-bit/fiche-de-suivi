@@ -59,9 +59,11 @@ const STATUS_META: Record<AppointmentStatus, { fr: string; ar: string; cls: stri
 type AgendaScope = 'upcoming' | 'today' | 'done' | 'all';
 
 function createEmptyAppointment(ownerId: string): AppointmentData {
+  const now = new Date();
+  const localToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   return {
     ownerId,
-    date: new Date().toISOString().slice(0, 10),
+    date: localToday,
     time: '10:00',
     status: 'scheduled',
     clientName: '',
@@ -532,8 +534,8 @@ export function AgendaView({
                   {formError}
                 </div>
               )}
-              <div className="grid grid-cols-3 gap-3">
-                <label className="block">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <label className="block col-span-2 sm:col-span-1">
                   <span
                     className={`block font-medium mb-1 ${
                       fieldErrors.date ? 'text-red-700 font-semibold' : 'text-slate-600'
@@ -772,8 +774,8 @@ export function AgendaView({
       {/* Technician WhatsApp Dispatch Modal */}
       {techShareAppt && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3 sm:p-5 overflow-y-auto">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md overflow-hidden shadow-xl">
-            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md max-h-[94vh] flex flex-col overflow-hidden shadow-xl">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
               <div className="min-w-0">
                 <h2 className="text-sm font-bold text-slate-950 truncate">
                   {isFr ? 'Envoyer au technicien' : 'إرسال تفاصيل الموعد للتقني'}
@@ -792,7 +794,7 @@ export function AgendaView({
               </button>
             </div>
 
-            <div className="p-5 space-y-3.5 text-xs">
+            <div className="flex-1 overflow-y-auto p-5 space-y-3.5 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="block">
                   <span className="block font-medium text-slate-600 mb-1">

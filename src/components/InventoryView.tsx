@@ -655,7 +655,146 @@ export function InventoryView({
         </div>
       ) : (
         <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden">
-          <div className="overflow-x-auto">
+          {/* Mobile Cards */}
+          <div className="md:hidden divide-y divide-slate-100">
+            {filtered.map((item) => {
+              const isLow = item.quantity <= item.minThreshold;
+              return (
+                <div key={item.id} className="p-3.5 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sm text-slate-950 flex items-center gap-1.5">
+                        <span className="truncate">{item.name}</span>
+                        {isLow && (
+                          <AlertTriangle
+                            className="w-3.5 h-3.5 text-amber-600 shrink-0"
+                            aria-label={isFr ? 'Stock faible' : 'مخزون منخفض'}
+                          />
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-1.5">
+                        <span>{isFr ? CAT_LABEL[item.category].fr : CAT_LABEL[item.category].ar}</span>
+                        {item.supplier && <span>· {item.supplier}</span>}
+                        {item.sku && (
+                          <span dir="ltr" className="font-mono text-slate-400">
+                            · {item.sku}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div dir="ltr" className="text-end font-mono tabular-nums shrink-0">
+                      <div className="text-xs font-bold text-slate-950">
+                        {formatMoney(item.salePrice, item.currency)}
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        {isFr ? 'Achat:' : 'شراء:'} {formatMoney(item.unitCost, item.currency)}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onAdjustQuantity(item, -1)}
+                        className="w-8 h-8 flex items-center justify-center text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
+                        aria-label="Decrease"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <span
+                        dir="ltr"
+                        className={`min-w-[60px] text-center font-mono text-xs font-bold tabular-nums ${
+                          isLow ? 'text-amber-700' : 'text-slate-950'
+                        }`}
+                      >
+                        {item.quantity} {isFr ? UNIT_LABEL[item.unit].fr : UNIT_LABEL[item.unit].ar}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onAdjustQuantity(item, 1)}
+                        className="w-8 h-8 flex items-center justify-center text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
+                        aria-label="Increase"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      {onSellItem && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSellError('');
+                            setSellFieldError('');
+                            setSellItem(item);
+                            setSellQty(1);
+                            setSellUnitPrice(item.salePrice || item.unitCost || 0);
+                            setSellPaidFull(true);
+                            setSellPaidAmount(item.salePrice || item.unitCost || 0);
+                            setSellClientName('');
+                            setSellClientPhone('');
+                            setSellNote('');
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-blue-800 bg-blue-50 border border-blue-200 rounded-lg"
+                        >
+                          <Banknote className="w-3.5 h-3.5" />
+                          {isFr ? 'Vendre' : 'بيع'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRestockError('');
+                          setRestockFieldError('');
+                          setRestockItem(item);
+                          setRestockQty(1);
+                          setRestockUnitCost(item.unitCost || 0);
+                          setRestockSupplier(item.supplier || '');
+                          setRestockSyncSupplier(true);
+                          setRestockPaymentMode('paid');
+                          setRestockRecordExpense(false);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg"
+                      >
+                        <PackagePlus className="w-3.5 h-3.5" />
+                        {isFr ? 'Achat' : 'شراء'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormError('');
+                          setFieldErrors({});
+                          const { id, createdAt: _c, updatedAt: _u, ...rest } = item;
+                          setEditingId(id);
+                          setOriginalQty(item.quantity);
+                          setSyncExpenseOnSave(false);
+                          setSyncSupplierOnSave(true);
+                          setSupplierPaymentMode('paid');
+                          setDraft(rest);
+                        }}
+                        aria-label={isFr ? 'Modifier' : 'تعديل'}
+                        className="p-2 text-slate-600 hover:text-slate-950 hover:bg-slate-100 rounded-lg"
+                      >
+                        <SquarePen className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteItem(item)}
+                        aria-label={isFr ? 'Supprimer' : 'حذف'}
+                        className="p-2 text-slate-400 hover:text-red-700 hover:bg-red-50 rounded-lg"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop Table */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-xs">
               <thead className="bg-slate-50/80 border-b border-slate-200 text-slate-500">
                 <tr>

@@ -1008,7 +1008,94 @@ export function SupplierDetailView({
           </div>
         ) : (
           <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden">
-            <div className="overflow-x-auto">
+            {/* Mobile Cards */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {filteredStock.map((it) => {
+                const isLow = (it.quantity || 0) <= (it.minThreshold || 0);
+                const totalVal = Math.max(0, (it.quantity || 0) * (it.unitCost || 0));
+                const linkedPurchase = purchaseByPartNorm.get((it.name || '').trim().toLowerCase());
+                const isBusy = linkedPurchase
+                  ? busyId === `p:${linkedPurchase.id}`
+                  : busyId === `s:${it.id}` || busyId === 's:all';
+                return (
+                  <div key={it.id} className="p-3.5 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-sm text-slate-950 truncate">{it.name}</div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                          {isFr ? STOCK_CATEGORY_LABEL[it.category].fr : STOCK_CATEGORY_LABEL[it.category].ar}
+                          {it.sku ? ` · ${it.sku}` : ''}
+                        </div>
+                      </div>
+                      <span
+                        className={`text-xs font-mono font-bold tabular-nums shrink-0 ${
+                          isLow ? 'text-rose-700' : 'text-slate-900'
+                        }`}
+                      >
+                        {it.quantity} {isFr ? UNIT_LABEL[it.unit].fr : UNIT_LABEL[it.unit].ar}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div dir="ltr" className="font-mono tabular-nums text-slate-600">
+                        <span>{formatMoney(it.unitCost || 0, it.currency)}</span>
+                        <span className="mx-1 text-slate-300">|</span>
+                        <span className="font-semibold text-slate-950">{formatMoney(totalVal, it.currency)}</span>
+                      </div>
+                      {linkedPurchase && onTogglePurchasePaid ? (
+                        <div className="inline-flex items-center rounded-lg border border-slate-200 p-0.5 bg-slate-50">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleTogglePaid(linkedPurchase, 'paid')}
+                            className={`px-2 py-1 text-[10px] font-semibold rounded-md transition-colors ${
+                              linkedPurchase.paymentStatus === 'paid'
+                                ? 'bg-emerald-600 text-white'
+                                : 'text-slate-600'
+                            }`}
+                          >
+                            {isFr ? 'Payé' : 'مدفوع'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleTogglePaid(linkedPurchase, 'unpaid')}
+                            className={`px-2 py-1 text-[10px] font-semibold rounded-md transition-colors ${
+                              linkedPurchase.paymentStatus === 'unpaid'
+                                ? 'bg-rose-600 text-white'
+                                : 'text-slate-600'
+                            }`}
+                          >
+                            {isFr ? 'Non payé' : 'غير مدفوع'}
+                          </button>
+                        </div>
+                      ) : (it.quantity || 0) > 0 && (it.unitCost || 0) > 0 && onImportStockItem ? (
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleImportOne(it, 'paid')}
+                            className="px-2.5 py-1 text-[10px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md disabled:opacity-60"
+                          >
+                            {isFr ? 'Payé' : 'مدفوع'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleImportOne(it, 'unpaid')}
+                            className="px-2.5 py-1 text-[10px] font-semibold text-rose-800 bg-rose-50 border border-rose-200 rounded-md disabled:opacity-60"
+                          >
+                            {isFr ? 'Non payé' : 'غير مدفوع'}
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-xs">
                 <thead className="bg-slate-50/80 border-b border-slate-200 text-slate-500">
                   <tr>

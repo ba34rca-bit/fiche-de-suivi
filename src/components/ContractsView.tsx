@@ -676,7 +676,7 @@ export function ContractsView({
                 />
               </label>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <label className="block">
                   <span
                     className={`block font-medium mb-1 ${
@@ -752,8 +752,8 @@ export function ContractsView({
                 </label>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
-                <label className="block">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <label className="block col-span-2 sm:col-span-1">
                   <span className="block font-medium text-slate-600 mb-1">{isFr ? 'Prix annuel' : 'السعر السنوي'}</span>
                   <input
                     type="number"

@@ -11,7 +11,7 @@ export function OfflineIndicator({ uiLang }: OfflineIndicatorProps) {
   if (isOnline) return null;
 
   return (
-    <div className="no-print fixed bottom-20 md:bottom-4 start-4 z-50 inline-flex items-center gap-2 rounded-lg bg-amber-600 text-white px-3 py-2 text-xs font-semibold shadow-lg">
+    <div className="no-print fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-4 start-4 z-50 inline-flex items-center gap-2 rounded-lg bg-amber-600 text-white px-3 py-2 text-xs font-semibold shadow-lg">
       <WifiOff className="w-3.5 h-3.5 shrink-0" />
       <span>
         {uiLang === 'fr'

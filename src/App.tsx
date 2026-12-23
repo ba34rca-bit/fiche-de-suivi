@@ -2544,39 +2544,29 @@ function WorkspaceApp() {
             </button>
             <button
               type="button"
-              onClick={() => setView('reminders')}
+              onClick={() => setView('scanner')}
               className={`md:hidden p-2 rounded-lg min-h-[40px] min-w-[40px] flex items-center justify-center ${
-                view === 'reminders' ? 'text-white bg-slate-900' : 'text-slate-600 hover:bg-slate-100'
+                view === 'scanner' ? 'text-white bg-slate-900' : 'text-slate-600 hover:bg-slate-100'
               }`}
-              aria-label={uiLang === 'fr' ? 'Rappels' : 'تذكيرات'}
+              aria-label={t.menuScanner}
             >
-              <CalendarClock className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setView('business')}
-              className={`md:hidden p-2 rounded-lg min-h-[40px] min-w-[40px] flex items-center justify-center ${
-                view === 'business' ? 'text-white bg-slate-900' : 'text-slate-600 hover:bg-slate-100'
-              }`}
-              aria-label={t.menuBusiness}
-            >
-              <Building2 className="w-4 h-4" />
+              <QrCode className="w-4 h-4" />
             </button>
             <button
               type="button"
               onClick={() => setUiLang(uiLang === 'fr' ? 'ar' : 'fr')}
               className="md:hidden p-2 text-slate-600 hover:bg-slate-100 rounded-lg min-h-[40px] min-w-[40px] flex items-center justify-center"
-              aria-label="Language"
+              aria-label={uiLang === 'fr' ? 'العربية' : 'Français'}
             >
               <Globe className="w-4 h-4" />
             </button>
             <button
               type="button"
-              onClick={handleSignOut}
-              className="md:hidden p-2 text-slate-600 hover:bg-slate-100 rounded-lg min-h-[40px] min-w-[40px] flex items-center justify-center"
-              aria-label={t.signOut}
+              onClick={() => openNewTicketEditor()}
+              className="sm:hidden inline-flex items-center justify-center w-10 h-10 text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors shrink-0"
+              aria-label={t.newTicketBtn}
             >
-              <LogOut className="w-4 h-4" />
+              <Plus className="w-4.5 h-4.5" />
             </button>
             <button
               type="button"
@@ -2614,7 +2604,7 @@ function WorkspaceApp() {
         </form>
 
         <main
-          className={`flex-1 p-4 pb-24 md:pb-8 sm:p-7 max-w-[1400px] w-full mx-auto ${
+          className={`flex-1 p-3.5 sm:p-7 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-8 max-w-[1400px] w-full mx-auto ${
             printModalTicket || detailTicket ? 'no-print' : 'print-surface'
           }`}
         >
@@ -2979,7 +2969,7 @@ function WorkspaceApp() {
       </div>
 
       {/* Mobile Thumb-Zone Bottom Tab Bar */}
-      <nav className="no-print md:hidden fixed bottom-0 left-0 right-0 z-30 h-16 bg-white/95 backdrop-blur border-t border-slate-200 grid grid-cols-5 items-center">
+      <nav className="no-print md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 grid grid-cols-5 items-stretch pb-[env(safe-area-inset-bottom)]">
         {mobileTabs.map((item) => {
           const Icon = item.icon;
           const active = item.key === 'more' ? mobileMenuOpen : view === item.key;
@@ -2994,10 +2984,13 @@ function WorkspaceApp() {
                   handleNavClick(item.key);
                 }
               }}
-              className={`h-full min-h-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors ${
+              className={`relative h-16 min-h-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors ${
                 active ? 'text-slate-950 font-semibold' : 'text-slate-400'
               }`}
             >
+              {active && (
+                <span className="absolute top-0 inset-x-4 h-0.5 rounded-full bg-slate-950" />
+              )}
               <Icon className="w-5 h-5" />
               <span className="text-[10px] leading-tight whitespace-nowrap">{item.label}</span>
             </button>
@@ -3012,17 +3005,24 @@ function WorkspaceApp() {
           onClick={() => setMobileMenuOpen(false)}
         >
           <div
-            className="w-full bg-white rounded-t-2xl p-5 space-y-4 max-h-[82vh] overflow-y-auto"
+            className="w-full bg-white rounded-t-2xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-4 max-h-[85vh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
+            <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto -mt-1 mb-1" />
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <span className="font-bold text-sm text-slate-950">
-                {uiLang === 'fr' ? 'Tous les modules' : 'جميع الأقسام'}
-              </span>
+              <div className="min-w-0">
+                <div className="font-bold text-sm text-slate-950">
+                  {uiLang === 'fr' ? 'Tous les modules' : 'جميع الأقسام'}
+                </div>
+                <div dir="ltr" className="text-[11px] text-slate-500 truncate rtl:text-right">
+                  {businessRecord?.companyName || user.displayName || user.email}
+                </div>
+              </div>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
-                className="p-1.5 text-slate-500 rounded-lg hover:bg-slate-100"
+                className="p-2 text-slate-500 rounded-lg hover:bg-slate-100 min-h-[40px] min-w-[40px] flex items-center justify-center"
+                aria-label={uiLang === 'fr' ? 'Fermer' : 'إغلاق'}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -3036,17 +3036,58 @@ function WorkspaceApp() {
                     key={item.key}
                     type="button"
                     onClick={() => handleNavClick(item.key)}
-                    className={`flex items-center gap-2.5 p-3 rounded-xl text-xs font-semibold border transition-colors ${
+                    className={`flex items-center justify-between gap-2 p-3 rounded-xl text-xs font-semibold border transition-colors min-h-[46px] ${
                       active
                         ? 'bg-slate-900 text-white border-slate-900'
                         : 'bg-slate-50 text-slate-800 border-slate-200'
                     }`}
                   >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{item.label}</span>
+                    <span className="flex items-center gap-2 min-w-0">
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {item.badge !== undefined && (
+                      <span
+                        className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md tabular-nums shrink-0 ${
+                          item.badgeTone === 'rose'
+                            ? active
+                              ? 'bg-rose-400 text-slate-950'
+                              : 'bg-rose-100 text-rose-800'
+                            : active
+                              ? 'bg-amber-400 text-slate-950'
+                              : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
                   </button>
                 );
               })}
+            </div>
+            <div className="pt-3 border-t border-slate-100 space-y-2">
+              <PWAInstallButton uiLang={uiLang} />
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUiLang(uiLang === 'fr' ? 'ar' : 'fr');
+                    setMobileMenuOpen(false);
+                  }}
+                  className="flex items-center justify-center gap-2 py-2.5 px-3 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 min-h-[42px]"
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  {uiLang === 'fr' ? 'العربية' : 'Français'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="flex items-center justify-center gap-2 py-2.5 px-3 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl hover:bg-red-100 min-h-[42px]"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  {t.signOut}
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -3117,7 +3158,7 @@ function WorkspaceApp() {
 
       {toast && (
         <div
-          className={`no-print fixed bottom-20 md:bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 text-xs font-semibold text-white rounded-lg shadow-lg max-w-[92vw] text-center ${
+          className={`no-print fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 text-xs font-semibold text-white rounded-lg shadow-lg max-w-[92vw] text-center ${
             toast.variant === 'error' ? 'bg-red-700' : 'bg-slate-900'
           }`}
         >
