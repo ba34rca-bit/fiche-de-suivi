@@ -90,6 +90,8 @@ import {
 import {
   addMonthsToIsoDate,
   buildNoteWithTicketRef,
+  compareDatedNewestFirst,
+  compareTicketsNewestFirst,
   extractFicheRefFromQr,
   extractTrackTokenFromQr,
   formatMoney,
@@ -414,11 +416,7 @@ function WorkspaceApp() {
             updatedAt: (raw.updatedAt as ServiceTicketRecord['updatedAt']) ?? null,
           };
         });
-        rows.sort((a, b) => {
-          const timeA = a.createdAt?.toMillis?.() ?? 0;
-          const timeB = b.createdAt?.toMillis?.() ?? 0;
-          return timeB - timeA;
-        });
+        rows.sort(compareTicketsNewestFirst);
         setTickets(rows);
         setTicketsLoading(false);
       },
@@ -445,7 +443,7 @@ function WorkspaceApp() {
           id: docSnap.id,
           ...(docSnap.data() as Omit<ExpenseEntryRecord, 'id'>),
         }));
-        rows.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+        rows.sort(compareDatedNewestFirst);
         setExpenses(rows);
       },
       (error) => {

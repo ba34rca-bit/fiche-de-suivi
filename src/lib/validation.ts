@@ -847,4 +847,29 @@ export function buildNoteWithTicketRef(
   return `${prefix} ${cleanNote}`.slice(0, FIELD_LIMITS.expenseNoteMax);
 }
 
+export function compareTicketsNewestFirst(
+  a: { receivedDate?: string; createdAt?: { toMillis?: () => number } | null; ticketNumber?: string },
+  b: { receivedDate?: string; createdAt?: { toMillis?: () => number } | null; ticketNumber?: string },
+): number {
+  const dateCmp = (b.receivedDate || '').localeCompare(a.receivedDate || '');
+  if (dateCmp !== 0) return dateCmp;
+  const timeA = a.createdAt?.toMillis ? a.createdAt.toMillis() : Number.MAX_SAFE_INTEGER;
+  const timeB = b.createdAt?.toMillis ? b.createdAt.toMillis() : Number.MAX_SAFE_INTEGER;
+  if (timeB !== timeA) return timeB - timeA;
+  return (b.ticketNumber || '').localeCompare(a.ticketNumber || '', undefined, { numeric: true });
+}
+
+export function compareDatedNewestFirst(
+  a: { date?: string; createdAt?: { toMillis?: () => number } | null; id?: string },
+  b: { date?: string; createdAt?: { toMillis?: () => number } | null; id?: string },
+): number {
+  const dateCmp = (b.date || '').localeCompare(a.date || '');
+  if (dateCmp !== 0) return dateCmp;
+  const timeA = a.createdAt?.toMillis ? a.createdAt.toMillis() : Number.MAX_SAFE_INTEGER;
+  const timeB = b.createdAt?.toMillis ? b.createdAt.toMillis() : Number.MAX_SAFE_INTEGER;
+  if (timeB !== timeA) return timeB - timeA;
+  return (b.id || '').localeCompare(a.id || '');
+}
+
+
 

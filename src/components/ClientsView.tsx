@@ -13,7 +13,13 @@ import {
   Users,
 } from 'lucide-react';
 import { getStatusLabel } from '../lib/i18n';
-import { buildMapsHref, buildTelHref, buildWhatsAppUrl, formatMoney } from '../lib/validation';
+import {
+  buildMapsHref,
+  buildTelHref,
+  buildWhatsAppUrl,
+  compareTicketsNewestFirst,
+  formatMoney,
+} from '../lib/validation';
 import type { CurrencyCode, ServiceTicketRecord, UiLang } from '../types';
 
 export interface ClientPrefill {
@@ -90,7 +96,15 @@ export function ClientsView({
         });
       }
     }
-    return Array.from(map.values()).sort((a, b) => b.lastDate.localeCompare(a.lastDate));
+    const list = Array.from(map.values());
+    for (const c of list) {
+      c.tickets.sort(compareTicketsNewestFirst);
+    }
+    return list.sort((a, b) => {
+      const dateCmp = b.lastDate.localeCompare(a.lastDate);
+      if (dateCmp !== 0) return dateCmp;
+      return a.clientName.localeCompare(b.clientName);
+    });
   }, [tickets]);
 
   const filtered = useMemo(() => {

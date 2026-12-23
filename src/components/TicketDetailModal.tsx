@@ -54,6 +54,7 @@ import {
   buildMapsHref,
   buildPublicTrackingUrl,
   buildTelHref,
+  compareDatedNewestFirst,
   formatCurrencyCode,
   formatMoney,
   sanitizeInterventionPayload,
@@ -221,11 +222,7 @@ export function TicketDetailModal({
           id: d.id,
           ...(d.data() as Omit<InterventionEntryRecord, 'id'>),
         }));
-        list.sort((a, b) => {
-          const tA = a.createdAt?.toMillis?.() ?? 0;
-          const tB = b.createdAt?.toMillis?.() ?? 0;
-          return tB - tA;
-        });
+        list.sort(compareDatedNewestFirst);
         setEntries(list);
         setLoadingHistory(false);
       },

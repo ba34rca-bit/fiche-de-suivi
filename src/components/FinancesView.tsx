@@ -17,6 +17,8 @@ import {
   ALLOWED_EXPENSE_CATEGORIES,
   REGEX_PATTERNS,
   buildNoteWithTicketRef,
+  compareDatedNewestFirst,
+  compareTicketsNewestFirst,
   extractLinkedTicketNumber,
   formatCurrencyCode,
   formatMoney,
@@ -218,7 +220,7 @@ export function FinancesView({
     () =>
       tickets
         .filter((t) => (periodPrefix ? (t.receivedDate || '').startsWith(periodPrefix) : true))
-        .sort((a, b) => (b.receivedDate || '').localeCompare(a.receivedDate || '')),
+        .sort(compareTicketsNewestFirst),
     [tickets, periodPrefix],
   );
 
@@ -226,7 +228,7 @@ export function FinancesView({
     () =>
       expenses
         .filter((e) => (periodPrefix ? (e.date || '').startsWith(periodPrefix) : true))
-        .sort((a, b) => (b.date || '').localeCompare(a.date || '')),
+        .sort(compareDatedNewestFirst),
     [expenses, periodPrefix],
   );
 

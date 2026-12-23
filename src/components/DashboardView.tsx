@@ -18,6 +18,7 @@ import { getFriendlyWriteErrorMessage } from '../lib/firebase';
 import { STATUS_META } from '../lib/i18n';
 import {
   addDaysToIsoDate,
+  compareTicketsNewestFirst,
   formatCurrencyCode,
   formatMoney,
   getLocalIsoDate,
@@ -192,9 +193,7 @@ export function DashboardView({
   }, [tickets, expenses, supplierPurchases, inventory, appointments, contracts, currentMonth, today, in14Days]);
 
   const recentTickets = useMemo(() => {
-    const active = tickets.filter((t) => t.status !== 'delivered' && t.status !== 'unrepairable');
-    const rest = tickets.filter((t) => t.status === 'delivered' || t.status === 'unrepairable');
-    return [...active, ...rest].slice(0, 6);
+    return [...tickets].sort(compareTicketsNewestFirst).slice(0, 6);
   }, [tickets]);
 
   const unpaidPurchases = useMemo(

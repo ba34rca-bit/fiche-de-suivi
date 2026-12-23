@@ -20,7 +20,13 @@ import {
 import { exportTicketsToCsv } from '../lib/csv';
 import { STATUS_META, UI_COPY, getStatusLabel } from '../lib/i18n';
 import { CATEGORY_OPTIONS, REFRIGERANT_OPTIONS } from '../lib/presets';
-import { buildMapsHref, buildTelHref, buildWhatsAppUrl, formatMoney } from '../lib/validation';
+import {
+  buildMapsHref,
+  buildTelHref,
+  buildWhatsAppUrl,
+  compareTicketsNewestFirst,
+  formatMoney,
+} from '../lib/validation';
 import type {
   CurrencyCode,
   EquipmentCategory,
@@ -119,7 +125,7 @@ export function TicketListView({
         .join(' ')
         .toLowerCase()
         .includes(q);
-    });
+    }).sort(compareTicketsNewestFirst);
   }, [tickets, search, statusFilter, categoryFilter, gasFilter, unpaidOnly]);
 
   const kpis = useMemo(() => {
