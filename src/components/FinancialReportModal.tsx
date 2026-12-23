@@ -14,6 +14,7 @@ import type {
   ExpenseCategory,
   ExpenseEntryRecord,
   ServiceTicketRecord,
+  TicketStatus,
   UiLang,
 } from '../types';
 import { BrandEmblem } from './BrandEmblem';
@@ -43,6 +44,7 @@ export interface ClientProfitRow {
   profit: number;
   marginPct: number | null;
   currency: CurrencyCode;
+  status?: TicketStatus;
 }
 
 interface FinancialReportModalProps {

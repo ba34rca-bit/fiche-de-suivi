@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { getFriendlyWriteErrorMessage } from '../lib/firebase';
+import { STATUS_META } from '../lib/i18n';
 import {
   ALLOWED_EXPENSE_CATEGORIES,
   REGEX_PATTERNS,
@@ -141,6 +142,7 @@ export function FinancesView({
   const [selectedMonth, setSelectedMonth] = useState<number>(currentMonth); // 0..11
   const [activeTab, setActiveTab] = useState<'profit' | 'overview' | 'income' | 'expenses'>('profit');
   const [profitGroupMode, setProfitGroupMode] = useState<'ticket' | 'client'>('ticket');
+  const [profitStatusScope, setProfitStatusScope] = useState<'delivered' | 'all'>('delivered');
   const [showReportModal, setShowReportModal] = useState(false);
 
   // Add / Edit Expense form state
@@ -252,7 +254,7 @@ export function FinancesView({
     return map;
   }, [expenses]);
 
-  const profitRows: ClientProfitRow[] = useMemo(() => {
+  const allProfitRows: ClientProfitRow[] = useMemo(() => {
     return periodTickets.map((t) => {
       const alloc = allocatedExpensesByTicket.get(t.ticketNumber.toUpperCase()) ?? {
         total: 0,
@@ -275,9 +277,17 @@ export function FinancesView({
         profit,
         marginPct,
         currency: t.currency,
+        status: t.status,
       };
     });
   }, [periodTickets, allocatedExpensesByTicket]);
+
+  const profitRows: ClientProfitRow[] = useMemo(() => {
+    if (profitStatusScope === 'delivered') {
+      return allProfitRows.filter((r) => r.status === 'delivered');
+    }
+    return allProfitRows;
+  }, [allProfitRows, profitStatusScope]);
 
   const groupedClientProfitRows = useMemo(() => {
     const map = new Map<
@@ -343,7 +353,7 @@ export function FinancesView({
       (s, e) => s + (isExcludedFromCaisse(e) ? 0 : e.amount || 0),
       0,
     );
-    const allocatedCost = profitRows.reduce((s, r) => s + r.allocatedCost, 0);
+    const allocatedCost = allProfitRows.reduce((s, r) => s + r.allocatedCost, 0);
     const generalExpenses = periodExpenses.reduce(
       (s, e) =>
         s +
@@ -358,6 +368,35 @@ export function FinancesView({
     const unpaidCount = periodTickets.filter(
       (t) => Math.max(0, (t.estimatedCost || 0) - (t.depositPaid || 0)) > 0,
     ).length;
+
+    // Finished (delivered) services summary — exact final amount, spare parts used, and net profit
+    const deliveredRows = allProfitRows.filter((r) => r.status === 'delivered');
+    const deliveredCount = deliveredRows.length;
+    const deliveredBilled = Number(
+      deliveredRows.reduce((s, r) => s + r.servicePrice, 0).toFixed(2),
+    );
+    const deliveredCollected = Number(
+      deliveredRows.reduce((s, r) => s + r.collected, 0).toFixed(2),
+    );
+    const deliveredBalance = Number(
+      Math.max(0, deliveredBilled - deliveredCollected).toFixed(2),
+    );
+    const deliveredPartsCost = Number(
+      deliveredRows.reduce((s, r) => s + r.allocatedCost, 0).toFixed(2),
+    );
+    const deliveredProfit = Number((deliveredBilled - deliveredPartsCost).toFixed(2));
+    const deliveredMarginPct =
+      deliveredBilled > 0 ? Math.round((deliveredProfit / deliveredBilled) * 100) : null;
+
+    // Pending (unfinished) services context
+    const pendingRows = allProfitRows.filter(
+      (r) => r.status !== 'delivered' && r.status !== 'unrepairable',
+    );
+    const pendingCount = pendingRows.length;
+    const pendingBilled = Number(
+      pendingRows.reduce((s, r) => s + r.servicePrice, 0).toFixed(2),
+    );
+
     return {
       billed,
       collected,
@@ -369,8 +408,40 @@ export function FinancesView({
       netProfitBilled,
       net,
       unpaidCount,
+      deliveredCount,
+      deliveredBilled,
+      deliveredCollected,
+      deliveredBalance,
+      deliveredPartsCost,
+      deliveredProfit,
+      deliveredMarginPct,
+      pendingCount,
+      pendingBilled,
     };
-  }, [periodTickets, periodExpenses, profitRows]);
+  }, [periodTickets, periodExpenses, allProfitRows]);
+
+  const activeServiceSummary = useMemo(() => {
+    if (profitStatusScope === 'delivered') {
+      return {
+        billed: totals.deliveredBilled,
+        collected: totals.deliveredCollected,
+        balance: totals.deliveredBalance,
+        partsCost: totals.deliveredPartsCost,
+        profit: totals.deliveredProfit,
+        marginPct: totals.deliveredMarginPct,
+        count: totals.deliveredCount,
+      };
+    }
+    return {
+      billed: totals.billed,
+      collected: totals.collected,
+      balance: totals.balance,
+      partsCost: totals.allocatedCost,
+      profit: totals.serviceProfit,
+      marginPct: totals.billed > 0 ? Math.round((totals.serviceProfit / totals.billed) * 100) : null,
+      count: allProfitRows.length,
+    };
+  }, [profitStatusScope, totals, allProfitRows.length]);
 
   const monthlyRows: MonthlyBreakdownRow[] = useMemo(() => {
     return Array.from({ length: 12 }, (_, idx) => {
@@ -850,32 +921,83 @@ export function FinancesView({
           </div>
         </div>
 
+        {/* Status Scope Filter Bar (Finished services by default) */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex bg-slate-200/70 p-1 rounded-xl text-xs">
+            <button
+              type="button"
+              onClick={() => setProfitStatusScope('delivered')}
+              className={`px-3 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap ${
+                profitStatusScope === 'delivered'
+                  ? 'bg-white text-slate-950 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {isFr
+                ? `Services terminés (${totals.deliveredCount})`
+                : `الخدمات المنتهية (${totals.deliveredCount})`}
+            </button>
+            <button
+              type="button"
+              onClick={() => setProfitStatusScope('all')}
+              className={`px-3 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap ${
+                profitStatusScope === 'all'
+                  ? 'bg-white text-slate-950 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {isFr
+                ? `Toutes les fiches (${allProfitRows.length})`
+                : `كل الملفات (${allProfitRows.length})`}
+            </button>
+          </div>
+          {profitStatusScope === 'delivered' && totals.pendingCount > 0 && (
+            <div className="text-[11px] text-slate-500">
+              {isFr
+                ? `${totals.pendingCount} fiche(s) en cours (${formatMoney(totals.pendingBilled, currency)}) non incluses dans le bénéfice.`
+                : `${totals.pendingCount} خدمة قيد الإنجاز (${formatMoney(totals.pendingBilled, currency)}) غير محسوبة ضمن الفوائد.`}
+            </div>
+          )}
+        </div>
+
         {/* Executive 4-Column KPI Strip */}
         <div className="bg-white border border-slate-200/90 rounded-2xl grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-slate-200/80 rtl:divide-x-reverse overflow-hidden shadow-2xs">
           <div className="p-5">
             <div className="text-xs font-medium text-slate-500">
-              {isFr ? 'Prix des services' : 'إجمالي ثمن الخدمات'}
+              {profitStatusScope === 'delivered'
+                ? isFr
+                  ? 'Montant final (terminés)'
+                  : 'المبلغ النهائي للخدمات المنتهية'
+                : isFr
+                  ? 'Montant final (tout)'
+                  : 'المبلغ النهائي للخدمات (الكل)'}
             </div>
             <div
               dir="ltr"
               className="font-mono text-2xl font-bold text-slate-950 tabular-nums mt-1.5 rtl:text-right"
             >
-              {formatMoney(totals.billed, currency)}
+              {formatMoney(activeServiceSummary.billed, currency)}
             </div>
             <div dir="ltr" className="text-xs font-mono text-emerald-700 tabular-nums mt-1 rtl:text-right">
-              {isFr ? 'Encaissé :' : 'المحصّل:'} {formatMoney(totals.collected, currency)}
+              {isFr ? 'Encaissé :' : 'المحصّل:'} {formatMoney(activeServiceSummary.collected, currency)}
             </div>
           </div>
 
           <div className="p-5">
             <div className="text-xs font-medium text-slate-500">
-              {isFr ? 'Coûts pièces & frais' : 'تكلفة القطع والمصاريف'}
+              {profitStatusScope === 'delivered'
+                ? isFr
+                  ? 'Pièces utilisées (terminés)'
+                  : 'مبلغ قطع الغيار المستعملة'
+                : isFr
+                  ? 'Coûts pièces & frais (tout)'
+                  : 'تكلفة القطع والمصاريف (الكل)'}
             </div>
             <div
               dir="ltr"
               className="font-mono text-2xl font-bold text-rose-700 tabular-nums mt-1.5 rtl:text-right"
             >
-              {formatMoney(totals.allocatedCost, currency)}
+              {formatMoney(activeServiceSummary.partsCost, currency)}
             </div>
             <div dir="ltr" className="text-xs font-mono text-slate-400 tabular-nums mt-1 rtl:text-right">
               {isFr ? 'Charges générales :' : 'مصاريف عامة:'} {formatMoney(totals.generalExpenses, currency)}
@@ -884,27 +1006,42 @@ export function FinancesView({
 
           <div className="p-5">
             <div className="text-xs font-medium text-slate-500">
-              {isFr ? 'Bénéfice services' : 'ربح الخدمات (بعد القطع)'}
+              {profitStatusScope === 'delivered'
+                ? isFr
+                  ? 'Bénéfice net (terminés)'
+                  : 'صافي الفائدة (الخدمات المنتهية)'
+                : isFr
+                  ? 'Bénéfice services (tout)'
+                  : 'صافي فائدة الخدمات (الكل)'}
             </div>
             <div
               dir="ltr"
               className={`font-mono text-2xl font-bold tabular-nums mt-1.5 rtl:text-right ${
-                totals.serviceProfit < 0 ? 'text-rose-700' : 'text-emerald-700'
+                activeServiceSummary.profit < 0 ? 'text-rose-700' : 'text-emerald-700'
               }`}
             >
-              {formatMoney(totals.serviceProfit, currency)}
+              {formatMoney(activeServiceSummary.profit, currency)}
             </div>
-            <div className="text-xs text-amber-700 mt-1 tabular-nums">
-              {isFr ? 'Reste dû :' : 'الباقي عند الزبائن:'}{' '}
-              <span dir="ltr" className="font-mono font-semibold">
-                {formatMoney(totals.balance, currency)}
-              </span>
+            <div className="text-xs text-slate-500 mt-1 tabular-nums flex flex-wrap items-center gap-x-2">
+              {activeServiceSummary.marginPct !== null && (
+                <span dir="ltr" className="font-mono font-semibold text-slate-700">
+                  {activeServiceSummary.marginPct}%
+                </span>
+              )}
+              {activeServiceSummary.balance > 0 && (
+                <span className="text-amber-700">
+                  {isFr ? 'Reste :' : 'الباقي:'}{' '}
+                  <span dir="ltr" className="font-mono font-semibold">
+                    {formatMoney(activeServiceSummary.balance, currency)}
+                  </span>
+                </span>
+              )}
             </div>
           </div>
 
           <div className="p-5 bg-slate-900 text-white">
             <div className="text-xs font-medium text-slate-300">
-              {isFr ? 'Bénéfice net (caisse)' : 'الصافي (المداخيل − كل المصاريف)'}
+              {isFr ? 'Bénéfice net (caisse)' : 'الصافي بالصندوق (caisse)'}
             </div>
             <div
               dir="ltr"
@@ -915,7 +1052,9 @@ export function FinancesView({
               {formatMoney(totals.net, currency)}
             </div>
             <div dir="ltr" className="text-xs font-mono text-slate-300 tabular-nums mt-1 rtl:text-right">
-              {isFr ? 'Net facturé :' : 'صافي الفوترة:'} {formatMoney(totals.netProfitBilled, currency)}
+              {profitStatusScope === 'delivered' && totals.pendingCount > 0
+                ? `${isFr ? 'En cours' : 'قيد الإنجاز'} (${totals.pendingCount}) : ${formatMoney(totals.pendingBilled, currency)}`
+                : `${isFr ? 'Net facturé :' : 'صافي الفوترة:'} ${formatMoney(totals.netProfitBilled, currency)}`}
             </div>
           </div>
         </div>
@@ -1465,10 +1604,27 @@ export function FinancesView({
 
             <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden">
               {profitRows.length === 0 ? (
-                <div className="p-10 text-center text-sm text-slate-500">
-                  {isFr
-                    ? 'Aucune intervention sur cette période.'
-                    : 'لا توجد خدمات أو تصليحات مسجلة خلال هذه الفترة.'}
+                <div className="p-10 text-center space-y-3">
+                  <div className="text-sm text-slate-500">
+                    {profitStatusScope === 'delivered'
+                      ? isFr
+                        ? 'Aucun service terminé (Livré) sur cette période.'
+                        : 'لا توجد خدمات منتهية (تم التسليم) خلال هذه الفترة.'
+                      : isFr
+                        ? 'Aucune intervention sur cette période.'
+                        : 'لا توجد خدمات أو تصليحات مسجلة خلال هذه الفترة.'}
+                  </div>
+                  {profitStatusScope === 'delivered' && allProfitRows.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setProfitStatusScope('all')}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
+                    >
+                      {isFr
+                        ? `Voir toutes les fiches (${allProfitRows.length})`
+                        : `عرض كل الملفات (${allProfitRows.length})`}
+                    </button>
+                  )}
                 </div>
               ) : profitGroupMode === 'ticket' ? (
                 <>
@@ -1499,8 +1655,15 @@ export function FinancesView({
                                 >
                                   {row.ticketNumber}
                                 </button>
-                                <div className="text-[11px] font-mono text-slate-400 tabular-nums">
-                                  {row.date}
+                                <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                  <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                                    {row.date}
+                                  </span>
+                                  {row.status && (
+                                    <span className={`text-[10px] font-semibold ${STATUS_META[row.status].colorClass}`}>
+                                      · {isFr ? STATUS_META[row.status].fr : STATUS_META[row.status].ar}
+                                    </span>
+                                  )}
                                 </div>
                               </td>
                               <td className="py-3 px-3">
@@ -1548,24 +1711,30 @@ export function FinancesView({
                       <tfoot>
                         <tr className="border-t-2 border-slate-200 bg-slate-50/90 font-mono text-xs font-bold tabular-nums">
                           <td colSpan={2} className="py-3 px-4 font-sans text-slate-900">
-                            {isFr ? 'Total services clients' : 'مجموع خدمات الزبائن'}
+                            {profitStatusScope === 'delivered'
+                              ? isFr
+                                ? `Total services terminés (${activeServiceSummary.count})`
+                                : `مجموع الخدمات المنتهية (${activeServiceSummary.count})`
+                              : isFr
+                                ? `Total services clients (${activeServiceSummary.count})`
+                                : `مجموع خدمات الزبائن (${activeServiceSummary.count})`}
                           </td>
                           <td dir="ltr" className="py-3 px-3 text-end text-slate-950">
-                            {formatMoney(totals.billed, currency)}
+                            {formatMoney(activeServiceSummary.billed, currency)}
                           </td>
                           <td dir="ltr" className="py-3 px-3 text-end text-rose-700">
-                            {formatMoney(totals.allocatedCost, currency)}
+                            {formatMoney(activeServiceSummary.partsCost, currency)}
                           </td>
                           <td
                             dir="ltr"
                             className={`py-3 px-3 text-end ${
-                              totals.serviceProfit < 0 ? 'text-rose-700' : 'text-emerald-700'
+                              activeServiceSummary.profit < 0 ? 'text-rose-700' : 'text-emerald-700'
                             }`}
                           >
-                            {formatMoney(totals.serviceProfit, currency)}
+                            {formatMoney(activeServiceSummary.profit, currency)}
                           </td>
                           <td dir="ltr" className="py-3 px-3 text-end text-slate-700">
-                            {totals.billed > 0 ? `${Math.round((totals.serviceProfit / totals.billed) * 100)}%` : '—'}
+                            {activeServiceSummary.marginPct === null ? '—' : `${activeServiceSummary.marginPct}%`}
                           </td>
                           <td />
                         </tr>
@@ -1672,21 +1841,29 @@ export function FinancesView({
             <div className="bg-slate-50 border border-slate-200/80 rounded-2xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="flex flex-wrap items-center gap-x-5 gap-y-1 font-mono tabular-nums">
                 <span className="text-slate-600">
-                  <span className="font-sans">{isFr ? 'Bénéfice services :' : 'ربح الخدمات:'}</span>{' '}
-                  <strong dir="ltr" className={totals.serviceProfit < 0 ? 'text-rose-700' : 'text-emerald-700'}>
-                    {formatMoney(totals.serviceProfit, currency)}
+                  <span className="font-sans">
+                    {profitStatusScope === 'delivered'
+                      ? isFr ? 'Montant final (terminés) :' : 'المبلغ النهائي (المنتهية):'
+                      : isFr ? 'Montant services :' : 'ثمن الخدمات:'}
+                  </span>{' '}
+                  <strong dir="ltr" className="text-slate-950">
+                    {formatMoney(activeServiceSummary.billed, currency)}
                   </strong>
                 </span>
                 <span className="text-slate-600">
-                  <span className="font-sans">{isFr ? '− Charges générales :' : '− مصاريف المحل العامة:'}</span>{' '}
+                  <span className="font-sans">{isFr ? '− Pièces utilisées :' : '− قطع الغيار:'}</span>{' '}
                   <strong dir="ltr" className="text-rose-700">
-                    {formatMoney(totals.generalExpenses, currency)}
+                    {formatMoney(activeServiceSummary.partsCost, currency)}
                   </strong>
                 </span>
                 <span className="text-slate-900">
-                  <span className="font-sans font-semibold">{isFr ? '= Net facturé :' : '= الصافي بعد كل المصاريف:'}</span>{' '}
-                  <strong dir="ltr" className={totals.netProfitBilled < 0 ? 'text-rose-700' : 'text-slate-950'}>
-                    {formatMoney(totals.netProfitBilled, currency)}
+                  <span className="font-sans font-semibold">
+                    {profitStatusScope === 'delivered'
+                      ? isFr ? '= Bénéfice net (terminés) :' : '= صافي الفائدة (المنتهية):'
+                      : isFr ? '= Bénéfice services :' : '= ربح الخدمات:'}
+                  </span>{' '}
+                  <strong dir="ltr" className={activeServiceSummary.profit < 0 ? 'text-rose-700' : 'text-emerald-700'}>
+                    {formatMoney(activeServiceSummary.profit, currency)}
                   </strong>
                 </span>
               </div>
@@ -2081,14 +2258,14 @@ export function FinancesView({
           currency={currency}
           uiLang={uiLang}
           totals={{
-            billed: totals.billed,
-            collected: totals.collected,
-            balance: totals.balance,
+            billed: activeServiceSummary.billed,
+            collected: activeServiceSummary.collected,
+            balance: activeServiceSummary.balance,
             expenses: totals.expenses,
-            allocatedCost: totals.allocatedCost,
+            allocatedCost: activeServiceSummary.partsCost,
             generalExpenses: totals.generalExpenses,
-            serviceProfit: totals.serviceProfit,
-            netProfitBilled: totals.netProfitBilled,
+            serviceProfit: activeServiceSummary.profit,
+            netProfitBilled: Number((activeServiceSummary.profit - totals.generalExpenses).toFixed(2)),
             net: totals.net,
           }}
           monthlyRows={monthlyRows}
