@@ -20,7 +20,7 @@ export const PRIORITY_LABEL: Record<TicketPriority, { fr: string; ar: string }> 
 
 export const UI_COPY = {
   fr: {
-    brandName: 'Étiquette Pro',
+    brandName: 'ProAirsolutions',
     navFeatures: 'Fonctions',
     navFormats: 'Formats',
     navPreview: 'Aperçu',
@@ -198,7 +198,7 @@ export const UI_COPY = {
     detailSaveEntry: 'Ajouter au suivi',
   },
   ar: {
-    brandName: 'Étiquette Pro',
+    brandName: 'ProAirsolutions',
     navFeatures: 'المزايا',
     navFormats: 'الأحجام',
     navPreview: 'معاينة',

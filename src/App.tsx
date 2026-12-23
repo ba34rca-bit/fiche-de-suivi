@@ -36,7 +36,6 @@ import {
   QrCode,
   RefreshCw,
   Search,
-  Snowflake,
   Truck,
   Users,
   Wallet,
@@ -2412,18 +2411,21 @@ function WorkspaceApp() {
     <div dir={isRtl ? 'rtl' : 'ltr'} className="min-h-screen bg-[#F4F5F7] flex">
       {/* Desktop Sidebar */}
       <aside className="no-print hidden md:flex w-64 shrink-0 bg-white border-e border-slate-200/80 flex-col sticky top-0 h-screen">
-        <div className="h-16 px-5 border-b border-slate-100 flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0 shadow-xs">
-            <Snowflake className="w-4.5 h-4.5" />
-          </div>
-          <div className="min-w-0">
-            <div className="font-display font-bold text-sm tracking-tight text-slate-950 truncate">
-              {t.brandName}
-            </div>
-            <div className="text-[10px] font-medium text-slate-400 truncate">
-              {uiLang === 'fr' ? 'Froid & Climatisation' : 'التبريد والتكييف'}
-            </div>
-          </div>
+        <div className="px-4 py-3 border-b border-slate-100 flex flex-col items-start gap-1">
+          <img
+            src="./assets/aistudio/t_l_chargement_00cc8929.png"
+            alt="ProAirsolutions — Climatisation, Réfrigération, Chauffage"
+            className="h-11 w-auto max-w-full object-contain"
+          />
+          <a
+            href="https://www.frigoriste34.net"
+            target="_blank"
+            rel="noopener noreferrer"
+            dir="ltr"
+            className="text-[11px] font-semibold text-blue-700 hover:underline truncate max-w-full"
+          >
+            www.frigoriste34.net
+          </a>
         </div>
 
         <nav className="flex-1 overflow-y-auto p-3.5 space-y-5">
@@ -2506,9 +2508,22 @@ function WorkspaceApp() {
         {/* Top Bar with Instant N° Fiche Lookup */}
         <header className="no-print h-14 sm:h-16 px-3 sm:px-6 bg-white border-b border-slate-200 flex items-center justify-between gap-3 sticky top-0 z-20">
           <div className="flex items-center gap-3 min-w-0 flex-1 max-w-md">
-            <span className="md:hidden font-display font-bold text-sm text-slate-900 whitespace-nowrap shrink-0">
-              {t.brandName}
-            </span>
+            <div className="md:hidden min-w-0 flex flex-col items-start leading-tight">
+              <img
+                src="./assets/aistudio/t_l_chargement_00cc8929.png"
+                alt="ProAirsolutions"
+                className="h-7 w-auto max-w-[138px] object-contain"
+              />
+              <a
+                href="https://www.frigoriste34.net"
+                target="_blank"
+                rel="noopener noreferrer"
+                dir="ltr"
+                className="block text-[9.5px] font-semibold text-blue-700 hover:underline leading-tight truncate max-w-[138px]"
+              >
+                www.frigoriste34.net
+              </a>
+            </div>
             <form onSubmit={handleQuickLookupSubmit} className="hidden sm:flex items-center gap-1.5 flex-1">
               <div className="relative flex-1">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute top-1/2 -translate-y-1/2 start-2.5 pointer-events-none" />

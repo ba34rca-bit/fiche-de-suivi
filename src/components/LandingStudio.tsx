@@ -46,12 +46,24 @@ export function LandingStudio({
       {/* Top Bar Contract: 3 zones separated by gap-8 */}
       <header className="no-print sticky top-0 z-30 bg-[#F4F5F7]/92 backdrop-blur border-b border-slate-200/80">
         <div className="max-w-[1200px] mx-auto px-6 h-16 flex items-center justify-between gap-8">
-          <a
-            href="#top"
-            className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 font-display"
-          >
-            {t.brandName}
-          </a>
+          <div className="shrink-0 leading-tight flex flex-col items-start">
+            <a href="#top" className="block">
+              <img
+                src="./assets/aistudio/t_l_chargement_00cc8929.png"
+                alt="ProAirsolutions — Climatisation, Réfrigération, Chauffage"
+                className="h-9 sm:h-10 w-auto object-contain"
+              />
+            </a>
+            <a
+              href="https://www.frigoriste34.net"
+              target="_blank"
+              rel="noopener noreferrer"
+              dir="ltr"
+              className="block text-[10px] font-semibold text-blue-700 hover:underline whitespace-nowrap"
+            >
+              www.frigoriste34.net
+            </a>
+          </div>
 
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
             <button
@@ -366,7 +378,22 @@ export function LandingStudio({
 
       <footer className="no-print border-t border-slate-200 mt-8">
         <div className="max-w-[1200px] mx-auto px-6 py-6 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500">
-          <span className="font-display font-semibold text-slate-700">{t.brandName}</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <img
+              src="./assets/aistudio/t_l_chargement_00cc8929.png"
+              alt="ProAirsolutions"
+              className="h-7 w-auto object-contain"
+            />
+            <a
+              href="https://www.frigoriste34.net"
+              target="_blank"
+              rel="noopener noreferrer"
+              dir="ltr"
+              className="text-blue-700 font-semibold hover:underline"
+            >
+              www.frigoriste34.net
+            </a>
+          </div>
           <span>Fiche de suivi · بطاقات متابعة الأجهزة والخدمات</span>
         </div>
       </footer>
