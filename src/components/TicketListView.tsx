@@ -26,6 +26,7 @@ import {
   buildWhatsAppUrl,
   compareTicketsNewestFirst,
   formatMoney,
+  getTicketPriceBreakdown,
 } from '../lib/validation';
 import type {
   CurrencyCode,
@@ -558,6 +559,38 @@ export function TicketListView({
 
                   <p className="text-xs text-slate-600 line-clamp-2">{ticket.reportedIssue}</p>
 
+                  {(() => {
+                    const breakdown = getTicketPriceBreakdown(ticket);
+                    return (
+                      <div className="grid grid-cols-3 gap-2 px-2.5 py-2 bg-slate-50 border border-slate-200/80 rounded-lg text-[10.5px]">
+                        <div className="min-w-0">
+                          <div className="text-slate-500 truncate">
+                            {uiLang === 'fr' ? 'Service' : 'ثمن الخدمة'}
+                          </div>
+                          <div dir="ltr" className="font-mono font-semibold text-slate-900 tabular-nums rtl:text-right">
+                            {formatMoney(breakdown.serviceCost, ticket.currency)}
+                          </div>
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-slate-500 truncate">
+                            {uiLang === 'fr' ? 'Pièces' : 'قطع الغيار'}
+                          </div>
+                          <div dir="ltr" className="font-mono font-semibold text-amber-800 tabular-nums rtl:text-right">
+                            {formatMoney(breakdown.partsCost, ticket.currency)}
+                          </div>
+                        </div>
+                        <div className="min-w-0 text-end">
+                          <div className="text-slate-500 truncate">
+                            {uiLang === 'fr' ? 'Total' : 'الإجمالي'}
+                          </div>
+                          <div dir="ltr" className="font-mono font-bold text-slate-950 tabular-nums">
+                            {formatMoney(ticket.estimatedCost, ticket.currency)}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
                   <div className="grid grid-cols-4 gap-1.5 pt-2 border-t border-slate-100">
                     <button
                       type="button"
@@ -640,7 +673,9 @@ export function TicketListView({
                   <th className="py-2.5 px-3 text-start whitespace-nowrap">{t.colDevice}</th>
                   <th className="py-2.5 px-3 text-start">{t.colIssue}</th>
                   <th className="py-2.5 px-3 text-start whitespace-nowrap">{t.colStatus}</th>
-                  <th className="py-2.5 px-3 text-end whitespace-nowrap">{t.colBalance}</th>
+                  <th className="py-2.5 px-3 text-end whitespace-nowrap">
+                    {uiLang === 'fr' ? 'Service / Pièces / Total' : 'الخدمة / القطع / الإجمالي'}
+                  </th>
                   <th className="py-2.5 px-3 text-start whitespace-nowrap">{t.colDate}</th>
                   <th className="py-2.5 ps-3 pe-4 text-end whitespace-nowrap">{t.colActions}</th>
                 </tr>
@@ -736,12 +771,35 @@ export function TicketListView({
                         )}
                       </td>
                       <td className="py-2.5 px-3 align-middle text-end whitespace-nowrap">
-                        <div dir="ltr" className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
-                          {formatMoney(ticket.estimatedCost, ticket.currency)}
-                        </div>
-                        <div dir="ltr" className="font-mono text-[11px] text-slate-500 tabular-nums">
-                          {uiLang === 'fr' ? 'Reste' : 'باقي'}: {formatMoney(balance, ticket.currency)}
-                        </div>
+                        {(() => {
+                          const breakdown = getTicketPriceBreakdown(ticket);
+                          return (
+                            <div className="space-y-0.5">
+                              <div dir="ltr" className="font-mono text-xs font-bold text-slate-900 tabular-nums">
+                                {formatMoney(ticket.estimatedCost, ticket.currency)}
+                              </div>
+                              <div className="font-mono text-[10.5px] text-slate-600 tabular-nums leading-tight">
+                                <span className="font-sans text-slate-500">
+                                  {uiLang === 'fr' ? 'Service' : 'الخدمة'}:
+                                </span>{' '}
+                                <span dir="ltr" className="font-semibold text-slate-800">
+                                  {formatMoney(breakdown.serviceCost, ticket.currency)}
+                                </span>
+                              </div>
+                              <div className="font-mono text-[10.5px] text-slate-600 tabular-nums leading-tight">
+                                <span className="font-sans text-slate-500">
+                                  {uiLang === 'fr' ? 'Pièces' : 'القطع'}:
+                                </span>{' '}
+                                <span dir="ltr" className="font-semibold text-amber-800">
+                                  {formatMoney(breakdown.partsCost, ticket.currency)}
+                                </span>
+                              </div>
+                              <div dir="ltr" className="font-mono text-[10.5px] text-slate-500 tabular-nums pt-0.5 border-t border-slate-100">
+                                {uiLang === 'fr' ? 'Reste' : 'باقي'}: {formatMoney(balance, ticket.currency)}
+                              </div>
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="py-2.5 px-3 align-middle whitespace-nowrap font-mono text-xs text-slate-600 tabular-nums">
                         {ticket.receivedDate}

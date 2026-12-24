@@ -109,6 +109,8 @@ export interface ServiceTicketData {
   nextMaintenanceDate: string;
   warrantyDays: number;
   warrantyTerms?: string;
+  serviceCost?: number;
+  partsCost?: number;
   estimatedCost: number;
   depositPaid: number;
   currency: CurrencyCode;

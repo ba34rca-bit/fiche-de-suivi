@@ -100,6 +100,7 @@ import {
   generateFallbackTicketNumber,
   generatePublicTrackingToken,
   getLocalIsoDate,
+  getTicketPriceBreakdown,
   sanitizeAppointmentPayload,
   sanitizeBusinessProfilePayload,
   sanitizeContractPayload,
@@ -1164,24 +1165,39 @@ function WorkspaceApp() {
     if (addedAmount <= 0) return;
     const path = `tickets/${ticket.id}`;
     const activeUid = requireUid(path, OperationType.UPDATE);
-    const nextEstimatedRaw = Number(((ticket.estimatedCost || 0) + addedAmount).toFixed(2));
+    const currentSplit = getTicketPriceBreakdown(ticket);
+    const nextPartsRaw = Number((currentSplit.partsCost + addedAmount).toFixed(2));
+    const nextEstimatedRaw = Number((currentSplit.serviceCost + nextPartsRaw).toFixed(2));
     try {
       const { id: _id, createdAt: _c, updatedAt: _u, ...ticketFields } = ticket;
       const clean = sanitizeTicketPayload({
         ...ticketFields,
         ownerId: activeUid,
+        serviceCost: currentSplit.serviceCost,
+        partsCost: nextPartsRaw,
         estimatedCost: nextEstimatedRaw,
       });
       const { ownerId: _o, ticketNumber: _t, ...fullUpdatable } = clean;
       await safeUpdateOrRepairDoc({
         ref: doc(db, 'tickets', ticket.id),
-        patch: { estimatedCost: clean.estimatedCost },
+        patch: {
+          serviceCost: clean.serviceCost,
+          partsCost: clean.partsCost,
+          estimatedCost: clean.estimatedCost,
+        },
         activeUid,
         fullClean: clean,
         fullUpdatable,
       });
       setDetailTicket((prev) =>
-        prev && prev.id === ticket.id ? { ...prev, estimatedCost: clean.estimatedCost } : prev,
+        prev && prev.id === ticket.id
+          ? {
+              ...prev,
+              serviceCost: clean.serviceCost,
+              partsCost: clean.partsCost,
+              estimatedCost: clean.estimatedCost,
+            }
+          : prev,
       );
       const existingSnap = publicSnapshots.find((s) => s.ticketId === ticket.id);
       if (existingSnap && existingSnap.publicEnabled) {

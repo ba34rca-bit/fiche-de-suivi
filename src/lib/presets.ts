@@ -198,6 +198,8 @@ export function createEmptyTicketDraft(
       profile.defaultStickerLang === 'ar'
         ? 'يُعطى الضمان على القطع المغيّرة أو المصلّحة فقط.'
         : 'La garantie couvre uniquement les pièces remplacées ou réparées.',
+    serviceCost: 0,
+    partsCost: 0,
     estimatedCost: 0,
     depositPaid: 0,
     currency: profile.defaultCurrency || 'MAD',
@@ -397,6 +399,14 @@ export function normalizeLegacyTicket(raw: Record<string, unknown>, id: string):
     nextMaintenanceDate: String(raw.nextMaintenanceDate ?? ''),
     warrantyDays: Number(raw.warrantyDays ?? 0),
     warrantyTerms: String(raw.warrantyTerms ?? ''),
+    serviceCost:
+      raw.serviceCost !== undefined && raw.serviceCost !== null && Number.isFinite(Number(raw.serviceCost))
+        ? Number(raw.serviceCost)
+        : undefined,
+    partsCost:
+      raw.partsCost !== undefined && raw.partsCost !== null && Number.isFinite(Number(raw.partsCost))
+        ? Number(raw.partsCost)
+        : undefined,
     estimatedCost: Number(raw.estimatedCost ?? 0),
     depositPaid: Number(raw.depositPaid ?? 0),
     currency: (raw.currency as ServiceTicketData['currency']) ?? 'MAD',

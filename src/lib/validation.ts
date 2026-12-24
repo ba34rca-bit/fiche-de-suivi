@@ -285,6 +285,26 @@ export function sanitizeTicketPayload(input: ServiceTicketData): ServiceTicketDa
     ),
   ).slice(0, FIELD_LIMITS.accessoriesMaxCount);
 
+  const rawEstimated = Number(clampNum(Number(input.estimatedCost), 0, FIELD_LIMITS.costMax).toFixed(2));
+  const hasExplicitService =
+    input.serviceCost !== undefined &&
+    input.serviceCost !== null &&
+    Number.isFinite(Number(input.serviceCost));
+  const hasExplicitParts =
+    input.partsCost !== undefined &&
+    input.partsCost !== null &&
+    Number.isFinite(Number(input.partsCost));
+  const cleanPartsCost = hasExplicitParts
+    ? Number(clampNum(Number(input.partsCost), 0, FIELD_LIMITS.costMax).toFixed(2))
+    : 0;
+  const cleanServiceCost = hasExplicitService
+    ? Number(clampNum(Number(input.serviceCost), 0, FIELD_LIMITS.costMax).toFixed(2))
+    : Number(Math.max(0, rawEstimated - cleanPartsCost).toFixed(2));
+  const cleanEstimatedCost =
+    hasExplicitService || hasExplicitParts
+      ? Number(clampNum(cleanServiceCost + cleanPartsCost, 0, FIELD_LIMITS.costMax).toFixed(2))
+      : rawEstimated;
+
   return {
     ownerId: clampStr(input.ownerId, FIELD_LIMITS.ownerIdMax),
     ticketNumber: cleanTicketNumber,
@@ -315,7 +335,9 @@ export function sanitizeTicketPayload(input: ServiceTicketData): ServiceTicketDa
     nextMaintenanceDate: cleanNextMaint,
     warrantyDays: Math.round(clampNum(Number(input.warrantyDays), 0, FIELD_LIMITS.warrantyDaysMax)),
     warrantyTerms: clampStr(input.warrantyTerms ?? '', FIELD_LIMITS.warrantyNoteMax),
-    estimatedCost: Number(clampNum(Number(input.estimatedCost), 0, FIELD_LIMITS.costMax).toFixed(2)),
+    serviceCost: cleanServiceCost,
+    partsCost: cleanPartsCost,
+    estimatedCost: cleanEstimatedCost,
     depositPaid: Number(clampNum(Number(input.depositPaid), 0, FIELD_LIMITS.costMax).toFixed(2)),
     currency: ALLOWED_CURRENCIES.includes(input.currency) ? input.currency : 'MAD',
     notes: clampStr(input.notes, FIELD_LIMITS.notesMax),
@@ -765,6 +787,36 @@ export function formatMoney(amount: number, currency: CurrencyCode): string {
   const clean = rounded === 0 ? 0 : rounded;
   const formatted = Number.isInteger(clean) ? String(clean) : clean.toFixed(2);
   return `${formatted} ${formatCurrencyCode(currency)}`;
+}
+
+export function getTicketPriceBreakdown(ticket: {
+  estimatedCost?: number;
+  serviceCost?: number;
+  partsCost?: number;
+}): { serviceCost: number; partsCost: number; totalCost: number; hasSplit: boolean } {
+  const estimated = Math.max(0, Number(ticket.estimatedCost ?? 0));
+  const hasService =
+    ticket.serviceCost !== undefined &&
+    ticket.serviceCost !== null &&
+    Number.isFinite(Number(ticket.serviceCost));
+  const hasParts =
+    ticket.partsCost !== undefined &&
+    ticket.partsCost !== null &&
+    Number.isFinite(Number(ticket.partsCost));
+  if (hasService || hasParts) {
+    const partsCost = hasParts ? Math.max(0, Number(Number(ticket.partsCost).toFixed(2))) : 0;
+    const serviceCost = hasService
+      ? Math.max(0, Number(Number(ticket.serviceCost).toFixed(2)))
+      : Math.max(0, Number((estimated - partsCost).toFixed(2)));
+    const totalCost = Number((serviceCost + partsCost).toFixed(2));
+    return { serviceCost, partsCost, totalCost, hasSplit: true };
+  }
+  return {
+    serviceCost: Number(estimated.toFixed(2)),
+    partsCost: 0,
+    totalCost: Number(estimated.toFixed(2)),
+    hasSplit: false,
+  };
 }
 
 export function buildTelHref(phone: string): string {

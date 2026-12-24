@@ -57,6 +57,7 @@ import {
   compareDatedNewestFirst,
   formatCurrencyCode,
   formatMoney,
+  getTicketPriceBreakdown,
   sanitizeInterventionPayload,
 } from '../lib/validation';
 import { buildTicketWhatsAppTemplates } from '../lib/whatsappTemplates';
@@ -660,6 +661,29 @@ export function TicketDetailModal({
                 {ticket.nextMaintenanceDate || '—'}
               </div>
             </div>
+            {(() => {
+              const breakdown = getTicketPriceBreakdown(ticket);
+              return (
+                <>
+                  <div>
+                    <div className="text-slate-500">
+                      {isFr ? 'Prix service' : 'ثمن الخدمة'}
+                    </div>
+                    <div dir="ltr" className="font-mono font-semibold text-slate-900 mt-0.5 rtl:text-right">
+                      {formatMoney(breakdown.serviceCost, ticket.currency)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500">
+                      {isFr ? 'Prix pièces' : 'ثمن قطع الغيار'}
+                    </div>
+                    <div dir="ltr" className="font-mono font-semibold text-amber-800 mt-0.5 rtl:text-right">
+                      {formatMoney(breakdown.partsCost, ticket.currency)}
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
             <div>
               <div className="text-slate-500">{t.estimatedCost}</div>
               <div dir="ltr" className="font-mono font-semibold text-slate-900 mt-0.5 rtl:text-right">

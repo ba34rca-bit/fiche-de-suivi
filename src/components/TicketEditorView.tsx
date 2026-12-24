@@ -28,6 +28,7 @@ import {
   ALLOWED_STICKER_THEMES,
   FIELD_LIMITS,
   formatMoney,
+  getTicketPriceBreakdown,
 } from '../lib/validation';
 import type {
   BusinessProfileData,
@@ -111,8 +112,9 @@ export function TicketEditorView({
   const [autoPriceFromStock, setAutoPriceFromStock] = useState<boolean>(true);
 
   // Split pricing builder: Service (main-d'œuvre) + Parts (pièces) = Total client (estimatedCost)
-  const [serviceAmount, setServiceAmount] = useState<number>(initialDraft.estimatedCost || 0);
-  const [partsAmount, setPartsAmount] = useState<number>(0);
+  const initialSplit = useMemo(() => getTicketPriceBreakdown(initialDraft), [initialDraft]);
+  const [serviceAmount, setServiceAmount] = useState<number>(initialSplit.serviceCost);
+  const [partsAmount, setPartsAmount] = useState<number>(initialSplit.partsCost);
 
   const technicians = useMemo(
     () =>
@@ -126,7 +128,13 @@ export function TicketEditorView({
   );
 
   useEffect(() => {
-    setForm(initialDraft);
+    const split = getTicketPriceBreakdown(initialDraft);
+    setForm({
+      ...initialDraft,
+      serviceCost: split.serviceCost,
+      partsCost: split.partsCost,
+      estimatedCost: Number((split.serviceCost + split.partsCost).toFixed(2)),
+    });
     setAccessoryInput('');
     setError('');
     setFieldErrors({});
@@ -136,8 +144,8 @@ export function TicketEditorView({
     setPickStockId('');
     setPickStockQty(1);
     setAutoPriceFromStock(true);
-    setServiceAmount(initialDraft.estimatedCost || 0);
-    setPartsAmount(0);
+    setServiceAmount(split.serviceCost);
+    setPartsAmount(split.partsCost);
   }, [initialDraft]);
 
   // Keep the displayed N° Fiche and live Bon de Reçu preview strictly sequential
@@ -192,10 +200,13 @@ export function TicketEditorView({
     const nextParts = Number(
       lines.reduce((sum, l) => sum + Math.max(0, l.addedCost || 0), 0).toFixed(2),
     );
+    const cleanService = Number(Math.max(0, serviceAmount).toFixed(2));
     setPartsAmount(nextParts);
     setForm((prev) => ({
       ...prev,
-      estimatedCost: Number((serviceAmount + nextParts).toFixed(2)),
+      serviceCost: cleanService,
+      partsCost: nextParts,
+      estimatedCost: Number((cleanService + nextParts).toFixed(2)),
     }));
   };
 
@@ -263,11 +274,14 @@ export function TicketEditorView({
           );
           if (matchedGas) nextGas = matchedGas;
         }
+        const cleanService = Number(Math.max(0, serviceAmount).toFixed(2));
         return {
           ...prev,
           servicePerformed: nextServicePerformed,
           refrigerantGas: nextGas,
-          estimatedCost: Number((serviceAmount + nextParts).toFixed(2)),
+          serviceCost: cleanService,
+          partsCost: nextParts,
+          estimatedCost: Number((cleanService + nextParts).toFixed(2)),
         };
       });
     } else {
@@ -299,29 +313,38 @@ export function TicketEditorView({
     setUsedStock((prev) => prev.filter((u) => u.item.id !== line.item.id));
     if (line.addedCost > 0) {
       const nextParts = Math.max(0, Number((partsAmount - line.addedCost).toFixed(2)));
+      const cleanService = Number(Math.max(0, serviceAmount).toFixed(2));
       setPartsAmount(nextParts);
       setForm((prev) => ({
         ...prev,
-        estimatedCost: Number((serviceAmount + nextParts).toFixed(2)),
+        serviceCost: cleanService,
+        partsCost: nextParts,
+        estimatedCost: Number((cleanService + nextParts).toFixed(2)),
       }));
     }
   };
 
   const handleServiceAmountChange = (val: number) => {
-    const clean = Math.max(0, val);
+    const clean = Number(Math.max(0, val).toFixed(2));
+    const cleanParts = Number(Math.max(0, partsAmount).toFixed(2));
     setServiceAmount(clean);
     setForm((prev) => ({
       ...prev,
-      estimatedCost: Number((clean + partsAmount).toFixed(2)),
+      serviceCost: clean,
+      partsCost: cleanParts,
+      estimatedCost: Number((clean + cleanParts).toFixed(2)),
     }));
   };
 
   const handlePartsAmountChange = (val: number) => {
-    const clean = Math.max(0, val);
+    const clean = Number(Math.max(0, val).toFixed(2));
+    const cleanService = Number(Math.max(0, serviceAmount).toFixed(2));
     setPartsAmount(clean);
     setForm((prev) => ({
       ...prev,
-      estimatedCost: Number((serviceAmount + clean).toFixed(2)),
+      serviceCost: cleanService,
+      partsCost: clean,
+      estimatedCost: Number((cleanService + clean).toFixed(2)),
     }));
   };
 
@@ -411,8 +434,16 @@ export function TicketEditorView({
       return;
     }
     try {
+      const cleanService = Number(Math.max(0, serviceAmount).toFixed(2));
+      const cleanParts = Number(Math.max(0, partsAmount).toFixed(2));
+      const payloadToSave: ServiceTicketData = {
+        ...form,
+        serviceCost: cleanService,
+        partsCost: cleanParts,
+        estimatedCost: Number((cleanService + cleanParts).toFixed(2)),
+      };
       await onSave(
-        form,
+        payloadToSave,
         printAfter,
         usedStock.length > 0 ? usedStock.map((u) => ({ item: u.item, qty: u.qty })) : undefined,
       );
