@@ -275,19 +275,9 @@ function WorkspaceApp() {
         }
         const snap = await getDoc(ref);
         if (snap.exists()) {
-          const existingData = snap.data() ?? {};
-          const existingOwner = existingData.ownerId;
-          if (existingOwner && existingOwner !== activeUid) {
-            throw err;
-          }
-          const allowedKeys = new Set([...Object.keys(fullClean), 'createdAt', 'updatedAt']);
-          const hasLegacyExtraKeys = Object.keys(existingData).some((key) => !allowedKeys.has(key));
-          // Only delete-and-recreate when the existing doc actually contains obsolete schema keys
-          // that cannot pass hasOnly(). Otherwise preserve the user's document and surface the error.
-          if (!hasLegacyExtraKeys) {
-            throw err;
-          }
-          await deleteDocOfflineSafe(ref);
+          // Never auto-delete an existing user document on update failure, as a subsequent
+          // setDoc failure would permanently lose the record. Surface the error safely instead.
+          throw err;
         }
         await setDocOfflineSafe(ref, {
           ...fullClean,
