@@ -2,20 +2,123 @@ import { initializeApp } from 'firebase/app';
 import {
   GoogleAuthProvider,
   getAuth,
+  onAuthStateChanged,
   signInWithPopup,
   signOut,
 } from 'firebase/auth';
 import {
+  type CollectionReference,
+  type DocumentData,
+  type DocumentReference,
+  type SetOptions,
+  type WriteBatch,
+  deleteDoc,
   doc,
   getDocFromServer,
   getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  setDoc,
+  updateDoc,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+
+function createFirestoreInstance() {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+      },
+      firebaseConfig.firestoreDatabaseId,
+    );
+  } catch (err) {
+    console.warn('Persistent Firestore cache unavailable, falling back to memory cache:', err);
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+}
+
+export const db = createFirestoreInstance();
 export const auth = getAuth(app);
+
+export const GOOGLE_DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.addScope(GOOGLE_DRIVE_SCOPE);
+
+// Strictly in-memory OAuth access token cache for Google Drive (never localStorage/sessionStorage)
+let cachedDriveAccessToken: string | null = null;
+
+// Automatically clear in-memory Drive token when the user signs out
+onAuthStateChanged(auth, (user) => {
+  if (!user) {
+    cachedDriveAccessToken = null;
+  }
+});
+
+export function getDriveAccessToken(): string | null {
+  return cachedDriveAccessToken;
+}
+
+export function clearDriveAccessToken(): void {
+  cachedDriveAccessToken = null;
+}
+
+export function isOffline(): boolean {
+  return typeof navigator !== 'undefined' && !navigator.onLine;
+}
+
+/**
+ * Fires a Firestore write that persists immediately to the IndexedDB local cache.
+ * When offline, Firestore queues the write and keeps the returned promise pending until
+ * the server acknowledges it later; we resolve immediately once queued so the UI never hangs.
+ */
+async function settleOfflineSafe(promise: Promise<void>): Promise<void> {
+  if (isOffline()) {
+    promise.catch((err) => {
+      console.warn('Queued offline write reported error upon sync:', err);
+    });
+    return;
+  }
+  await promise;
+}
+
+export async function setDocOfflineSafe(
+  ref: DocumentReference<DocumentData>,
+  data: DocumentData,
+  options?: SetOptions,
+): Promise<void> {
+  const promise = options ? setDoc(ref, data, options) : setDoc(ref, data);
+  return settleOfflineSafe(promise);
+}
+
+export async function updateDocOfflineSafe(
+  ref: DocumentReference<DocumentData>,
+  data: Record<string, unknown>,
+): Promise<void> {
+  return settleOfflineSafe(updateDoc(ref, data));
+}
+
+export async function deleteDocOfflineSafe(ref: DocumentReference<DocumentData>): Promise<void> {
+  return settleOfflineSafe(deleteDoc(ref));
+}
+
+export async function addDocOfflineSafe(
+  colRef: CollectionReference<DocumentData>,
+  data: DocumentData,
+): Promise<DocumentReference<DocumentData>> {
+  const newRef = doc(colRef);
+  await setDocOfflineSafe(newRef, data);
+  return newRef;
+}
+
+export async function commitBatchOfflineSafe(batch: WriteBatch): Promise<void> {
+  return settleOfflineSafe(batch.commit());
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -115,8 +218,8 @@ export function getFriendlyWriteErrorMessage(error: unknown, uiLang: 'fr' | 'ar'
     lower.includes('failed to fetch')
   ) {
     return uiLang === 'ar'
-      ? 'تعذر الحفظ: تأكد من اتصال الإنترنت وحاول مجدداً.'
-      : 'Échec de l’enregistrement : vérifiez votre connexion internet.';
+      ? 'تعذر الاتصال حالياً: سيتم الحفظ والمزامنة عند عودة الإنترنت.'
+      : 'Connexion indisponible : les données seront synchronisées au retour du réseau.';
   }
   if (lower.includes('quota') || lower.includes('resource-exhausted')) {
     return uiLang === 'ar'
@@ -135,19 +238,41 @@ export function getFriendlyWriteErrorMessage(error: unknown, uiLang: 'fr' | 'ar'
 }
 
 export async function testConnection(): Promise<void> {
+  if (isOffline()) return;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+      console.warn('Firestore client is currently offline; using local cache.');
     }
   }
 }
 
 export async function signInWithGoogle() {
-  return signInWithPopup(auth, googleProvider);
+  const result = await signInWithPopup(auth, googleProvider);
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  if (credential?.accessToken) {
+    cachedDriveAccessToken = credential.accessToken;
+  }
+  return result;
+}
+
+export async function requestGoogleDriveAccessToken(): Promise<string> {
+  const driveProvider = new GoogleAuthProvider();
+  driveProvider.addScope(GOOGLE_DRIVE_SCOPE);
+  if (auth.currentUser?.email) {
+    driveProvider.setCustomParameters({ login_hint: auth.currentUser.email });
+  }
+  const result = await signInWithPopup(auth, driveProvider);
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  if (!credential?.accessToken) {
+    throw new Error('Failed to obtain Google Drive access token.');
+  }
+  cachedDriveAccessToken = credential.accessToken;
+  return credential.accessToken;
 }
 
 export async function signOutUser() {
+  cachedDriveAccessToken = null;
   return signOut(auth);
 }

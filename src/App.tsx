@@ -3,17 +3,13 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   type DocumentData,
   type DocumentReference,
-  addDoc,
   collection,
-  deleteDoc,
   doc,
   getDoc,
   limit,
   onSnapshot,
   query,
   serverTimestamp,
-  setDoc,
-  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
@@ -70,15 +66,21 @@ import { TicketListView } from './components/TicketListView';
 import { allocateNextTicketNumber, computeNextSequentialPreview } from './lib/counters';
 import {
   OperationType,
+  addDocOfflineSafe,
   auth,
+  commitBatchOfflineSafe,
   db,
+  deleteDocOfflineSafe,
   getFriendlyWriteErrorMessage,
   handleFirestoreError,
   isPermissionDeniedError,
+  setDocOfflineSafe,
   signInWithGoogle,
   signOutUser,
   testConnection,
+  updateDocOfflineSafe,
 } from './lib/firebase';
+import type { BackupRestoreCounts, FullBackupPayload } from './lib/googleDriveBackup';
 import { UI_COPY } from './lib/i18n';
 import {
   createDefaultBusinessProfile,
@@ -242,7 +244,7 @@ function WorkspaceApp() {
       fullUpdatable?: Record<string, unknown>;
     }): Promise<{ repaired: boolean }> => {
       try {
-        await updateDoc(ref, {
+        await updateDocOfflineSafe(ref, {
           ...patch,
           updatedAt: serverTimestamp(),
         });
@@ -257,7 +259,7 @@ function WorkspaceApp() {
         }
         if (fullUpdatable) {
           try {
-            await updateDoc(ref, {
+            await updateDocOfflineSafe(ref, {
               ...fullUpdatable,
               updatedAt: serverTimestamp(),
             });
@@ -274,9 +276,9 @@ function WorkspaceApp() {
           if (existingOwner && existingOwner !== activeUid) {
             throw err;
           }
-          await deleteDoc(ref);
+          await deleteDocOfflineSafe(ref);
         }
-        await setDoc(ref, {
+        await setDocOfflineSafe(ref, {
           ...fullClean,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -661,7 +663,7 @@ function WorkspaceApp() {
       const activeSnaps = publicSnapshots.filter((s) => s.publicEnabled);
       for (const snap of activeSnaps) {
         try {
-          await updateDoc(doc(db, 'publicTickets', snap.token), {
+          await updateDocOfflineSafe(doc(db, 'publicTickets', snap.token), {
             companyName: clean.companyName || 'Service Froid & Clim',
             companyPhone: clean.phone,
             companyAddress: clean.address,
@@ -905,7 +907,7 @@ function WorkspaceApp() {
         }
       } else {
         const newRef = doc(collection(db, 'tickets'));
-        await setDoc(newRef, {
+        await setDocOfflineSafe(newRef, {
           ...clean,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -1021,10 +1023,10 @@ function WorkspaceApp() {
     const path = `tickets/${ticket.id}`;
     requireUid(path, OperationType.DELETE);
     try {
-      await deleteDoc(doc(db, 'tickets', ticket.id));
+      await deleteDocOfflineSafe(doc(db, 'tickets', ticket.id));
       const linkedSnap = publicSnapshots.find((s) => s.ticketId === ticket.id);
       if (linkedSnap) {
-        await deleteDoc(doc(db, 'publicTickets', linkedSnap.token));
+        await deleteDocOfflineSafe(doc(db, 'publicTickets', linkedSnap.token));
       }
       setSelectedIds((prev) => prev.filter((id) => id !== ticket.id));
       if (detailTicket?.id === ticket.id) setDetailTicket(null);
@@ -1038,7 +1040,7 @@ function WorkspaceApp() {
     const activeUid = requireUid('expenses', OperationType.CREATE);
     const clean = sanitizeExpensePayload({ ...data, ownerId: activeUid });
     try {
-      await addDoc(collection(db, 'expenses'), {
+      await addDocOfflineSafe(collection(db, 'expenses'), {
         ...clean,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -1069,7 +1071,7 @@ function WorkspaceApp() {
   const handleDeleteExpense = async (expenseId: string) => {
     requireUid(`expenses/${expenseId}`, OperationType.DELETE);
     try {
-      await deleteDoc(doc(db, 'expenses', expenseId));
+      await deleteDocOfflineSafe(doc(db, 'expenses', expenseId));
       showToast(t.savedSuccess);
     } catch (error) {
       notifyWriteError(error, OperationType.DELETE, `expenses/${expenseId}`);
@@ -1236,7 +1238,7 @@ function WorkspaceApp() {
           fullClean: clean,
         });
       } else {
-        await addDoc(collection(db, 'quotes'), {
+        await addDocOfflineSafe(collection(db, 'quotes'), {
           ...clean,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -1251,7 +1253,7 @@ function WorkspaceApp() {
   const handleDeleteQuote = async (quote: QuoteRecord) => {
     requireUid(`quotes/${quote.id}`, OperationType.DELETE);
     try {
-      await deleteDoc(doc(db, 'quotes', quote.id));
+      await deleteDocOfflineSafe(doc(db, 'quotes', quote.id));
       showToast(t.savedSuccess);
     } catch (error) {
       notifyWriteError(error, OperationType.DELETE, `quotes/${quote.id}`);
@@ -1288,7 +1290,7 @@ function WorkspaceApp() {
         currency: quote.currency,
         notes: `Converti depuis devis ${quote.quoteNumber}`,
       });
-      await setDoc(doc(collection(db, 'tickets')), {
+      await setDocOfflineSafe(doc(collection(db, 'tickets')), {
         ...ticketData,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -1373,7 +1375,7 @@ function WorkspaceApp() {
           fullClean: clean,
         });
       } else {
-        await addDoc(collection(db, 'inventory'), {
+        await addDocOfflineSafe(collection(db, 'inventory'), {
           ...clean,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -1388,7 +1390,7 @@ function WorkspaceApp() {
   const handleDeleteInventoryItem = async (item: InventoryItemRecord) => {
     requireUid(`inventory/${item.id}`, OperationType.DELETE);
     try {
-      await deleteDoc(doc(db, 'inventory', item.id));
+      await deleteDocOfflineSafe(doc(db, 'inventory', item.id));
       showToast(t.savedSuccess);
     } catch (error) {
       notifyWriteError(error, OperationType.DELETE, `inventory/${item.id}`);
@@ -1449,7 +1451,7 @@ function WorkspaceApp() {
           true,
         ),
       });
-      await addDoc(collection(db, 'expenses'), {
+      await addDocOfflineSafe(collection(db, 'expenses'), {
         ...cleanExp,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -1550,7 +1552,7 @@ function WorkspaceApp() {
           (uiLang === 'fr' ? 'Vente comptoir depuis Stock' : 'بيع مباشر من المخزون')
         ).slice(0, 240),
       });
-      await setDoc(doc(collection(db, 'tickets')), {
+      await setDocOfflineSafe(doc(collection(db, 'tickets')), {
         ...ticketData,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -1586,7 +1588,7 @@ function WorkspaceApp() {
           fullClean: clean,
         });
       } else {
-        await addDoc(collection(db, 'contracts'), {
+        await addDocOfflineSafe(collection(db, 'contracts'), {
           ...clean,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -1601,7 +1603,7 @@ function WorkspaceApp() {
   const handleDeleteContract = async (contract: MaintenanceContractRecord) => {
     requireUid(`contracts/${contract.id}`, OperationType.DELETE);
     try {
-      await deleteDoc(doc(db, 'contracts', contract.id));
+      await deleteDocOfflineSafe(doc(db, 'contracts', contract.id));
       showToast(t.savedSuccess);
     } catch (error) {
       notifyWriteError(error, OperationType.DELETE, `contracts/${contract.id}`);
@@ -1694,7 +1696,7 @@ function WorkspaceApp() {
           fullClean: clean,
         });
       } else {
-        await addDoc(collection(db, 'appointments'), {
+        await addDocOfflineSafe(collection(db, 'appointments'), {
           ...clean,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -1709,7 +1711,7 @@ function WorkspaceApp() {
   const handleDeleteAppointment = async (appt: AppointmentRecord) => {
     requireUid(`appointments/${appt.id}`, OperationType.DELETE);
     try {
-      await deleteDoc(doc(db, 'appointments', appt.id));
+      await deleteDocOfflineSafe(doc(db, 'appointments', appt.id));
       showToast(t.savedSuccess);
     } catch (error) {
       notifyWriteError(error, OperationType.DELETE, `appointments/${appt.id}`);
@@ -1780,7 +1782,7 @@ function WorkspaceApp() {
           fullClean: payload,
         });
       } else {
-        await setDoc(doc(db, 'publicTickets', token), {
+        await setDocOfflineSafe(doc(db, 'publicTickets', token), {
           ...payload,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -1817,7 +1819,7 @@ function WorkspaceApp() {
           fullUpdatable,
         });
       } else {
-        await updateDoc(doc(db, 'publicTickets', token), {
+        await updateDocOfflineSafe(doc(db, 'publicTickets', token), {
           publicEnabled: false,
           updatedAt: serverTimestamp(),
         });
@@ -1848,7 +1850,7 @@ function WorkspaceApp() {
         showToast(t.savedSuccess);
         return existingId;
       }
-      const created = await addDoc(collection(db, 'suppliers'), {
+      const created = await addDocOfflineSafe(collection(db, 'suppliers'), {
         ...clean,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -1868,7 +1870,7 @@ function WorkspaceApp() {
     const path = `suppliers/${supplier.id}`;
     requireUid(path, OperationType.DELETE);
     try {
-      await deleteDoc(doc(db, 'suppliers', supplier.id));
+      await deleteDocOfflineSafe(doc(db, 'suppliers', supplier.id));
       showToast(t.savedSuccess);
     } catch (error) {
       notifyWriteError(error, OperationType.DELETE, path);
@@ -1892,7 +1894,7 @@ function WorkspaceApp() {
           fullClean: clean,
         });
       } else {
-        await addDoc(collection(db, 'supplierPurchases'), {
+        await addDocOfflineSafe(collection(db, 'supplierPurchases'), {
           ...clean,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -1961,7 +1963,7 @@ function WorkspaceApp() {
     const path = `supplierPurchases/${purchase.id}`;
     requireUid(path, OperationType.DELETE);
     try {
-      await deleteDoc(doc(db, 'supplierPurchases', purchase.id));
+      await deleteDocOfflineSafe(doc(db, 'supplierPurchases', purchase.id));
       showToast(t.savedSuccess);
     } catch (error) {
       notifyWriteError(error, OperationType.DELETE, path);
@@ -1990,7 +1992,7 @@ function WorkspaceApp() {
       notes: '',
     });
     try {
-      const created = await addDoc(collection(db, 'suppliers'), {
+      const created = await addDocOfflineSafe(collection(db, 'suppliers'), {
         ...clean,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -2031,7 +2033,7 @@ function WorkspaceApp() {
       ),
     });
     try {
-      await addDoc(collection(db, 'supplierPurchases'), {
+      await addDocOfflineSafe(collection(db, 'supplierPurchases'), {
         ...clean,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -2142,7 +2144,7 @@ function WorkspaceApp() {
         for (const op of ops.slice(i, i + 400)) {
           batch.set(op.ref, op.data);
         }
-        await batch.commit();
+        await commitBatchOfflineSafe(batch);
       }
       showToast(
         uiLang === 'fr'
@@ -2168,7 +2170,7 @@ function WorkspaceApp() {
           updatedAt: serverTimestamp(),
         });
       }
-      await batch.commit();
+      await commitBatchOfflineSafe(batch);
       showToast(t.savedSuccess);
     } catch (error) {
       notifyWriteError(error, OperationType.WRITE, 'tickets');
@@ -2177,11 +2179,26 @@ function WorkspaceApp() {
     }
   };
 
-  const handleRestoreBackup = async (items: ServiceTicketData[]): Promise<number> => {
-    if (!uid) return 0;
+  const handleRestoreFullBackup = async (
+    payload: FullBackupPayload,
+  ): Promise<BackupRestoreCounts> => {
+    const counts: BackupRestoreCounts = {
+      tickets: 0,
+      inventory: 0,
+      expenses: 0,
+      quotes: 0,
+      contracts: 0,
+      appointments: 0,
+      suppliers: 0,
+      supplierPurchases: 0,
+    };
+    if (!uid) return counts;
+
+    const ops: Array<{ ref: DocumentReference<DocumentData>; data: Record<string, unknown> }> = [];
+
+    // 1. Tickets
     const existingRefs = new Set(tickets.map((item) => item.ticketNumber.toUpperCase()));
-    const toImport: ServiceTicketData[] = [];
-    for (const raw of items) {
+    for (const raw of payload.tickets) {
       if (!raw || typeof raw !== 'object') continue;
       const cleaned = sanitizeTicketPayload({ ...raw, ownerId: uid });
       if (!cleaned.clientName || !cleaned.clientPhone || !cleaned.deviceType || !cleaned.reportedIssue) {
@@ -2189,24 +2206,175 @@ function WorkspaceApp() {
       }
       if (existingRefs.has(cleaned.ticketNumber.toUpperCase())) continue;
       existingRefs.add(cleaned.ticketNumber.toUpperCase());
-      toImport.push(cleaned);
+      ops.push({
+        ref: doc(collection(db, 'tickets')),
+        data: { ...cleaned, createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
+      });
+      counts.tickets += 1;
     }
-    if (toImport.length === 0) return 0;
+
+    // 2. Inventory
+    const existingInvKeys = new Set(
+      inventory.map((it) => `${it.name.trim().toLowerCase()}||${(it.sku || '').trim().toLowerCase()}`),
+    );
+    for (const raw of payload.inventory) {
+      if (!raw || typeof raw !== 'object') continue;
+      const cleaned = sanitizeInventoryItemPayload({ ...raw, ownerId: uid });
+      if (!cleaned.name) continue;
+      const key = `${cleaned.name.trim().toLowerCase()}||${(cleaned.sku || '').trim().toLowerCase()}`;
+      if (existingInvKeys.has(key)) continue;
+      existingInvKeys.add(key);
+      ops.push({
+        ref: doc(collection(db, 'inventory')),
+        data: { ...cleaned, createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
+      });
+      counts.inventory += 1;
+    }
+
+    // 3. Expenses
+    const existingExpKeys = new Set(
+      expenses.map((ex) => `${ex.date}||${ex.label.trim().toLowerCase()}||${ex.amount}`),
+    );
+    for (const raw of payload.expenses) {
+      if (!raw || typeof raw !== 'object') continue;
+      const cleaned = sanitizeExpensePayload({ ...raw, ownerId: uid });
+      if (!cleaned.label || cleaned.amount <= 0) continue;
+      const key = `${cleaned.date}||${cleaned.label.trim().toLowerCase()}||${cleaned.amount}`;
+      if (existingExpKeys.has(key)) continue;
+      existingExpKeys.add(key);
+      ops.push({
+        ref: doc(collection(db, 'expenses')),
+        data: { ...cleaned, createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
+      });
+      counts.expenses += 1;
+    }
+
+    // 4. Quotes
+    const existingQuoteNums = new Set(quotes.map((q) => q.quoteNumber.toUpperCase()));
+    for (const raw of payload.quotes) {
+      if (!raw || typeof raw !== 'object') continue;
+      const cleaned = sanitizeQuotePayload({ ...raw, ownerId: uid });
+      if (!cleaned.clientName) continue;
+      if (existingQuoteNums.has(cleaned.quoteNumber.toUpperCase())) continue;
+      existingQuoteNums.add(cleaned.quoteNumber.toUpperCase());
+      ops.push({
+        ref: doc(collection(db, 'quotes')),
+        data: { ...cleaned, createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
+      });
+      counts.quotes += 1;
+    }
+
+    // 5. Contracts
+    const existingContractNums = new Set(contracts.map((c) => c.contractNumber.toUpperCase()));
+    for (const raw of payload.contracts) {
+      if (!raw || typeof raw !== 'object') continue;
+      const cleaned = sanitizeContractPayload({ ...raw, ownerId: uid });
+      if (!cleaned.clientName) continue;
+      if (existingContractNums.has(cleaned.contractNumber.toUpperCase())) continue;
+      existingContractNums.add(cleaned.contractNumber.toUpperCase());
+      ops.push({
+        ref: doc(collection(db, 'contracts')),
+        data: { ...cleaned, createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
+      });
+      counts.contracts += 1;
+    }
+
+    // 6. Appointments
+    const existingApptKeys = new Set(
+      appointments.map(
+        (a) => `${a.date}||${a.time}||${a.clientName.trim().toLowerCase()}||${a.purpose.trim().toLowerCase()}`,
+      ),
+    );
+    for (const raw of payload.appointments) {
+      if (!raw || typeof raw !== 'object') continue;
+      const cleaned = sanitizeAppointmentPayload({ ...raw, ownerId: uid });
+      if (!cleaned.clientName || !cleaned.date) continue;
+      const key = `${cleaned.date}||${cleaned.time}||${cleaned.clientName.trim().toLowerCase()}||${cleaned.purpose.trim().toLowerCase()}`;
+      if (existingApptKeys.has(key)) continue;
+      existingApptKeys.add(key);
+      ops.push({
+        ref: doc(collection(db, 'appointments')),
+        data: { ...cleaned, createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
+      });
+      counts.appointments += 1;
+    }
+
+    // 7. Suppliers (track name -> id mapping so restored purchases stay linked)
+    const supplierIdByName = new Map<string, string>();
+    for (const s of suppliers) {
+      const k = s.name.trim().toLowerCase();
+      if (k) supplierIdByName.set(k, s.id);
+    }
+    for (const raw of payload.suppliers) {
+      if (!raw || typeof raw !== 'object') continue;
+      const cleaned = sanitizeSupplierPayload({ ...raw, ownerId: uid });
+      const key = cleaned.name.trim().toLowerCase();
+      if (!key || supplierIdByName.has(key)) continue;
+      const supRef = doc(collection(db, 'suppliers'));
+      supplierIdByName.set(key, supRef.id);
+      ops.push({
+        ref: supRef,
+        data: { ...cleaned, createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
+      });
+      counts.suppliers += 1;
+    }
+
+    // 8. Supplier Purchases
+    const existingPurKeys = new Set(
+      supplierPurchases.map(
+        (p) => `${p.date}||${p.supplierName.trim().toLowerCase()}||${p.partName.trim().toLowerCase()}||${p.totalAmount}`,
+      ),
+    );
+    for (const raw of payload.supplierPurchases) {
+      if (!raw || typeof raw !== 'object') continue;
+      const supKey = (raw.supplierName || '').trim().toLowerCase();
+      const mappedSupplierId = supplierIdByName.get(supKey) || raw.supplierId || 'unknown';
+      const cleaned = sanitizeSupplierPurchasePayload({
+        ...raw,
+        ownerId: uid,
+        supplierId: mappedSupplierId,
+      });
+      if (!cleaned.partName || !cleaned.supplierName) continue;
+      const key = `${cleaned.date}||${cleaned.supplierName.trim().toLowerCase()}||${cleaned.partName.trim().toLowerCase()}||${cleaned.totalAmount}`;
+      if (existingPurKeys.has(key)) continue;
+      existingPurKeys.add(key);
+      ops.push({
+        ref: doc(collection(db, 'supplierPurchases')),
+        data: { ...cleaned, createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
+      });
+      counts.supplierPurchases += 1;
+    }
+
     const chunkSize = 400;
-    for (let i = 0; i < toImport.length; i += chunkSize) {
+    for (let i = 0; i < ops.length; i += chunkSize) {
       const batch = writeBatch(db);
-      for (const item of toImport.slice(i, i + chunkSize)) {
-        const ref = doc(collection(db, 'tickets'));
-        batch.set(ref, {
-          ...item,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+      for (const op of ops.slice(i, i + chunkSize)) {
+        batch.set(op.ref, op.data);
       }
-      await batch.commit();
+      await commitBatchOfflineSafe(batch);
     }
-    showToast(t.savedSuccess);
-    return toImport.length;
+
+    if (ops.length > 0) {
+      showToast(t.savedSuccess);
+    }
+    return counts;
+  };
+
+  const handleRestoreBackup = async (items: ServiceTicketData[]): Promise<number> => {
+    const counts = await handleRestoreFullBackup({
+      app: 'ProAirsolutions',
+      version: 3,
+      exportedAt: new Date().toISOString(),
+      tickets: items,
+      inventory: [],
+      expenses: [],
+      quotes: [],
+      contracts: [],
+      appointments: [],
+      suppliers: [],
+      supplierPurchases: [],
+    });
+    return counts.tickets;
   };
 
   const handleQuickLookupSubmit = (e: FormEvent) => {
@@ -2904,6 +3072,7 @@ function WorkspaceApp() {
               supplierPurchases={supplierPurchases}
               onViewTicket={(ticket) => setDetailTicket(ticket)}
               onRestoreBackup={handleRestoreBackup}
+              onRestoreFullBackup={handleRestoreFullBackup}
               onOpenStock={() => setView('inventory')}
               onOpenContracts={() => setView('contracts')}
               onOpenUnpaidSuppliers={() => {

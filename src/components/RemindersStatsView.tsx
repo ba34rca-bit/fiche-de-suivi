@@ -15,8 +15,16 @@ import {
   Upload,
   Wallet,
 } from 'lucide-react';
+import {
+  type BackupRestoreCounts,
+  type FullBackupPayload,
+  buildBackupFileName,
+  buildFullBackupPayload,
+  parseFullBackupPayload,
+} from '../lib/googleDriveBackup';
 import { CATEGORY_OPTIONS } from '../lib/presets';
 import { buildFicheDeepLink, buildWhatsAppUrl, formatMoney, getLocalIsoDate } from '../lib/validation';
+import { GoogleDriveBackupCard } from './GoogleDriveBackupCard';
 import type {
   AppointmentRecord,
   BusinessProfileData,
@@ -47,6 +55,7 @@ interface RemindersStatsViewProps {
   supplierPurchases?: SupplierPurchaseRecord[];
   onViewTicket: (ticket: ServiceTicketRecord) => void;
   onRestoreBackup: (items: ServiceTicketData[]) => Promise<number>;
+  onRestoreFullBackup?: (payload: FullBackupPayload) => Promise<BackupRestoreCounts>;
   onOpenStock?: () => void;
   onOpenContracts?: () => void;
   onOpenUnpaidSuppliers?: () => void;
@@ -85,6 +94,7 @@ export function RemindersStatsView({
   supplierPurchases = [],
   onViewTicket,
   onRestoreBackup,
+  onRestoreFullBackup,
   onOpenStock,
   onOpenContracts,
   onOpenUnpaidSuppliers,
@@ -195,30 +205,26 @@ export function RemindersStatsView({
     return { total, count: rows.length, rows: rows.slice(0, 12) };
   }, [supplierPurchases, todayIso]);
 
-  const handleExportJson = () => {
-    const stripMeta = <T extends { id?: string; createdAt?: unknown; updatedAt?: unknown }>(
-      arr: T[],
-    ) => arr.map(({ id: _id, createdAt: _c, updatedAt: _u, ...rest }) => rest);
-
-    const payload = {
-      app: 'EtiquettePro',
-      version: 3,
-      exportedAt: new Date().toISOString(),
+  const buildPayload = () =>
+    buildFullBackupPayload({
       business,
-      tickets: stripMeta(tickets),
-      inventory: stripMeta(inventory),
-      expenses: stripMeta(expenses),
-      quotes: stripMeta(quotes),
-      contracts: stripMeta(contracts),
-      appointments: stripMeta(appointments),
-      suppliers: stripMeta(suppliers),
-      supplierPurchases: stripMeta(supplierPurchases),
-    };
+      tickets,
+      inventory,
+      expenses,
+      quotes,
+      contracts,
+      appointments,
+      suppliers,
+      supplierPurchases,
+    });
+
+  const handleExportJson = () => {
+    const payload = buildPayload();
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `etiquette-pro-backup-${getLocalIsoDate()}.json`;
+    link.download = buildBackupFileName();
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -238,17 +244,35 @@ export function RemindersStatsView({
     setBackupStatus('');
     try {
       const text = await file.text();
-      const parsed = JSON.parse(text) as { tickets?: unknown[] };
-      if (!Array.isArray(parsed.tickets)) {
+      const parsed = parseFullBackupPayload(JSON.parse(text));
+      if (!parsed) {
         setBackupStatus(isFr ? 'Fichier JSON invalide.' : 'ملف النسخة الاحتياطية غير صالح.');
         return;
       }
-      const added = await onRestoreBackup(parsed.tickets as ServiceTicketData[]);
-      setBackupStatus(
-        isFr
-          ? `${added} nouvelle(s) fiche(s) restaurée(s) (les doublons ont été ignorés).`
-          : `تمت استعادة ${added} بطاقة جديدة (مع تجاهل المكررة).`,
-      );
+      if (onRestoreFullBackup) {
+        const counts = await onRestoreFullBackup(parsed);
+        const total =
+          counts.tickets +
+          counts.inventory +
+          counts.expenses +
+          counts.quotes +
+          counts.contracts +
+          counts.appointments +
+          counts.suppliers +
+          counts.supplierPurchases;
+        setBackupStatus(
+          isFr
+            ? `${total} élément(s) restauré(s) (${counts.tickets} fiches, ${counts.inventory} stock, ${counts.expenses} dépenses, ${counts.suppliers} fournisseurs). Doublons ignorés.`
+            : `تمت استعادة ${total} عنصر (${counts.tickets} بطاقة، ${counts.inventory} مخزون، ${counts.expenses} مصروف، ${counts.suppliers} مورد) مع تجاهل المكررة.`,
+        );
+      } else {
+        const added = await onRestoreBackup(parsed.tickets);
+        setBackupStatus(
+          isFr
+            ? `${added} nouvelle(s) fiche(s) restaurée(s) (les doublons ont été ignorés).`
+            : `تمت استعادة ${added} بطاقة جديدة (مع تجاهل المكررة).`,
+        );
+      }
     } catch {
       setBackupStatus(isFr ? 'Impossible de lire ce fichier.' : 'تعذّر قراءة هذا الملف.');
     } finally {
@@ -356,6 +380,15 @@ export function RemindersStatsView({
         <div className="px-4 py-2.5 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg">
           {backupStatus}
         </div>
+      )}
+
+      {onRestoreFullBackup && (
+        <GoogleDriveBackupCard
+          uiLang={uiLang}
+          buildPayload={buildPayload}
+          onRestoreFullBackup={onRestoreFullBackup}
+          onStatusMessage={setBackupStatus}
+        />
       )}
 
       {/* Compact KPI Row */}

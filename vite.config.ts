@@ -16,8 +16,8 @@ export default defineConfig(() => {
         includeAssets: [],
         manifest: {
           id: './',
-          name: 'Étiquette Pro — Froid & Climatisation',
-          short_name: 'ÉtiquettePro',
+          name: 'ProAirsolutions — Froid & Climatisation',
+          short_name: 'ProAir',
           description:
             'Fiches de suivi, petites étiquettes QR et archive mobile/PC pour installation et maintenance froid & climatisation.',
           theme_color: '#1D4ED8',
@@ -51,7 +51,22 @@ export default defineConfig(() => {
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           globIgnores: ['**/assets/aistudio/**'],
+          navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
+            {
+              urlPattern: /\/assets\/aistudio\/.*\.(?:png|jpe?g|svg|webp)$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'proair-brand-assets-cache',
+                expiration: {
+                  maxEntries: 20,
+                  maxAgeSeconds: 60 * 60 * 24 * 90,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',

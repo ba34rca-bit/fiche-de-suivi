@@ -1,8 +1,6 @@
 import { type ChangeEvent, type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  addDoc,
   collection,
-  deleteDoc,
   doc,
   limit,
   onSnapshot,
@@ -32,7 +30,9 @@ import {
 } from 'lucide-react';
 import {
   OperationType,
+  addDocOfflineSafe,
   db,
+  deleteDocOfflineSafe,
   getFriendlyWriteErrorMessage,
   handleFirestoreError,
 } from '../lib/firebase';
@@ -350,7 +350,7 @@ export function TicketDetailModal({
         technician: entryTechnician || ticket.technicianName || '',
         cost: entryCost,
       });
-      await addDoc(collection(db, 'tickets', ticket.id, 'interventions'), {
+      await addDocOfflineSafe(collection(db, 'tickets', ticket.id, 'interventions'), {
         ...payload,
         createdAt: serverTimestamp(),
       });
@@ -406,7 +406,7 @@ export function TicketDetailModal({
 
   const handleDeleteEntry = async (entryId: string) => {
     try {
-      await deleteDoc(doc(db, 'tickets', ticket.id, 'interventions', entryId));
+      await deleteDocOfflineSafe(doc(db, 'tickets', ticket.id, 'interventions', entryId));
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `${subPath}/${entryId}`);
     }

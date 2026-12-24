@@ -1,6 +1,15 @@
-import { deleteDoc, doc, getDoc, runTransaction, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, getDoc, runTransaction, serverTimestamp } from 'firebase/firestore';
 import type { EquipmentCategory, NumberingMode, TicketCounterData } from '../types';
-import { OperationType, auth, db, handleFirestoreError, isPermissionDeniedError } from './firebase';
+import {
+  OperationType,
+  auth,
+  db,
+  deleteDocOfflineSafe,
+  handleFirestoreError,
+  isOffline,
+  isPermissionDeniedError,
+  setDocOfflineSafe,
+} from './firebase';
 import { CATEGORY_CODE_PREFIX, formatSequentialNumber } from './validation';
 
 const CATEGORY_FIELD_MAP: Record<
@@ -96,6 +105,22 @@ export async function allocateNextTicketNumber(
   const ref = doc(db, 'counters', uid);
   const path = `counters/${uid}`;
 
+  // Fast-path when offline: Firestore transactions require a server round-trip.
+  // Queue a local counter update and return immediately from existing ticket numbers.
+  if (isOffline()) {
+    const prefix = getActivePrefix(mode, customPrefix, category);
+    const existingMax = getMaxExistingSequence(existingTicketNumbers, prefix);
+    const base = createEmptyCounter(uid);
+    const nextVal = existingMax + 1;
+    if (mode === 'category') {
+      base[CATEGORY_FIELD_MAP[category]] = nextVal;
+    } else {
+      base.seq = nextVal;
+    }
+    void setDocOfflineSafe(ref, { ...base, updatedAt: serverTimestamp() }, { merge: true });
+    return { allocated: formatSequentialNumber(prefix, nextVal), counter: base };
+  }
+
   try {
     return await runTransaction(db, async (tx) => {
       const snap = await tx.get(ref);
@@ -161,9 +186,9 @@ export async function allocateNextTicketNumber(
         try {
           const snap = await getDoc(ref);
           if (snap.exists() && (!snap.data()?.ownerId || snap.data()?.ownerId === uid)) {
-            await deleteDoc(ref);
+            await deleteDocOfflineSafe(ref);
           }
-          await setDoc(ref, { ...base, updatedAt: serverTimestamp() });
+          await setDocOfflineSafe(ref, { ...base, updatedAt: serverTimestamp() });
         } catch {
           // Best-effort counter repair; keep local allocation so ticket save proceeds
         }
