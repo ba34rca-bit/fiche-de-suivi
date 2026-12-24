@@ -99,6 +99,21 @@ export function buildFullBackupPayload(params: {
 }
 
 export function parseFullBackupPayload(raw: unknown): FullBackupPayload | null {
+  if (Array.isArray(raw)) {
+    return {
+      app: 'ProAirsolutions',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      tickets: raw as ServiceTicketData[],
+      inventory: [],
+      expenses: [],
+      quotes: [],
+      contracts: [],
+      appointments: [],
+      suppliers: [],
+      supplierPurchases: [],
+    };
+  }
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Partial<FullBackupPayload>;
   if (!Array.isArray(obj.tickets)) return null;
@@ -200,25 +215,28 @@ export async function findOrCreateBackupFolder(token: string): Promise<string> {
 
 export async function listDriveBackups(token: string): Promise<DriveBackupFile[]> {
   const folderId = await findOrCreateBackupFolder(token);
-  const q = `'${escapeDriveQueryValue(folderId)}' in parents and trashed = false and mimeType = 'application/json'`;
-  const url = `${DRIVE_API_BASE}/files?q=${encodeURIComponent(q)}&orderBy=modifiedTime%20desc&fields=files(id,name,modifiedTime,size,description)&pageSize=50&spaces=drive`;
+  const q = `'${escapeDriveQueryValue(folderId)}' in parents and trashed = false`;
+  const url = `${DRIVE_API_BASE}/files?q=${encodeURIComponent(q)}&orderBy=modifiedTime%20desc&fields=files(id,name,mimeType,modifiedTime,size,description)&pageSize=50&spaces=drive`;
   const res = await driveFetch(url, token);
   const data = (await res.json()) as {
     files?: Array<{
       id: string;
       name: string;
+      mimeType?: string;
       modifiedTime?: string;
       size?: string;
       description?: string;
     }>;
   };
-  return (data.files ?? []).map((f) => ({
-    id: f.id,
-    name: f.name,
-    modifiedTime: f.modifiedTime ?? '',
-    size: Number(f.size ?? 0),
-    description: f.description,
-  }));
+  return (data.files ?? [])
+    .filter((f) => f.mimeType === 'application/json' || f.name.toLowerCase().endsWith('.json'))
+    .map((f) => ({
+      id: f.id,
+      name: f.name,
+      modifiedTime: f.modifiedTime ?? '',
+      size: Number(f.size ?? 0),
+      description: f.description,
+    }));
 }
 
 export async function uploadDriveBackup(
@@ -290,7 +308,8 @@ export async function downloadDriveBackup(
     `${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}?alt=media`,
     token,
   );
-  const json = (await res.json()) as unknown;
+  const text = (await res.text()).replace(/^\uFEFF/, '');
+  const json = JSON.parse(text) as unknown;
   const parsed = parseFullBackupPayload(json);
   if (!parsed) {
     throw new Error('Invalid backup format.');

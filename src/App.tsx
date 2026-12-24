@@ -2250,7 +2250,11 @@ function WorkspaceApp() {
     };
     if (!uid) return counts;
 
-    const ops: Array<{ ref: DocumentReference<DocumentData>; data: Record<string, unknown> }> = [];
+    const ops: Array<{
+      kind: keyof BackupRestoreCounts;
+      ref: DocumentReference<DocumentData>;
+      data: Record<string, unknown>;
+    }> = [];
 
     // 1. Tickets
     const existingRefs = new Set(tickets.map((item) => item.ticketNumber.toUpperCase()));
@@ -2263,10 +2267,10 @@ function WorkspaceApp() {
       if (existingRefs.has(cleaned.ticketNumber.toUpperCase())) continue;
       existingRefs.add(cleaned.ticketNumber.toUpperCase());
       ops.push({
+        kind: 'tickets',
         ref: doc(collection(db, 'tickets')),
         data: { ...cleaned, createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
       });
-      counts.tickets += 1;
     }
 
     // 2. Inventory
@@ -2281,10 +2285,10 @@ function WorkspaceApp() {
       if (existingInvKeys.has(key)) continue;
       existingInvKeys.add(key);
       ops.push({
+        kind: 'inventory',
         ref: doc(collection(db, 'inventory')),
         data: { ...cleaned, createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
       });
-      counts.inventory += 1;
     }
 
     // 3. Expenses
@@ -2299,10 +2303,10 @@ function WorkspaceApp() {
       if (existingExpKeys.has(key)) continue;
       existingExpKeys.add(key);
       ops.push({
+        kind: 'expenses',
         ref: doc(collection(db, 'expenses')),
         data: { ...cleaned, createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
       });
-      counts.expenses += 1;
     }
 
     // 4. Quotes
@@ -2314,10 +2318,10 @@ function WorkspaceApp() {
       if (existingQuoteNums.has(cleaned.quoteNumber.toUpperCase())) continue;
       existingQuoteNums.add(cleaned.quoteNumber.toUpperCase());
       ops.push({
+        kind: 'quotes',
         ref: doc(collection(db, 'quotes')),
         data: { ...cleaned, createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
       });
-      counts.quotes += 1;
     }
 
     // 5. Contracts
@@ -2329,10 +2333,10 @@ function WorkspaceApp() {
       if (existingContractNums.has(cleaned.contractNumber.toUpperCase())) continue;
       existingContractNums.add(cleaned.contractNumber.toUpperCase());
       ops.push({
+        kind: 'contracts',
         ref: doc(collection(db, 'contracts')),
         data: { ...cleaned, createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
       });
-      counts.contracts += 1;
     }
 
     // 6. Appointments
@@ -2344,15 +2348,15 @@ function WorkspaceApp() {
     for (const raw of payload.appointments) {
       if (!raw || typeof raw !== 'object') continue;
       const cleaned = sanitizeAppointmentPayload({ ...raw, ownerId: uid });
-      if (!cleaned.clientName || !cleaned.date) continue;
+      if (!cleaned.clientName || !cleaned.date || !cleaned.purpose) continue;
       const key = `${cleaned.date}||${cleaned.time}||${cleaned.clientName.trim().toLowerCase()}||${cleaned.purpose.trim().toLowerCase()}`;
       if (existingApptKeys.has(key)) continue;
       existingApptKeys.add(key);
       ops.push({
+        kind: 'appointments',
         ref: doc(collection(db, 'appointments')),
         data: { ...cleaned, createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
       });
-      counts.appointments += 1;
     }
 
     // 7. Suppliers (track name -> id mapping so restored purchases stay linked)
@@ -2369,10 +2373,10 @@ function WorkspaceApp() {
       const supRef = doc(collection(db, 'suppliers'));
       supplierIdByName.set(key, supRef.id);
       ops.push({
+        kind: 'suppliers',
         ref: supRef,
         data: { ...cleaned, createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
       });
-      counts.suppliers += 1;
     }
 
     // 8. Supplier Purchases
@@ -2384,7 +2388,9 @@ function WorkspaceApp() {
     for (const raw of payload.supplierPurchases) {
       if (!raw || typeof raw !== 'object') continue;
       const supKey = (raw.supplierName || '').trim().toLowerCase();
-      const mappedSupplierId = supplierIdByName.get(supKey) || raw.supplierId || 'unknown';
+      const rawSupId = String(raw.supplierId || '').trim();
+      const safeRawSupId = /^[a-zA-Z0-9_-]{1,128}$/.test(rawSupId) ? rawSupId : 'unknown';
+      const mappedSupplierId = supplierIdByName.get(supKey) || safeRawSupId;
       const cleaned = sanitizeSupplierPurchasePayload({
         ...raw,
         ownerId: uid,
@@ -2395,23 +2401,61 @@ function WorkspaceApp() {
       if (existingPurKeys.has(key)) continue;
       existingPurKeys.add(key);
       ops.push({
+        kind: 'supplierPurchases',
         ref: doc(collection(db, 'supplierPurchases')),
         data: { ...cleaned, createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
       });
-      counts.supplierPurchases += 1;
     }
 
+    let failedCount = 0;
+    let firstError: unknown = null;
     const chunkSize = 400;
     for (let i = 0; i < ops.length; i += chunkSize) {
+      const slice = ops.slice(i, i + chunkSize);
       const batch = writeBatch(db);
-      for (const op of ops.slice(i, i + chunkSize)) {
+      for (const op of slice) {
         batch.set(op.ref, op.data);
       }
-      await commitBatchOfflineSafe(batch);
+      try {
+        await commitBatchOfflineSafe(batch);
+        for (const op of slice) {
+          counts[op.kind] += 1;
+        }
+      } catch (batchErr) {
+        console.warn('Batch restore failed, retrying per document:', batchErr);
+        for (const op of slice) {
+          try {
+            await setDocOfflineSafe(op.ref, op.data);
+            counts[op.kind] += 1;
+          } catch (itemErr) {
+            failedCount += 1;
+            if (!firstError) firstError = itemErr;
+            console.warn(`Restore skipped invalid ${op.kind} doc (${op.ref.path}):`, itemErr);
+          }
+        }
+      }
     }
 
-    if (ops.length > 0) {
-      showToast(t.savedSuccess);
+    const totalRestored =
+      counts.tickets +
+      counts.inventory +
+      counts.expenses +
+      counts.quotes +
+      counts.contracts +
+      counts.appointments +
+      counts.suppliers +
+      counts.supplierPurchases;
+
+    if (totalRestored > 0) {
+      showToast(
+        failedCount > 0
+          ? uiLang === 'fr'
+            ? `${totalRestored} élément(s) restauré(s) (${failedCount} ignoré(s)).`
+            : `تمت استعادة ${totalRestored} عنصر (تم تجاهل ${failedCount} عنصر غير صالح).`
+          : t.savedSuccess,
+      );
+    } else if (failedCount > 0 && firstError) {
+      throw firstError;
     }
     return counts;
   };

@@ -17,6 +17,7 @@ import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import {
   clearDriveAccessToken,
   getDriveAccessToken,
+  getFriendlyWriteErrorMessage,
   requestGoogleDriveAccessToken,
 } from '../lib/firebase';
 import {
@@ -309,14 +310,18 @@ export function GoogleDriveBackupCard({
         onStatusMessage?.(msg);
       }
     } catch (err) {
-      if (err instanceof DriveApiError && err.status === 401) {
-        handleAuthError();
+      if (err instanceof DriveApiError) {
+        if (err.status === 401) {
+          handleAuthError();
+        } else {
+          setErrorMsg(
+            isFr
+              ? `Erreur Google Drive (${err.status}) : ${err.message}`
+              : `خطأ من Google Drive (${err.status}): ${err.message}`,
+          );
+        }
       } else {
-        setErrorMsg(
-          isFr
-            ? 'L’opération sur Google Drive a échoué. Veuillez réessayer.'
-            : 'تعذّر تنفيذ العملية على Google Drive. يرجى المحاولة مجدداً.',
-        );
+        setErrorMsg(getFriendlyWriteErrorMessage(err, uiLang));
       }
     } finally {
       setBusyAction(null);

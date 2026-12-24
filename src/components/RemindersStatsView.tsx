@@ -16,6 +16,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { type BackupMetaState, recordBackupCompleted } from '../lib/backupMeta';
+import { getFriendlyWriteErrorMessage } from '../lib/firebase';
 import {
   type BackupRestoreCounts,
   type FullBackupPayload,
@@ -248,10 +249,16 @@ export function RemindersStatsView({
     setRestoring(true);
     setBackupStatus('');
     try {
-      const text = await file.text();
-      const parsed = parseFullBackupPayload(JSON.parse(text));
+      let parsed: FullBackupPayload | null = null;
+      try {
+        const text = (await file.text()).replace(/^\uFEFF/, '');
+        parsed = parseFullBackupPayload(JSON.parse(text));
+      } catch {
+        setBackupStatus(isFr ? 'Impossible de lire ce fichier JSON.' : 'تعذّر قراءة ملف JSON هذا.');
+        return;
+      }
       if (!parsed) {
-        setBackupStatus(isFr ? 'Fichier JSON invalide.' : 'ملف النسخة الاحتياطية غير صالح.');
+        setBackupStatus(isFr ? 'Format de fichier JSON invalide.' : 'صيغة ملف النسخة الاحتياطية غير صالحة.');
         return;
       }
       if (onRestoreFullBackup) {
@@ -266,9 +273,13 @@ export function RemindersStatsView({
           counts.suppliers +
           counts.supplierPurchases;
         setBackupStatus(
-          isFr
-            ? `${total} élément(s) restauré(s) (${counts.tickets} fiches, ${counts.inventory} stock, ${counts.expenses} dépenses, ${counts.suppliers} fournisseurs). Doublons ignorés.`
-            : `تمت استعادة ${total} عنصر (${counts.tickets} بطاقة، ${counts.inventory} مخزون، ${counts.expenses} مصروف، ${counts.suppliers} مورد) مع تجاهل المكررة.`,
+          total === 0
+            ? isFr
+              ? 'Aucune nouvelle donnée à restaurer (tous les éléments existaient déjà).'
+              : 'لا توجد بيانات جديدة للاستعادة (جميع العناصر موجودة بالفعل).'
+            : isFr
+              ? `${total} élément(s) restauré(s) (${counts.tickets} fiches, ${counts.inventory} stock, ${counts.expenses} dépenses, ${counts.suppliers} fournisseurs). Doublons ignorés.`
+              : `تمت استعادة ${total} عنصر (${counts.tickets} بطاقة، ${counts.inventory} مخزون، ${counts.expenses} مصروف، ${counts.suppliers} مورد) مع تجاهل المكررة.`,
         );
       } else {
         const added = await onRestoreBackup(parsed.tickets);
@@ -278,8 +289,8 @@ export function RemindersStatsView({
             : `تمت استعادة ${added} بطاقة جديدة (مع تجاهل المكررة).`,
         );
       }
-    } catch {
-      setBackupStatus(isFr ? 'Impossible de lire ce fichier.' : 'تعذّر قراءة هذا الملف.');
+    } catch (err) {
+      setBackupStatus(getFriendlyWriteErrorMessage(err, uiLang));
     } finally {
       setRestoring(false);
     }
