@@ -3471,11 +3471,12 @@ function WorkspaceApp() {
               onOpenBatchPrint={() => setView('batch')}
               onOpenBusinessProfile={() => setView('business')}
               onStatusChange={handleStatusChange}
-              onCollectBalance={handleCollectBalance}
+              onCollectBalance={isTechnicianView ? undefined : handleCollectBalance}
               onDeleteTicket={handleDeleteTicket}
               onCreateWarrantyTicket={openWarrantyTicket}
               onLoadSamples={handleLoadSamples}
               loadingSamples={loadingSamples}
+              isTechnicianMode={isTechnicianView}
             />
           )}
 
