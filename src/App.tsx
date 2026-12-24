@@ -19,9 +19,11 @@ import {
   CalendarClock,
   CalendarDays,
   ClipboardList,
+  Eye,
   FileSignature,
   FileSpreadsheet,
   Globe,
+  HardHat,
   LayoutDashboard,
   LayoutGrid,
   LogOut,
@@ -32,6 +34,8 @@ import {
   QrCode,
   RefreshCw,
   Search,
+  ShieldCheck,
+  ShieldOff,
   Truck,
   Users,
   Wallet,
@@ -60,9 +64,11 @@ import { QrScannerView } from './components/QrScannerView';
 import { QuotesView } from './components/QuotesView';
 import { RemindersStatsView } from './components/RemindersStatsView';
 import { SuppliersView } from './components/SuppliersView';
+import { TechniciansView } from './components/TechniciansView';
 import { TicketDetailModal } from './components/TicketDetailModal';
 import { TicketEditorView } from './components/TicketEditorView';
 import { TicketListView } from './components/TicketListView';
+import { type BackupMetaState, loadBackupMeta, snoozeBackupReminder } from './lib/backupMeta';
 import { allocateNextTicketNumber, computeNextSequentialPreview } from './lib/counters';
 import {
   OperationType,
@@ -98,6 +104,7 @@ import {
   formatMoney,
   generateFallbackTicketNumber,
   generatePublicTrackingToken,
+  generateTeamInviteCode,
   getLocalIsoDate,
   sanitizeAppointmentPayload,
   sanitizeBusinessProfilePayload,
@@ -108,6 +115,8 @@ import {
   sanitizeQuotePayload,
   sanitizeSupplierPayload,
   sanitizeSupplierPurchasePayload,
+  sanitizeTeamMemberPayload,
+  sanitizeTechnicianPayload,
   sanitizeTicketPayload,
 } from './lib/validation';
 import type {
@@ -132,9 +141,14 @@ import type {
   SupplierPurchaseData,
   SupplierPurchaseRecord,
   SupplierRecord,
+  TeamMemberRecord,
+  TeamMemberStatus,
+  TechnicianData,
+  TechnicianRecord,
   TicketCounterData,
   TicketStatus,
   UiLang,
+  UserRoleData,
   WorkspaceView,
 } from './types';
 
@@ -156,6 +170,18 @@ function WorkspaceApp() {
   const [appointments, setAppointments] = useState<AppointmentRecord[]>([]);
   const [suppliers, setSuppliers] = useState<SupplierRecord[]>([]);
   const [supplierPurchases, setSupplierPurchases] = useState<SupplierPurchaseRecord[]>([]);
+  const [technicians, setTechnicians] = useState<TechnicianRecord[]>([]);
+  const [teamMembers, setTeamMembers] = useState<TeamMemberRecord[]>([]);
+  const [userRole, setUserRole] = useState<UserRoleData | null>(null);
+  const [roleLoaded, setRoleLoaded] = useState(false);
+  const [roleRevoked, setRoleRevoked] = useState(false);
+  const [previewTechName, setPreviewTechName] = useState<string | null>(null);
+  const [joinInviteCode, setJoinInviteCode] = useState<string | null>(null);
+  const [joinInviteData, setJoinInviteData] = useState<TeamMemberRecord | null>(null);
+  const [joinLoading, setJoinLoading] = useState(false);
+  const [joinError, setJoinError] = useState('');
+  const [joiningTeam, setJoiningTeam] = useState(false);
+  const [backupMeta, setBackupMeta] = useState<BackupMetaState>(() => loadBackupMeta());
   const [suppliersLaunch, setSuppliersLaunch] = useState<{
     tab?: 'purchases' | 'suppliers';
     statusFilter?: SupplierPaymentStatus | 'all' | 'due';
@@ -179,6 +205,9 @@ function WorkspaceApp() {
   const [publicTrackToken, setPublicTrackToken] = useState<string | null>(null);
   const [standaloneLabelsMode, setStandaloneLabelsMode] = useState(false);
   const [agendaPrefill, setAgendaPrefill] = useState<Partial<AppointmentData> | null>(null);
+
+  const isRealTechnician = Boolean(userRole);
+  const isTechnicianView = isRealTechnician || Boolean(previewTechName);
 
   const pendingDeepLinkRef = useRef<string | null>(null);
   const quickLookupInputRef = useRef<HTMLInputElement | null>(null);
@@ -303,6 +332,13 @@ function WorkspaceApp() {
     if (ficheParam) {
       pendingDeepLinkRef.current = extractFicheRefFromQr(ficheParam);
     }
+    const joinParam = params.get('join');
+    if (joinParam) {
+      const cleanCode = joinParam.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 32);
+      if (cleanCode.startsWith('TEAM-')) {
+        setJoinInviteCode(cleanCode);
+      }
+    }
   }, []);
 
   useEffect(() => {
@@ -331,19 +367,131 @@ function WorkspaceApp() {
     return unsub;
   }, []);
 
+  // Resolve signed-in user role (Manager vs. active invited Technician)
   useEffect(() => {
     if (!authReady || !uid) {
-      setBusinessRecord(null);
+      setUserRole(null);
+      setRoleRevoked(false);
+      setRoleLoaded(false);
+      setPreviewTechName(null);
       return;
     }
     let cancelled = false;
-    const loadProfile = async () => {
-      const path = `businessProfiles/${uid}`;
+    setRoleLoaded(false);
+    const loadRole = async () => {
       try {
-        const snap = await getDoc(doc(db, 'businessProfiles', uid));
+        const roleSnap = await getDoc(doc(db, 'userRoles', uid));
+        if (cancelled) return;
+        if (roleSnap.exists()) {
+          const data = roleSnap.data() as Partial<UserRoleData>;
+          if (data.role === 'technician' && data.ownerId && data.inviteCode && data.technicianName) {
+            try {
+              const memberSnap = await getDoc(doc(db, 'teamMembers', data.inviteCode));
+              if (cancelled) return;
+              if (
+                memberSnap.exists() &&
+                memberSnap.data()?.status === 'active' &&
+                memberSnap.data()?.memberUid === uid
+              ) {
+                setUserRole({
+                  uid,
+                  ownerId: data.ownerId,
+                  role: 'technician',
+                  technicianName: data.technicianName,
+                  companyName: data.companyName || 'ProAirsolutions',
+                  inviteCode: data.inviteCode,
+                });
+                setRoleRevoked(false);
+                setView('tickets');
+              } else {
+                setUserRole(null);
+                setRoleRevoked(true);
+              }
+            } catch {
+              setUserRole(null);
+              setRoleRevoked(true);
+            }
+          } else {
+            setUserRole(null);
+            setRoleRevoked(false);
+          }
+        } else {
+          setUserRole(null);
+          setRoleRevoked(false);
+        }
+      } catch {
+        if (!cancelled) {
+          setUserRole(null);
+          setRoleRevoked(false);
+        }
+      } finally {
+        if (!cancelled) setRoleLoaded(true);
+      }
+    };
+    void loadRole();
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, uid]);
+
+  // Load ?join=CODE team invite details when signed in
+  useEffect(() => {
+    if (!authReady || !uid || !joinInviteCode) {
+      setJoinInviteData(null);
+      setJoinError('');
+      return;
+    }
+    let cancelled = false;
+    setJoinLoading(true);
+    setJoinError('');
+    const loadInvite = async () => {
+      try {
+        const snap = await getDoc(doc(db, 'teamMembers', joinInviteCode));
+        if (cancelled) return;
+        if (!snap.exists()) {
+          setJoinInviteData(null);
+          setJoinError(
+            uiLang === 'fr'
+              ? 'Invitation introuvable ou expirée.'
+              : 'رابط الدعوة غير موجود أو منتهي الصلاحية.',
+          );
+          return;
+        }
+        const raw = snap.data() as Omit<TeamMemberRecord, 'inviteCode'>;
+        setJoinInviteData({ inviteCode: snap.id, ...raw });
+      } catch {
+        if (!cancelled) {
+          setJoinInviteData(null);
+          setJoinError(
+            uiLang === 'fr'
+              ? 'Impossible d’ouvrir cette invitation. Vérifiez que vous êtes connecté avec l’adresse e-mail invitée.'
+              : 'تعذّر فتح الدعوة. تأكد أنك مسجل الدخول بنفس البريد الإلكتروني الذي تمت دعوته.',
+          );
+        }
+      } finally {
+        if (!cancelled) setJoinLoading(false);
+      }
+    };
+    void loadInvite();
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, uid, joinInviteCode, uiLang]);
+
+  useEffect(() => {
+    if (!authReady || !uid || !roleLoaded || roleRevoked) {
+      setBusinessRecord(null);
+      return;
+    }
+    const targetOwnerId = userRole ? userRole.ownerId : uid;
+    let cancelled = false;
+    const loadProfile = async () => {
+      const path = `businessProfiles/${targetOwnerId}`;
+      try {
+        const snap = await getDoc(doc(db, 'businessProfiles', targetOwnerId));
         if (!cancelled && snap.exists()) {
           const raw = snap.data() as Partial<BusinessProfileRecord>;
-          const defaults = createDefaultBusinessProfile(uid);
+          const defaults = createDefaultBusinessProfile(targetOwnerId);
           setBusinessRecord({
             ...defaults,
             ...raw,
@@ -354,18 +502,18 @@ function WorkspaceApp() {
           });
         }
       } catch (error) {
-        reportSyncError(error, OperationType.GET, path);
+        if (!userRole) reportSyncError(error, OperationType.GET, path);
       }
     };
     loadProfile();
     return () => {
       cancelled = true;
     };
-  }, [authReady, uid, reportSyncError]);
+  }, [authReady, uid, roleLoaded, roleRevoked, userRole, reportSyncError]);
 
-  // Live subscription to per-user sequential numbering counter (1 tiny doc)
+  // Live subscription to per-user sequential numbering counter (Manager only)
   useEffect(() => {
-    if (!authReady || !uid) {
+    if (!authReady || !uid || !roleLoaded || isRealTechnician || roleRevoked) {
       setTicketCounter(null);
       return;
     }
@@ -394,17 +542,24 @@ function WorkspaceApp() {
       },
     );
     return unsubscribe;
-  }, [authReady, uid, reportSyncError]);
+  }, [authReady, uid, roleLoaded, isRealTechnician, roleRevoked, reportSyncError]);
 
   useEffect(() => {
-    if (!authReady || !uid) {
+    if (!authReady || !uid || !roleLoaded || roleRevoked) {
       setTickets([]);
       setTicketsLoading(false);
       return;
     }
     setTicketsLoading(true);
     const path = 'tickets';
-    const q = query(collection(db, path), where('ownerId', '==', uid), limit(200));
+    const q = userRole
+      ? query(
+          collection(db, path),
+          where('ownerId', '==', userRole.ownerId),
+          where('technicianName', '==', userRole.technicianName),
+          limit(200),
+        )
+      : query(collection(db, path), where('ownerId', '==', uid), limit(200));
     const unsubscribe = onSnapshot(
       q,
       (snapshot) => {
@@ -427,11 +582,39 @@ function WorkspaceApp() {
       },
     );
     return unsubscribe;
-  }, [authReady, uid, reportSyncError]);
+  }, [authReady, uid, roleLoaded, roleRevoked, userRole, reportSyncError]);
 
-  // Subscribe to per-user business expenses for Finances & accounting
+  // Subscribe to Appointments (scoped for technicians)
   useEffect(() => {
-    if (!authReady || !uid) {
+    if (!authReady || !uid || !roleLoaded || roleRevoked) {
+      setAppointments([]);
+      return;
+    }
+    const q = userRole
+      ? query(
+          collection(db, 'appointments'),
+          where('ownerId', '==', userRole.ownerId),
+          where('technician', '==', userRole.technicianName),
+          limit(200),
+        )
+      : query(collection(db, 'appointments'), where('ownerId', '==', uid), limit(300));
+    const unsubAppts = onSnapshot(
+      q,
+      (snap) => {
+        const rows = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<AppointmentRecord, 'id'>),
+        }));
+        setAppointments(rows);
+      },
+      (err) => reportSyncError(err, OperationType.LIST, 'appointments'),
+    );
+    return unsubAppts;
+  }, [authReady, uid, roleLoaded, roleRevoked, userRole, reportSyncError]);
+
+  // Subscribe to Manager-only business expenses
+  useEffect(() => {
+    if (!authReady || !uid || !roleLoaded || isRealTechnician || roleRevoked) {
       setExpenses([]);
       return;
     }
@@ -452,17 +635,18 @@ function WorkspaceApp() {
       },
     );
     return unsubscribe;
-  }, [authReady, uid, reportSyncError]);
+  }, [authReady, uid, roleLoaded, isRealTechnician, roleRevoked, reportSyncError]);
 
-  // Subscribe to Quotes, Inventory, Contracts, Appointments & Public Tracking links
+  // Subscribe to Manager-only collections (Quotes, Inventory, Contracts, Suppliers, Technicians, Team, Public Links)
   useEffect(() => {
-    if (!authReady || !uid) {
+    if (!authReady || !uid || !roleLoaded || isRealTechnician || roleRevoked) {
       setQuotes([]);
       setInventory([]);
       setContracts([]);
-      setAppointments([]);
       setSuppliers([]);
       setSupplierPurchases([]);
+      setTechnicians([]);
+      setTeamMembers([]);
       setPublicSnapshots([]);
       return;
     }
@@ -499,17 +683,6 @@ function WorkspaceApp() {
       },
       (err) => reportSyncError(err, OperationType.LIST, 'contracts'),
     );
-    const unsubAppts = onSnapshot(
-      query(collection(db, 'appointments'), where('ownerId', '==', uid), limit(300)),
-      (snap) => {
-        const rows = snap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<AppointmentRecord, 'id'>),
-        }));
-        setAppointments(rows);
-      },
-      (err) => reportSyncError(err, OperationType.LIST, 'appointments'),
-    );
     const unsubSuppliers = onSnapshot(
       query(collection(db, 'suppliers'), where('ownerId', '==', uid), limit(300)),
       (snap) => {
@@ -534,6 +707,30 @@ function WorkspaceApp() {
       },
       (err) => reportSyncError(err, OperationType.LIST, 'supplierPurchases'),
     );
+    const unsubTechnicians = onSnapshot(
+      query(collection(db, 'technicians'), where('ownerId', '==', uid), limit(100)),
+      (snap) => {
+        const rows = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<TechnicianRecord, 'id'>),
+        }));
+        rows.sort((a, b) => a.name.localeCompare(b.name));
+        setTechnicians(rows);
+      },
+      (err) => reportSyncError(err, OperationType.LIST, 'technicians'),
+    );
+    const unsubTeam = onSnapshot(
+      query(collection(db, 'teamMembers'), where('ownerId', '==', uid), limit(100)),
+      (snap) => {
+        const rows = snap.docs.map((d) => ({
+          inviteCode: d.id,
+          ...(d.data() as Omit<TeamMemberRecord, 'inviteCode'>),
+        }));
+        rows.sort((a, b) => a.technicianName.localeCompare(b.technicianName));
+        setTeamMembers(rows);
+      },
+      (err) => reportSyncError(err, OperationType.LIST, 'teamMembers'),
+    );
     const unsubPublic = onSnapshot(
       query(collection(db, 'publicTickets'), where('ownerId', '==', uid), limit(200)),
       (snap) => {
@@ -549,12 +746,13 @@ function WorkspaceApp() {
       unsubQuotes();
       unsubInv();
       unsubContracts();
-      unsubAppts();
       unsubSuppliers();
       unsubSupplierPurchases();
+      unsubTechnicians();
+      unsubTeam();
       unsubPublic();
     };
-  }, [authReady, uid, reportSyncError]);
+  }, [authReady, uid, roleLoaded, isRealTechnician, roleRevoked, reportSyncError]);
 
   const handleLookupByRef = useCallback(
     (rawRef: string) => {
@@ -594,12 +792,27 @@ function WorkspaceApp() {
   }, [uid, ticketsLoading, handleLookupByRef]);
 
   const effectiveBusiness: BusinessProfileData = useMemo(() => {
-    if (businessRecord) {
-      const { createdAt: _c, updatedAt: _u, ...rest } = businessRecord;
-      return rest;
+    const base = businessRecord
+      ? (() => {
+          const { createdAt: _c, updatedAt: _u, ...rest } = businessRecord;
+          return rest;
+        })()
+      : createDefaultBusinessProfile(userRole ? userRole.ownerId : (uid ?? 'owner'));
+    const mergedMap = new Map<string, string>();
+    for (const n of base.technicians ?? []) {
+      const k = n.trim().toLowerCase();
+      if (k && !mergedMap.has(k)) mergedMap.set(k, n.trim());
     }
-    return createDefaultBusinessProfile(uid ?? 'owner');
-  }, [businessRecord, uid]);
+    for (const tech of technicians) {
+      if (!tech.active) continue;
+      const k = tech.name.trim().toLowerCase();
+      if (k && !mergedMap.has(k)) mergedMap.set(k, tech.name.trim());
+    }
+    return {
+      ...base,
+      technicians: Array.from(mergedMap.values()),
+    };
+  }, [businessRecord, uid, userRole, technicians]);
 
   const handleSignIn = async () => {
     setAuthError('');
@@ -952,6 +1165,14 @@ function WorkspaceApp() {
     const path = `tickets/${ticket.id}`;
     const activeUid = requireUid(path, OperationType.UPDATE);
     try {
+      if (isRealTechnician) {
+        await updateDocOfflineSafe(doc(db, 'tickets', ticket.id), {
+          status: nextStatus,
+          updatedAt: serverTimestamp(),
+        });
+        showToast(t.savedSuccess);
+        return;
+      }
       const { id: _id, createdAt: _c, updatedAt: _u, ...ticketFields } = ticket;
       const clean = sanitizeTicketPayload({
         ...ticketFields,
@@ -1721,6 +1942,18 @@ function WorkspaceApp() {
   const handleSetAppointmentStatus = async (appt: AppointmentRecord, status: AppointmentStatus) => {
     const path = `appointments/${appt.id}`;
     const activeUid = requireUid(path, OperationType.UPDATE);
+    if (isRealTechnician) {
+      try {
+        await updateDocOfflineSafe(doc(db, 'appointments', appt.id), {
+          status,
+          updatedAt: serverTimestamp(),
+        });
+        showToast(t.savedSuccess);
+      } catch (error) {
+        notifyWriteError(error, OperationType.UPDATE, path);
+      }
+      return;
+    }
     const { id: _id, createdAt: _c, updatedAt: _u, ...apptFields } = appt;
     const clean = sanitizeAppointmentPayload({
       ...apptFields,
@@ -1739,6 +1972,141 @@ function WorkspaceApp() {
       showToast(t.savedSuccess);
     } catch (error) {
       notifyWriteError(error, OperationType.UPDATE, path);
+    }
+  };
+
+  // --- Technicians, Commissions & Team RBAC Handlers ---
+  const handleSaveTechnician = async (
+    data: Omit<TechnicianData, 'ownerId'>,
+    existingId?: string,
+  ) => {
+    const path = existingId ? `technicians/${existingId}` : 'technicians';
+    const activeUid = requireUid(path, existingId ? OperationType.UPDATE : OperationType.CREATE);
+    const clean = sanitizeTechnicianPayload({ ...data, ownerId: activeUid });
+    if (existingId) {
+      await updateDocOfflineSafe(doc(db, 'technicians', existingId), {
+        name: clean.name,
+        phone: clean.phone,
+        email: clean.email,
+        specialty: clean.specialty,
+        commissionType: clean.commissionType,
+        commissionRate: clean.commissionRate,
+        active: clean.active,
+        notes: clean.notes,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDocOfflineSafe(doc(collection(db, 'technicians')), {
+        ...clean,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  };
+
+  const handleDeleteTechnician = async (tech: TechnicianRecord) => {
+    const path = `technicians/${tech.id}`;
+    requireUid(path, OperationType.DELETE);
+    try {
+      await deleteDocOfflineSafe(doc(db, 'technicians', tech.id));
+      showToast(t.savedSuccess);
+    } catch (error) {
+      notifyWriteError(error, OperationType.DELETE, path);
+    }
+  };
+
+  const handleCreateTeamInvite = async (email: string, technicianName: string): Promise<string> => {
+    const activeUid = requireUid('teamMembers', OperationType.CREATE);
+    const code = generateTeamInviteCode();
+    const clean = sanitizeTeamMemberPayload({
+      ownerId: activeUid,
+      email,
+      technicianName,
+      companyName: effectiveBusiness.companyName || 'ProAirsolutions',
+      role: 'technician',
+      status: 'invited',
+      memberUid: '',
+    });
+    await setDocOfflineSafe(doc(db, 'teamMembers', code), {
+      ...clean,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return code;
+  };
+
+  const handleUpdateTeamMemberStatus = async (
+    member: TeamMemberRecord,
+    status: TeamMemberStatus,
+  ) => {
+    const path = `teamMembers/${member.inviteCode}`;
+    requireUid(path, OperationType.UPDATE);
+    try {
+      await updateDocOfflineSafe(doc(db, 'teamMembers', member.inviteCode), {
+        status,
+        updatedAt: serverTimestamp(),
+      });
+      showToast(t.savedSuccess);
+    } catch (error) {
+      notifyWriteError(error, OperationType.UPDATE, path);
+    }
+  };
+
+  const handleDeleteTeamMember = async (member: TeamMemberRecord) => {
+    const path = `teamMembers/${member.inviteCode}`;
+    requireUid(path, OperationType.DELETE);
+    try {
+      await deleteDocOfflineSafe(doc(db, 'teamMembers', member.inviteCode));
+      showToast(t.savedSuccess);
+    } catch (error) {
+      notifyWriteError(error, OperationType.DELETE, path);
+    }
+  };
+
+  const handleAcceptTeamInvite = async () => {
+    if (!uid || !joinInviteData || !joinInviteCode) return;
+    setJoiningTeam(true);
+    setJoinError('');
+    try {
+      await updateDocOfflineSafe(doc(db, 'teamMembers', joinInviteCode), {
+        status: 'active',
+        memberUid: uid,
+        updatedAt: serverTimestamp(),
+      });
+      const rolePayload: UserRoleData = {
+        uid,
+        ownerId: joinInviteData.ownerId,
+        role: 'technician',
+        technicianName: joinInviteData.technicianName,
+        companyName: joinInviteData.companyName || 'ProAirsolutions',
+        inviteCode: joinInviteCode,
+      };
+      await setDocOfflineSafe(doc(db, 'userRoles', uid), {
+        ...rolePayload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      const url = new URL(window.location.href);
+      url.searchParams.delete('join');
+      window.history.replaceState({}, '', url.toString());
+      setJoinInviteCode(null);
+      setJoinInviteData(null);
+      setUserRole(rolePayload);
+      setRoleRevoked(false);
+      setView('tickets');
+      showToast(
+        uiLang === 'fr'
+          ? `Bienvenue ${rolePayload.technicianName} !`
+          : `مرحباً ${rolePayload.technicianName}! تم تفعيل حسابك.`,
+      );
+    } catch {
+      setJoinError(
+        uiLang === 'fr'
+          ? 'Impossible d’accepter l’invitation. Vérifiez que votre e-mail Google correspond exactement à l’invitation.'
+          : 'تعذّر قبول الدعوة. تأكد أن حساب Google المستخدم مطابق للبريد الإلكتروني المدعو.',
+      );
+    } finally {
+      setJoiningTeam(false);
     }
   };
 
@@ -2191,6 +2559,7 @@ function WorkspaceApp() {
       appointments: 0,
       suppliers: 0,
       supplierPurchases: 0,
+      technicians: 0,
     };
     if (!uid) return counts;
 
@@ -2345,6 +2714,23 @@ function WorkspaceApp() {
       counts.supplierPurchases += 1;
     }
 
+    // 9. Technicians (optional for backward compatibility)
+    if (Array.isArray(payload.technicians) && payload.technicians.length > 0) {
+      const existingTechNames = new Set(technicians.map((t) => t.name.trim().toLowerCase()));
+      for (const raw of payload.technicians) {
+        if (!raw || typeof raw !== 'object') continue;
+        const cleaned = sanitizeTechnicianPayload({ ...raw, ownerId: uid });
+        const key = cleaned.name.trim().toLowerCase();
+        if (!key || existingTechNames.has(key)) continue;
+        existingTechNames.add(key);
+        ops.push({
+          ref: doc(collection(db, 'technicians')),
+          data: { ...cleaned, createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
+        });
+        counts.technicians = (counts.technicians ?? 0) + 1;
+      }
+    }
+
     const chunkSize = 400;
     for (let i = 0; i < ops.length; i += chunkSize) {
       const batch = writeBatch(db);
@@ -2462,7 +2848,7 @@ function WorkspaceApp() {
     );
   }
 
-  if (!authReady) {
+  if (!authReady || (user && !roleLoaded)) {
     return (
       <div className="min-h-screen bg-[#F4F5F7] flex items-center justify-center">
         <div className="w-6 h-6 border-2 border-slate-300 border-t-slate-900 rounded-full animate-spin" />
@@ -2486,8 +2872,136 @@ function WorkspaceApp() {
     );
   }
 
+  // Team invite acceptance flow (?join=TEAM-...)
+  if (joinInviteCode && !isRealTechnician) {
+    return (
+      <div
+        dir={isRtl ? 'rtl' : 'ltr'}
+        className="min-h-screen bg-[#F4F5F7] flex items-center justify-center p-4"
+      >
+        <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-5">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center">
+              <ShieldCheck className="w-5 h-5 text-blue-700" />
+            </div>
+            <div>
+              <h1 className="text-base font-bold text-slate-950">
+                {uiLang === 'fr' ? 'Invitation d’équipe' : 'دعوة للانضمام إلى الفريق'}
+              </h1>
+              <p dir="ltr" className="text-xs font-mono text-slate-500">
+                {joinInviteCode}
+              </p>
+            </div>
+          </div>
+
+          {joinLoading ? (
+            <div className="py-6 flex items-center justify-center">
+              <div className="w-5 h-5 border-2 border-slate-300 border-t-blue-700 rounded-full animate-spin" />
+            </div>
+          ) : joinError ? (
+            <div className="px-4 py-3 text-xs font-medium text-rose-800 bg-rose-50 border border-rose-200 rounded-xl">
+              {joinError}
+            </div>
+          ) : joinInviteData ? (
+            <div className="space-y-3 text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-xl p-4">
+              <div>
+                <span className="text-slate-500">{uiLang === 'fr' ? 'Entreprise : ' : 'الشركة: '}</span>
+                <span className="font-bold text-slate-950">{joinInviteData.companyName}</span>
+              </div>
+              <div>
+                <span className="text-slate-500">{uiLang === 'fr' ? 'Technicien : ' : 'الاسم: '}</span>
+                <span className="font-bold text-slate-950">{joinInviteData.technicianName}</span>
+              </div>
+              <div>
+                <span className="text-slate-500">{uiLang === 'fr' ? 'Compte autorisé : ' : 'الحساب المسموح: '}</span>
+                <span dir="ltr" className="font-mono font-semibold text-blue-700">{joinInviteData.email}</span>
+              </div>
+              <p className="text-[11px] text-slate-500 pt-1">
+                {uiLang === 'fr'
+                  ? `Vous êtes connecté(e) avec : ${user.email}`
+                  : `أنت مسجل الدخول حالياً بـ: ${user.email}`}
+              </p>
+            </div>
+          ) : null}
+
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const url = new URL(window.location.href);
+                url.searchParams.delete('join');
+                window.history.replaceState({}, '', url.toString());
+                setJoinInviteCode(null);
+              }}
+              className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-xl"
+            >
+              {uiLang === 'fr' ? 'Annuler' : 'إلغاء'}
+            </button>
+            {joinInviteData && joinInviteData.status !== 'revoked' && (
+              <button
+                type="button"
+                disabled={joiningTeam}
+                onClick={() => void handleAcceptTeamInvite()}
+                className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-xl disabled:opacity-60"
+              >
+                {joiningTeam
+                  ? '...'
+                  : uiLang === 'fr'
+                    ? 'Accepter et rejoindre'
+                    : 'قبول والانضمام كـ تقني'}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Revoked technician screen
+  if (roleRevoked) {
+    return (
+      <div
+        dir={isRtl ? 'rtl' : 'ltr'}
+        className="min-h-screen bg-[#F4F5F7] flex items-center justify-center p-4"
+      >
+        <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl p-6 shadow-sm text-center space-y-4">
+          <div className="w-11 h-11 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center mx-auto">
+            <ShieldOff className="w-5 h-5 text-rose-700" />
+          </div>
+          <h1 className="text-base font-bold text-slate-950">
+            {uiLang === 'fr' ? 'Accès désactivé' : 'تم إيقاف صلاحية الدخول'}
+          </h1>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            {uiLang === 'fr'
+              ? 'Votre accès technicien a été révoqué par le directeur. Contactez votre responsable pour le réactiver.'
+              : 'تم إيقاف صلاحية حسابك التقني من طرف المدير. يرجى التواصل مع مسؤول الفريق لإعادة التفعيل.'}
+          </p>
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-xl"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            {t.signOut}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   const lowStockCount = inventory.filter((i) => i.quantity <= i.minThreshold).length;
   const unpaidSuppliersCount = supplierPurchases.filter((p) => p.paymentStatus !== 'paid').length;
+
+  const visibleTickets = previewTechName
+    ? tickets.filter(
+        (tk) => tk.technicianName.trim().toLowerCase() === previewTechName.trim().toLowerCase(),
+      )
+    : tickets;
+  const visibleAppointments = previewTechName
+    ? appointments.filter(
+        (a) => a.technician.trim().toLowerCase() === previewTechName.trim().toLowerCase(),
+      )
+    : appointments;
 
   const navGroups: {
     title: string;
@@ -2498,73 +3012,121 @@ function WorkspaceApp() {
       badge?: number;
       badgeTone?: 'amber' | 'rose';
     }[];
-  }[] = [
-    {
-      title: uiLang === 'fr' ? 'Général' : 'نظرة عامة',
-      items: [
+  }[] = isTechnicianView
+    ? [
         {
-          key: 'dashboard',
-          label: uiLang === 'fr' ? 'Tableau de bord' : 'لوحة التحكم',
-          icon: LayoutDashboard,
+          title: uiLang === 'fr' ? 'Espace Technicien' : 'مساحة التقني',
+          items: [
+            { key: 'tickets', label: t.menuTickets, icon: ClipboardList },
+            {
+              key: 'agenda',
+              label: uiLang === 'fr' ? 'Mes rendez-vous' : 'مواعيدي',
+              icon: CalendarDays,
+            },
+            { key: 'scanner', label: t.menuScanner, icon: QrCode },
+          ],
         },
-      ],
-    },
-    {
-      title: uiLang === 'fr' ? 'Atelier' : 'الورشة والعمل',
-      items: [
-        { key: 'tickets', label: t.menuTickets, icon: ClipboardList },
-        { key: 'editor', label: t.menuNewSticker, icon: Plus },
-        { key: 'agenda', label: uiLang === 'fr' ? 'Agenda GPS' : 'الأجندة والمواعيد', icon: CalendarDays },
-        { key: 'scanner', label: t.menuScanner, icon: QrCode },
-      ],
-    },
-    {
-      title: uiLang === 'fr' ? 'Achats & Finance' : 'المشتريات والمالية',
-      items: [
+      ]
+    : [
         {
-          key: 'suppliers',
-          label: uiLang === 'fr' ? 'Fournisseurs' : 'الموردون والقطع',
-          icon: Truck,
-          badge: unpaidSuppliersCount > 0 ? unpaidSuppliersCount : undefined,
-          badgeTone: 'rose',
+          title: uiLang === 'fr' ? 'Général' : 'نظرة عامة',
+          items: [
+            {
+              key: 'dashboard',
+              label: uiLang === 'fr' ? 'Tableau de bord' : 'لوحة التحكم',
+              icon: LayoutDashboard,
+            },
+          ],
         },
         {
-          key: 'inventory',
-          label: uiLang === 'fr' ? 'Stock Gaz & Pièces' : 'المخزون والغاز',
-          icon: Package,
-          badge: lowStockCount > 0 ? lowStockCount : undefined,
-          badgeTone: 'amber',
+          title: uiLang === 'fr' ? 'Atelier' : 'الورشة والعمل',
+          items: [
+            { key: 'tickets', label: t.menuTickets, icon: ClipboardList },
+            { key: 'editor', label: t.menuNewSticker, icon: Plus },
+            {
+              key: 'agenda',
+              label: uiLang === 'fr' ? 'Agenda GPS' : 'الأجندة والمواعيد',
+              icon: CalendarDays,
+            },
+            { key: 'scanner', label: t.menuScanner, icon: QrCode },
+          ],
         },
-        { key: 'finance', label: uiLang === 'fr' ? 'Finances & Caisse' : 'الحسابات والمالية', icon: Wallet },
-      ],
-    },
-    {
-      title: uiLang === 'fr' ? 'Clients & Outils' : 'الزبائن والأدوات',
-      items: [
-        { key: 'clients', label: uiLang === 'fr' ? 'Clients' : 'الزبائن', icon: Users },
-        { key: 'quotes', label: uiLang === 'fr' ? 'Devis PDF' : 'عروض الأسعار', icon: FileSpreadsheet },
-        { key: 'contracts', label: uiLang === 'fr' ? 'Contrats' : 'عقود الصيانة', icon: FileSignature },
-        { key: 'reminders', label: uiLang === 'fr' ? 'Rappels & Stats' : 'التذكيرات والإحصاء', icon: CalendarClock },
         {
-          key: 'blank_labels',
-          label: uiLang === 'fr' ? 'Étiquettes (Stylo)' : 'ملصقات بالقلم',
-          icon: PenLine,
+          title: uiLang === 'fr' ? 'Achats & Finance' : 'المشتريات والمالية',
+          items: [
+            {
+              key: 'suppliers',
+              label: uiLang === 'fr' ? 'Fournisseurs' : 'الموردون والقطع',
+              icon: Truck,
+              badge: unpaidSuppliersCount > 0 ? unpaidSuppliersCount : undefined,
+              badgeTone: 'rose',
+            },
+            {
+              key: 'inventory',
+              label: uiLang === 'fr' ? 'Stock Gaz & Pièces' : 'المخزون والغاز',
+              icon: Package,
+              badge: lowStockCount > 0 ? lowStockCount : undefined,
+              badgeTone: 'amber',
+            },
+            {
+              key: 'finance',
+              label: uiLang === 'fr' ? 'Finances & Caisse' : 'الحسابات والمالية',
+              icon: Wallet,
+            },
+            {
+              key: 'technicians',
+              label: uiLang === 'fr' ? 'Techniciens & Équipe' : 'التقنيون والعمولات',
+              icon: HardHat,
+            },
+          ],
         },
-        { key: 'batch', label: t.menuBatchPrint, icon: LayoutGrid },
-        { key: 'business', label: t.menuBusiness, icon: Building2 },
-      ],
-    },
-  ];
+        {
+          title: uiLang === 'fr' ? 'Clients & Outils' : 'الزبائن والأدوات',
+          items: [
+            { key: 'clients', label: uiLang === 'fr' ? 'Clients' : 'الزبائن', icon: Users },
+            {
+              key: 'quotes',
+              label: uiLang === 'fr' ? 'Devis PDF' : 'عروض الأسعار',
+              icon: FileSpreadsheet,
+            },
+            {
+              key: 'contracts',
+              label: uiLang === 'fr' ? 'Contrats' : 'عقود الصيانة',
+              icon: FileSignature,
+            },
+            {
+              key: 'reminders',
+              label: uiLang === 'fr' ? 'Rappels & Stats' : 'التذكيرات والإحصاء',
+              icon: CalendarClock,
+            },
+            {
+              key: 'blank_labels',
+              label: uiLang === 'fr' ? 'Étiquettes (Stylo)' : 'ملصقات بالقلم',
+              icon: PenLine,
+            },
+            { key: 'batch', label: t.menuBatchPrint, icon: LayoutGrid },
+            { key: 'business', label: t.menuBusiness, icon: Building2 },
+          ],
+        },
+      ];
 
   const allNavItems = navGroups.flatMap((g) => g.items);
 
-  const mobileTabs: { key: WorkspaceView | 'more'; label: string; icon: typeof ClipboardList }[] = [
-    { key: 'dashboard', label: uiLang === 'fr' ? 'Accueil' : 'الرئيسية', icon: LayoutDashboard },
-    { key: 'tickets', label: uiLang === 'fr' ? 'Fiches' : 'التذاكر', icon: ClipboardList },
-    { key: 'suppliers', label: uiLang === 'fr' ? 'Fourn.' : 'الموردون', icon: Truck },
-    { key: 'finance', label: uiLang === 'fr' ? 'Finance' : 'المالية', icon: Wallet },
-    { key: 'more', label: uiLang === 'fr' ? 'Plus' : 'المزيد', icon: MoreHorizontal },
-  ];
+  const mobileTabs: { key: WorkspaceView | 'more'; label: string; icon: typeof ClipboardList }[] =
+    isTechnicianView
+      ? [
+          { key: 'tickets', label: uiLang === 'fr' ? 'Fiches' : 'التذاكر', icon: ClipboardList },
+          { key: 'agenda', label: uiLang === 'fr' ? 'Agenda' : 'مواعيدي', icon: CalendarDays },
+          { key: 'scanner', label: 'QR', icon: QrCode },
+          { key: 'more', label: uiLang === 'fr' ? 'Compte' : 'الحساب', icon: MoreHorizontal },
+        ]
+      : [
+          { key: 'dashboard', label: uiLang === 'fr' ? 'Accueil' : 'الرئيسية', icon: LayoutDashboard },
+          { key: 'tickets', label: uiLang === 'fr' ? 'Fiches' : 'التذاكر', icon: ClipboardList },
+          { key: 'suppliers', label: uiLang === 'fr' ? 'Fourn.' : 'الموردون', icon: Truck },
+          { key: 'finance', label: uiLang === 'fr' ? 'Finance' : 'المالية', icon: Wallet },
+          { key: 'more', label: uiLang === 'fr' ? 'Plus' : 'المزيد', icon: MoreHorizontal },
+        ];
 
   const handleNavClick = (key: WorkspaceView) => {
     setMobileMenuOpen(false);
@@ -2741,22 +3303,26 @@ function WorkspaceApp() {
             >
               <Globe className="w-4 h-4" />
             </button>
-            <button
-              type="button"
-              onClick={() => openNewTicketEditor()}
-              className="sm:hidden inline-flex items-center justify-center w-10 h-10 text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors shrink-0"
-              aria-label={t.newTicketBtn}
-            >
-              <Plus className="w-4.5 h-4.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => openNewTicketEditor()}
-              className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              {t.newTicketBtn}
-            </button>
+            {!isTechnicianView && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => openNewTicketEditor()}
+                  className="sm:hidden inline-flex items-center justify-center w-10 h-10 text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors shrink-0"
+                  aria-label={t.newTicketBtn}
+                >
+                  <Plus className="w-4.5 h-4.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openNewTicketEditor()}
+                  className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  {t.newTicketBtn}
+                </button>
+              </>
+            )}
           </div>
         </header>
 
@@ -2789,6 +3355,28 @@ function WorkspaceApp() {
             printModalTicket || detailTicket ? 'no-print' : 'print-surface'
           }`}
         >
+          {previewTechName && (
+            <div className="mb-4 no-print flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-950 text-xs">
+              <div className="flex items-center gap-2 font-semibold">
+                <Eye className="w-4 h-4 text-blue-700 shrink-0" />
+                <span>
+                  {uiLang === 'fr'
+                    ? `Aperçu de la vue Technicien : ${previewTechName}`
+                    : `وضع معاينة واجهة التقني: ${previewTechName}`}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setPreviewTechName(null);
+                  setView('technicians');
+                }}
+                className="px-3 py-1.5 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg whitespace-nowrap"
+              >
+                {uiLang === 'fr' ? 'Retour mode Directeur' : 'العودة لوضع المدير'}
+              </button>
+            </div>
+          )}
           {syncError && (
             <div
               role="alert"
@@ -2823,7 +3411,7 @@ function WorkspaceApp() {
               </div>
             </div>
           )}
-          {view === 'dashboard' && (
+          {view === 'dashboard' && !isTechnicianView && (
             <DashboardView
               companyName={businessRecord?.companyName || ''}
               currency={effectiveBusiness.defaultCurrency}
@@ -2834,6 +3422,9 @@ function WorkspaceApp() {
               contracts={contracts}
               appointments={appointments}
               supplierPurchases={supplierPurchases}
+              backupMeta={backupMeta}
+              onOpenBackup={() => setView('reminders')}
+              onSnoozeBackup={() => setBackupMeta(snoozeBackupReminder(24))}
               onNavigate={(next) => setView(next)}
               onNewTicket={() => openNewTicketEditor()}
               onOpenNewPurchase={() => {
@@ -2851,16 +3442,16 @@ function WorkspaceApp() {
             />
           )}
 
-          {view === 'blank_labels' && (
+          {view === 'blank_labels' && !isTechnicianView && (
             <BlankLabelsView
               uiLang={uiLang}
               business={effectiveBusiness}
             />
           )}
 
-          {view === 'tickets' && (
+          {(view === 'tickets' || (isTechnicianView && view !== 'agenda' && view !== 'scanner')) && (
             <TicketListView
-              tickets={tickets}
+              tickets={visibleTickets}
               loading={ticketsLoading}
               uiLang={uiLang}
               defaultCurrency={effectiveBusiness.defaultCurrency}
@@ -2890,7 +3481,7 @@ function WorkspaceApp() {
 
           {view === 'agenda' && uid && (
             <AgendaView
-              appointments={appointments}
+              appointments={visibleAppointments}
               business={effectiveBusiness}
               ownerId={uid}
               uiLang={uiLang}
@@ -2915,7 +3506,7 @@ function WorkspaceApp() {
             />
           )}
 
-          {view === 'quotes' && uid && (
+          {view === 'quotes' && uid && !isTechnicianView && (
             <QuotesView
               quotes={quotes}
               business={effectiveBusiness}
@@ -2930,7 +3521,7 @@ function WorkspaceApp() {
             />
           )}
 
-          {view === 'contracts' && uid && (
+          {view === 'contracts' && uid && !isTechnicianView && (
             <ContractsView
               contracts={contracts}
               business={effectiveBusiness}
@@ -2973,7 +3564,7 @@ function WorkspaceApp() {
             />
           )}
 
-          {view === 'suppliers' && uid && (
+          {view === 'suppliers' && uid && !isTechnicianView && (
             <SuppliersView
               suppliers={suppliers}
               purchases={supplierPurchases}
@@ -2997,7 +3588,7 @@ function WorkspaceApp() {
             />
           )}
 
-          {view === 'inventory' && uid && (
+          {view === 'inventory' && uid && !isTechnicianView && (
             <InventoryView
               items={inventory}
               ownerId={uid}
@@ -3018,7 +3609,7 @@ function WorkspaceApp() {
             />
           )}
 
-          {view === 'finance' && uid && (
+          {view === 'finance' && uid && !isTechnicianView && (
             <FinancesView
               tickets={tickets}
               expenses={expenses}
@@ -3038,7 +3629,7 @@ function WorkspaceApp() {
             />
           )}
 
-          {view === 'clients' && (
+          {view === 'clients' && !isTechnicianView && (
             <ClientsView
               tickets={tickets}
               uiLang={uiLang}
@@ -3057,7 +3648,30 @@ function WorkspaceApp() {
             />
           )}
 
-          {view === 'reminders' && (
+          {view === 'technicians' && uid && !isTechnicianView && (
+            <TechniciansView
+              uiLang={uiLang}
+              currency={effectiveBusiness.defaultCurrency}
+              companyName={effectiveBusiness.companyName}
+              technicians={technicians}
+              teamMembers={teamMembers}
+              businessTechNames={effectiveBusiness.technicians ?? []}
+              tickets={tickets}
+              expenses={expenses}
+              onSaveTechnician={handleSaveTechnician}
+              onDeleteTechnician={handleDeleteTechnician}
+              onRecordPayout={(exp) => handleAddExpense({ ...exp, ownerId: uid })}
+              onCreateInvite={handleCreateTeamInvite}
+              onUpdateInviteStatus={handleUpdateTeamMemberStatus}
+              onDeleteInvite={handleDeleteTeamMember}
+              onPreviewTechnician={(name) => {
+                setPreviewTechName(name);
+                setView('tickets');
+              }}
+            />
+          )}
+
+          {view === 'reminders' && !isTechnicianView && (
             <RemindersStatsView
               tickets={tickets}
               business={effectiveBusiness}
@@ -3070,9 +3684,11 @@ function WorkspaceApp() {
               appointments={appointments}
               suppliers={suppliers}
               supplierPurchases={supplierPurchases}
+              technicians={technicians}
               onViewTicket={(ticket) => setDetailTicket(ticket)}
               onRestoreBackup={handleRestoreBackup}
               onRestoreFullBackup={handleRestoreFullBackup}
+              onBackupCompleted={setBackupMeta}
               onOpenStock={() => setView('inventory')}
               onOpenContracts={() => setView('contracts')}
               onOpenUnpaidSuppliers={() => {
@@ -3105,7 +3721,7 @@ function WorkspaceApp() {
             />
           )}
 
-          {view === 'editor' && editorDraft && (
+          {view === 'editor' && editorDraft && !isTechnicianView && (
             <TicketEditorView
               initialDraft={editorDraft}
               editingRecord={editingRecord}
@@ -3127,7 +3743,7 @@ function WorkspaceApp() {
             />
           )}
 
-          {view === 'batch' && (
+          {view === 'batch' && !isTechnicianView && (
             <BatchPrintView
               tickets={selectedTickets.length > 0 ? selectedTickets : tickets.slice(0, 6)}
               business={effectiveBusiness}
@@ -3139,7 +3755,7 @@ function WorkspaceApp() {
             />
           )}
 
-          {view === 'business' && (
+          {view === 'business' && !isTechnicianView && (
             <BusinessProfileView
               profile={effectiveBusiness}
               uiLang={uiLang}
@@ -3151,7 +3767,11 @@ function WorkspaceApp() {
       </div>
 
       {/* Mobile Thumb-Zone Bottom Tab Bar */}
-      <nav className="no-print md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 grid grid-cols-5 items-stretch pb-[env(safe-area-inset-bottom)]">
+      <nav
+        className={`no-print md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 grid ${
+          isTechnicianView ? 'grid-cols-4' : 'grid-cols-5'
+        } items-stretch pb-[env(safe-area-inset-bottom)]`}
+      >
         {mobileTabs.map((item) => {
           const Icon = item.icon;
           const active = item.key === 'more' ? mobileMenuOpen : view === item.key;
@@ -3279,7 +3899,7 @@ function WorkspaceApp() {
         <TicketDetailModal
           ticket={detailTicket}
           business={effectiveBusiness}
-          ownerId={uid}
+          ownerId={userRole ? userRole.ownerId : uid}
           uiLang={uiLang}
           inventory={inventory}
           publicSnapshot={publicSnapshots.find((s) => s.ticketId === detailTicket.id) ?? null}

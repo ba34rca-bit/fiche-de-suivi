@@ -342,6 +342,53 @@ export interface SupplierPurchaseRecord extends SupplierPurchaseData {
   updatedAt: Timestamp | null;
 }
 
+export type TechnicianCommissionType = 'percent_profit' | 'percent_revenue' | 'fixed';
+
+export interface TechnicianData {
+  ownerId: string;
+  name: string;
+  phone: string;
+  email: string;
+  specialty: string;
+  commissionType: TechnicianCommissionType;
+  commissionRate: number;
+  active: boolean;
+  notes: string;
+}
+
+export interface TechnicianRecord extends TechnicianData {
+  id: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
+export type TeamMemberStatus = 'invited' | 'active' | 'revoked';
+
+export interface TeamMemberData {
+  ownerId: string;
+  email: string;
+  technicianName: string;
+  companyName: string;
+  role: 'technician';
+  status: TeamMemberStatus;
+  memberUid: string;
+}
+
+export interface TeamMemberRecord extends TeamMemberData {
+  inviteCode: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
+export interface UserRoleData {
+  uid: string;
+  ownerId: string;
+  role: 'technician';
+  technicianName: string;
+  companyName: string;
+  inviteCode: string;
+}
+
 export type WorkspaceView =
   | 'dashboard'
   | 'blank_labels'
@@ -352,11 +399,10 @@ export type WorkspaceView =
   | 'suppliers'
   | 'inventory'
   | 'finance'
+  | 'technicians'
   | 'clients'
   | 'reminders'
   | 'editor'
   | 'scanner'
   | 'batch'
   | 'business';
-
-

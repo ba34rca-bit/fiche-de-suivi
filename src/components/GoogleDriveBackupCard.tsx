@@ -20,6 +20,12 @@ import {
   requestGoogleDriveAccessToken,
 } from '../lib/firebase';
 import {
+  type BackupMetaState,
+  getDaysSinceLastBackup,
+  loadBackupMeta,
+  recordBackupCompleted,
+} from '../lib/backupMeta';
+import {
   DRIVE_BACKUP_FOLDER_NAME,
   DriveApiError,
   type BackupRestoreCounts,
@@ -38,6 +44,7 @@ interface GoogleDriveBackupCardProps {
   buildPayload: () => FullBackupPayload;
   onRestoreFullBackup: (payload: FullBackupPayload) => Promise<BackupRestoreCounts>;
   onStatusMessage?: (message: string) => void;
+  onBackupCompleted?: (meta: BackupMetaState) => void;
 }
 
 type ConfirmActionState =
@@ -104,6 +111,7 @@ export function GoogleDriveBackupCard({
   buildPayload,
   onRestoreFullBackup,
   onStatusMessage,
+  onBackupCompleted,
 }: GoogleDriveBackupCardProps) {
   const isFr = uiLang === 'fr';
   const isOnline = useOnlineStatus();
@@ -115,6 +123,7 @@ export function GoogleDriveBackupCard({
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [confirmAction, setConfirmAction] = useState<ConfirmActionState>(null);
+  const [lastMeta, setLastMeta] = useState<BackupMetaState>(() => loadBackupMeta());
 
   const handleAuthError = useCallback(() => {
     clearDriveAccessToken();
@@ -219,6 +228,9 @@ export function GoogleDriveBackupCard({
       const payload = buildPayload();
       const saved = await uploadDriveBackup(token, payload);
       setBackups((prev) => [saved, ...prev.filter((f) => f.id !== saved.id)]);
+      const nextMeta = recordBackupCompleted('drive');
+      setLastMeta(nextMeta);
+      onBackupCompleted?.(nextMeta);
       const msg = isFr
         ? `Sauvegarde enregistrée sur Google Drive : ${saved.name}`
         : `تم حفظ النسخة الاحتياطية على Google Drive: ${saved.name}`;
@@ -273,6 +285,9 @@ export function GoogleDriveBackupCard({
             (b.modifiedTime || '').localeCompare(a.modifiedTime || ''),
           ),
         );
+        const nextMeta = recordBackupCompleted('drive');
+        setLastMeta(nextMeta);
+        onBackupCompleted?.(nextMeta);
         const msg = isFr
           ? `Sauvegarde mise à jour : ${updated.name}`
           : `تم تحديث النسخة الاحتياطية: ${updated.name}`;
@@ -327,6 +342,37 @@ export function GoogleDriveBackupCard({
               {isFr
                 ? `Vos archives complètes sont stockées dans le dossier « ${DRIVE_BACKUP_FOLDER_NAME} » de votre compte Google.`
                 : `تُحفظ جميع نسخك الكاملة داخل مجلد « ${DRIVE_BACKUP_FOLDER_NAME} » في حسابك على Google Drive.`}
+            </p>
+            <p className="text-[11px] font-medium text-slate-600 mt-1">
+              {lastMeta.lastBackupAt ? (
+                <>
+                  {isFr ? 'Dernière sauvegarde : ' : 'آخر نسخة احتياطية: '}
+                  <span dir="ltr" className="font-mono tabular-nums text-slate-900">
+                    {formatDriveDate(lastMeta.lastBackupAt, uiLang)}
+                  </span>
+                  {(() => {
+                    const days = getDaysSinceLastBackup(lastMeta);
+                    if (days === null) return null;
+                    return (
+                      <span className={`ms-1.5 ${days >= lastMeta.reminderDays ? 'text-amber-700 font-semibold' : 'text-emerald-700'}`}>
+                        (
+                        {days === 0
+                          ? isFr
+                            ? "aujourd'hui"
+                            : 'اليوم'
+                          : isFr
+                            ? `il y a ${days} j`
+                            : `منذ ${days} يوم`}
+                        {lastMeta.lastBackupTarget === 'drive' ? ' · Drive' : ' · JSON'})
+                      </span>
+                    );
+                  })()}
+                </>
+              ) : (
+                <span className="text-amber-700 font-semibold">
+                  {isFr ? 'Aucune sauvegarde effectuée pour le moment.' : 'لم يتم حفظ أي نسخة احتياطية بعد.'}
+                </span>
+              )}
             </p>
           </div>
         </div>

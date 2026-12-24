@@ -16,6 +16,8 @@ import type {
   SupplierPurchaseData,
   SupplierPurchaseRecord,
   SupplierRecord,
+  TechnicianData,
+  TechnicianRecord,
 } from '../types';
 
 const DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3';
@@ -35,6 +37,7 @@ export interface FullBackupPayload {
   appointments: AppointmentData[];
   suppliers: SupplierData[];
   supplierPurchases: SupplierPurchaseData[];
+  technicians?: TechnicianData[];
 }
 
 export interface BackupRestoreCounts {
@@ -46,6 +49,7 @@ export interface BackupRestoreCounts {
   appointments: number;
   suppliers: number;
   supplierPurchases: number;
+  technicians?: number;
 }
 
 export interface DriveBackupFile {
@@ -81,6 +85,7 @@ export function buildFullBackupPayload(params: {
   appointments: AppointmentRecord[];
   suppliers: SupplierRecord[];
   supplierPurchases: SupplierPurchaseRecord[];
+  technicians?: TechnicianRecord[];
 }): FullBackupPayload {
   return {
     app: 'ProAirsolutions',
@@ -95,6 +100,7 @@ export function buildFullBackupPayload(params: {
     appointments: stripMeta(params.appointments) as AppointmentData[],
     suppliers: stripMeta(params.suppliers) as SupplierData[],
     supplierPurchases: stripMeta(params.supplierPurchases) as SupplierPurchaseData[],
+    technicians: params.technicians ? (stripMeta(params.technicians) as TechnicianData[]) : [],
   };
 }
 
@@ -115,6 +121,7 @@ export function parseFullBackupPayload(raw: unknown): FullBackupPayload | null {
     appointments: Array.isArray(obj.appointments) ? obj.appointments : [],
     suppliers: Array.isArray(obj.suppliers) ? obj.suppliers : [],
     supplierPurchases: Array.isArray(obj.supplierPurchases) ? obj.supplierPurchases : [],
+    technicians: Array.isArray(obj.technicians) ? obj.technicians : [],
   };
 }
 
@@ -146,7 +153,8 @@ export function countBackupRecords(payload: FullBackupPayload): number {
     payload.contracts.length +
     payload.appointments.length +
     payload.suppliers.length +
-    payload.supplierPurchases.length
+    payload.supplierPurchases.length +
+    (payload.technicians?.length ?? 0)
   );
 }
 

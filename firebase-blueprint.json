@@ -519,6 +519,79 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "Technician": {
+      "title": "Technician",
+      "description": "Field technician profile with commission rule for monthly payout tracking.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "email": { "type": "string", "maxLength": 120 },
+        "specialty": { "type": "string", "maxLength": 80 },
+        "commissionType": { "type": "string", "enum": ["percent_profit", "percent_revenue", "fixed"] },
+        "commissionRate": { "type": "number" },
+        "active": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "phone",
+        "email",
+        "specialty",
+        "commissionType",
+        "commissionRate",
+        "active",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TeamMember": {
+      "title": "TeamMember",
+      "description": "Invite-code-keyed team access record granting a verified technician email scoped access to assigned tickets and appointments.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "technicianName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "companyName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["technician"] },
+        "status": { "type": "string", "enum": ["invited", "active", "revoked"] },
+        "memberUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "email",
+        "technicianName",
+        "companyName",
+        "role",
+        "status",
+        "memberUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserRole": {
+      "title": "UserRole",
+      "description": "Per-user role binding linking a signed-in technician UID to an active TeamMember invite.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "role": { "type": "string", "enum": ["technician"] },
+        "technicianName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "companyName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "inviteCode": { "type": "string", "minLength": 12, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "ownerId", "role", "technicianName", "companyName", "inviteCode", "updatedAt"]
     }
   },
   "firestore": {
@@ -569,6 +642,18 @@
     "/supplierPurchases/{purchaseId}": {
       "schema": { "$ref": "#/entities/SupplierPurchase" },
       "description": "Per-user supplier purchases and paid/partial/unpaid balance ledger."
+    },
+    "/technicians/{techId}": {
+      "schema": { "$ref": "#/entities/Technician" },
+      "description": "Per-user field technician profiles and commission rules (manager-only)."
+    },
+    "/teamMembers/{inviteCode}": {
+      "schema": { "$ref": "#/entities/TeamMember" },
+      "description": "Invite-code-keyed team access records with instant revocation."
+    },
+    "/userRoles/{userId}": {
+      "schema": { "$ref": "#/entities/UserRole" },
+      "description": "Per-user verified role binding for active technicians."
     }
   }
 }

@@ -5,6 +5,7 @@ import {
   Banknote,
   CalendarDays,
   ClipboardList,
+  CloudUpload,
   FileSignature,
   FileSpreadsheet,
   Package,
@@ -14,6 +15,11 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import {
+  type BackupMetaState,
+  getDaysSinceLastBackup,
+  shouldShowBackupReminder,
+} from '../lib/backupMeta';
 import { getFriendlyWriteErrorMessage } from '../lib/firebase';
 import { STATUS_META } from '../lib/i18n';
 import {
@@ -65,6 +71,9 @@ interface DashboardViewProps {
     currency: CurrencyCode;
     note: string;
   }) => Promise<void>;
+  backupMeta?: BackupMetaState;
+  onOpenBackup?: () => void;
+  onSnoozeBackup?: () => void;
 }
 
 const MONTH_LABELS_FR = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Aoû', 'Sep', 'Oct', 'Nov', 'Déc'];
@@ -103,6 +112,9 @@ export function DashboardView({
   onCollectTicketBalance,
   onPaySupplierPurchase,
   onRecordExpense,
+  backupMeta,
+  onOpenBackup,
+  onSnoozeBackup,
 }: DashboardViewProps) {
   const isFr = uiLang === 'fr';
   const today = getLocalIsoDate();
@@ -304,6 +316,55 @@ export function DashboardView({
           {isFr ? 'Nouvelle fiche' : 'بطاقة جديدة'}
         </button>
       </div>
+
+      {/* Smart Backup Reminder Banner */}
+      {backupMeta && shouldShowBackupReminder(backupMeta, tickets.length > 0) && (() => {
+        const daysAgo = getDaysSinceLastBackup(backupMeta);
+        return (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-amber-50 border border-amber-200/90 text-amber-950">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <CloudUpload className="w-4.5 h-4.5 text-amber-700 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <div className="text-xs font-bold">
+                  {daysAgo === null
+                    ? isFr
+                      ? 'Pensez à effectuer votre première sauvegarde Drive'
+                      : 'تذكير: لم تحفظ أي نسخة احتياطية على Google Drive بعد'
+                    : isFr
+                      ? `Dernière sauvegarde il y a ${daysAgo} jour(s)`
+                      : `آخر نسخة احتياطية كانت منذ ${daysAgo} يوم`}
+                </div>
+                <p className="text-[11px] text-amber-800 mt-0.5">
+                  {isFr
+                    ? 'Protégez vos fiches, finances et clients en enregistrant une archive sur Google Drive ou en JSON.'
+                    : 'احفظ بيانات التذاكر والمالية والزبائن بأمان عبر نسخة احتياطية على Google Drive أو JSON.'}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {onOpenBackup && (
+                <button
+                  type="button"
+                  onClick={onOpenBackup}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold text-white bg-amber-700 hover:bg-amber-800 rounded-lg whitespace-nowrap transition-colors"
+                >
+                  <CloudUpload className="w-3.5 h-3.5" />
+                  {isFr ? 'Sauvegarder' : 'نسخ احتياطي الآن'}
+                </button>
+              )}
+              {onSnoozeBackup && (
+                <button
+                  type="button"
+                  onClick={onSnoozeBackup}
+                  className="px-2.5 py-1.5 text-[11px] font-medium text-amber-900 bg-white border border-amber-300 rounded-lg hover:bg-amber-100 whitespace-nowrap"
+                >
+                  {isFr ? 'Plus tard' : 'لاحقاً (24س)'}
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Quick Actions Strip */}
       <div className="flex sm:flex-wrap items-center gap-2 overflow-x-auto pb-1 sm:pb-0 -mx-1 px-1">

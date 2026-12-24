@@ -871,5 +871,79 @@ export function compareDatedNewestFirst(
   return (b.id || '').localeCompare(a.id || '');
 }
 
+export const ALLOWED_COMMISSION_TYPES = ['percent_profit', 'percent_revenue', 'fixed'] as const;
 
+export function sanitizeTechnicianPayload(input: {
+  ownerId: string;
+  name: string;
+  phone: string;
+  email: string;
+  specialty: string;
+  commissionType: 'percent_profit' | 'percent_revenue' | 'fixed';
+  commissionRate: number;
+  active: boolean;
+  notes: string;
+}) {
+  const type = ALLOWED_COMMISSION_TYPES.includes(input.commissionType)
+    ? input.commissionType
+    : 'percent_profit';
+  const maxRate = type === 'fixed' ? 1000000 : 100;
+  return {
+    ownerId: clampStr(input.ownerId, FIELD_LIMITS.ownerIdMax),
+    name: clampStr(input.name, FIELD_LIMITS.technicianNameMax),
+    phone: clampStr(input.phone, FIELD_LIMITS.phoneMax),
+    email: clampStr(input.email, FIELD_LIMITS.emailMax).toLowerCase(),
+    specialty: clampStr(input.specialty, 80),
+    commissionType: type,
+    commissionRate: Number(clampNum(Number(input.commissionRate), 0, maxRate).toFixed(2)),
+    active: Boolean(input.active),
+    notes: clampStr(input.notes, FIELD_LIMITS.notesMax),
+  };
+}
 
+export function sanitizeTeamMemberPayload(input: {
+  ownerId: string;
+  email: string;
+  technicianName: string;
+  companyName: string;
+  role: 'technician';
+  status: 'invited' | 'active' | 'revoked';
+  memberUid: string;
+}) {
+  return {
+    ownerId: clampStr(input.ownerId, FIELD_LIMITS.ownerIdMax),
+    email: clampStr(input.email, FIELD_LIMITS.emailMax).toLowerCase(),
+    technicianName: clampStr(input.technicianName, FIELD_LIMITS.technicianNameMax),
+    companyName: clampStr(input.companyName, FIELD_LIMITS.companyNameMax) || 'ProAirsolutions',
+    role: 'technician' as const,
+    status:
+      input.status === 'active' || input.status === 'revoked' ? input.status : ('invited' as const),
+    memberUid: clampStr(input.memberUid, FIELD_LIMITS.ownerIdMax),
+  };
+}
+
+export function generateTeamInviteCode(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = 'TEAM-';
+  const cryptoObj = typeof crypto !== 'undefined' ? crypto : null;
+  if (cryptoObj?.getRandomValues) {
+    const bytes = new Uint8Array(12);
+    cryptoObj.getRandomValues(bytes);
+    for (let i = 0; i < bytes.length; i += 1) {
+      out += alphabet[bytes[i] % alphabet.length];
+    }
+  } else {
+    for (let i = 0; i < 12; i += 1) {
+      out += alphabet[Math.floor(Math.random() * alphabet.length)];
+    }
+  }
+  return out;
+}
+
+export function buildTeamJoinUrl(inviteCode: string): string {
+  const base =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}${window.location.pathname}`
+      : 'https://www.frigoriste34.net/';
+  return `${base}?join=${encodeURIComponent(inviteCode)}`;
+}

@@ -15,6 +15,7 @@ import {
   Upload,
   Wallet,
 } from 'lucide-react';
+import { type BackupMetaState, recordBackupCompleted } from '../lib/backupMeta';
 import {
   type BackupRestoreCounts,
   type FullBackupPayload,
@@ -38,6 +39,7 @@ import type {
   ServiceTicketRecord,
   SupplierPurchaseRecord,
   SupplierRecord,
+  TechnicianRecord,
   UiLang,
 } from '../types';
 
@@ -53,9 +55,11 @@ interface RemindersStatsViewProps {
   appointments?: AppointmentRecord[];
   suppliers?: SupplierRecord[];
   supplierPurchases?: SupplierPurchaseRecord[];
+  technicians?: TechnicianRecord[];
   onViewTicket: (ticket: ServiceTicketRecord) => void;
   onRestoreBackup: (items: ServiceTicketData[]) => Promise<number>;
   onRestoreFullBackup?: (payload: FullBackupPayload) => Promise<BackupRestoreCounts>;
+  onBackupCompleted?: (meta: BackupMetaState) => void;
   onOpenStock?: () => void;
   onOpenContracts?: () => void;
   onOpenUnpaidSuppliers?: () => void;
@@ -92,9 +96,11 @@ export function RemindersStatsView({
   appointments = [],
   suppliers = [],
   supplierPurchases = [],
+  technicians = [],
   onViewTicket,
   onRestoreBackup,
   onRestoreFullBackup,
+  onBackupCompleted,
   onOpenStock,
   onOpenContracts,
   onOpenUnpaidSuppliers,
@@ -216,6 +222,7 @@ export function RemindersStatsView({
       appointments,
       suppliers,
       supplierPurchases,
+      technicians,
     });
 
   const handleExportJson = () => {
@@ -229,6 +236,8 @@ export function RemindersStatsView({
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
+    const nextMeta = recordBackupCompleted('json');
+    onBackupCompleted?.(nextMeta);
     setBackupStatus(
       isFr
         ? `Sauvegarde complète v3 téléchargée (${tickets.length} fiches, ${inventory.length} articles, ${expenses.length} dépenses, ${suppliers.length} fournisseurs, ${supplierPurchases.length} achats).`
@@ -388,6 +397,7 @@ export function RemindersStatsView({
           buildPayload={buildPayload}
           onRestoreFullBackup={onRestoreFullBackup}
           onStatusMessage={setBackupStatus}
+          onBackupCompleted={onBackupCompleted}
         />
       )}
 
