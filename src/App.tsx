@@ -2524,8 +2524,40 @@ function WorkspaceApp() {
     }
   };
 
+  const handleDeleteTicketsBulk = async (targets: ServiceTicketRecord[]) => {
+    if (!uid || targets.length === 0) return;
+    requireUid('tickets', OperationType.DELETE);
+    try {
+      const refs: DocumentReference<DocumentData>[] = [];
+      for (const tk of targets) {
+        refs.push(doc(db, 'tickets', tk.id));
+        const linkedSnap = publicSnapshots.find((s) => s.ticketId === tk.id);
+        if (linkedSnap) {
+          refs.push(doc(db, 'publicTickets', linkedSnap.token));
+        }
+      }
+      const chunkSize = 400;
+      for (let i = 0; i < refs.length; i += chunkSize) {
+        const batch = writeBatch(db);
+        for (const r of refs.slice(i, i + chunkSize)) {
+          batch.delete(r);
+        }
+        await commitBatchOfflineSafe(batch);
+      }
+      const deletedIds = new Set(targets.map((tk) => tk.id));
+      setSelectedIds((prev) => prev.filter((id) => !deletedIds.has(id)));
+      showToast(
+        uiLang === 'fr'
+          ? `${targets.length} fiche(s) supprimée(s).`
+          : `تم حذف ${targets.length} بطاقة بنجاح.`,
+      );
+    } catch (error) {
+      notifyWriteError(error, OperationType.DELETE, 'tickets');
+    }
+  };
+
   const handleLoadSamples = async () => {
-    if (!uid) return;
+    if (!uid || isTechnicianView || tickets.length > 0) return;
     setLoadingSamples(true);
     try {
       const batch = writeBatch(db);
@@ -3473,6 +3505,7 @@ function WorkspaceApp() {
               onStatusChange={handleStatusChange}
               onCollectBalance={isTechnicianView ? undefined : handleCollectBalance}
               onDeleteTicket={handleDeleteTicket}
+              onDeleteTicketsBulk={isTechnicianView ? undefined : handleDeleteTicketsBulk}
               onCreateWarrantyTicket={openWarrantyTicket}
               onLoadSamples={handleLoadSamples}
               loadingSamples={loadingSamples}

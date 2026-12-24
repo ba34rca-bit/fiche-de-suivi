@@ -54,6 +54,7 @@ interface TicketListViewProps {
   onStatusChange: (ticket: ServiceTicketRecord, status: TicketStatus) => Promise<void>;
   onCollectBalance?: (ticket: ServiceTicketRecord) => Promise<void>;
   onDeleteTicket: (ticket: ServiceTicketRecord) => Promise<void>;
+  onDeleteTicketsBulk?: (tickets: ServiceTicketRecord[]) => Promise<void>;
   onCreateWarrantyTicket: (ticket: ServiceTicketRecord) => void;
   onLoadSamples: () => Promise<void>;
   loadingSamples: boolean;
@@ -79,6 +80,7 @@ export function TicketListView({
   onStatusChange,
   onCollectBalance,
   onDeleteTicket,
+  onDeleteTicketsBulk,
   onCreateWarrantyTicket,
   onLoadSamples,
   loadingSamples,
@@ -92,6 +94,8 @@ export function TicketListView({
   const [unpaidOnly, setUnpaidOnly] = useState(false);
   const [collectingId, setCollectingId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<ServiceTicketRecord | null>(null);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [deletingBulk, setDeletingBulk] = useState(false);
 
   const handleQuickCollect = async (ticket: ServiceTicketRecord) => {
     if (!onCollectBalance) return;
@@ -271,14 +275,29 @@ export function TicketListView({
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           {!isTechnicianMode && selectedIds.length > 0 && (
-            <button
-              type="button"
-              onClick={onOpenBatchPrint}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-blue-800 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors whitespace-nowrap min-h-[40px]"
-            >
-              <LayoutGrid className="w-3.5 h-3.5" />
-              {t.batchPrintSelected} ({selectedIds.length})
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={onOpenBatchPrint}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-blue-800 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors whitespace-nowrap min-h-[40px]"
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                {t.batchPrintSelected} ({selectedIds.length})
+              </button>
+              {onDeleteTicketsBulk && (
+                <button
+                  type="button"
+                  disabled={deletingBulk}
+                  onClick={() => setConfirmBulkDelete(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg hover:bg-rose-100 disabled:opacity-60 transition-colors whitespace-nowrap min-h-[40px]"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  {uiLang === 'fr'
+                    ? `Supprimer (${selectedIds.length})`
+                    : `حذف المحدد (${selectedIds.length})`}
+                </button>
+              )}
+            </>
           )}
           {!isTechnicianMode && tickets.length > 0 && (
             <button
@@ -821,6 +840,58 @@ export function TicketListView({
                 className="px-3.5 py-2 text-xs font-semibold text-white bg-red-600 rounded-lg hover:bg-red-700"
               >
                 {t.actionDelete}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {confirmBulkDelete && onDeleteTicketsBulk && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-sm w-full p-5">
+            <h3 className="text-base font-bold text-slate-900 mb-1">
+              {uiLang === 'fr'
+                ? `Supprimer ${selectedIds.length} fiche(s) ?`
+                : `حذف ${selectedIds.length} بطاقة محددة؟`}
+            </h3>
+            <p className="text-xs text-slate-500 mb-5">
+              {uiLang === 'fr'
+                ? 'Toutes les fiches cochées seront supprimées définitivement.'
+                : 'سيتم حذف جميع البطاقات المحددة نهائياً من السجل.'}
+            </p>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={deletingBulk}
+                onClick={() => setConfirmBulkDelete(false)}
+                className="px-3.5 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50"
+              >
+                {t.cancel}
+              </button>
+              <button
+                type="button"
+                disabled={deletingBulk}
+                onClick={async () => {
+                  const targets = tickets.filter((tk) => selectedIds.includes(tk.id));
+                  if (targets.length === 0) {
+                    setConfirmBulkDelete(false);
+                    return;
+                  }
+                  setDeletingBulk(true);
+                  try {
+                    await onDeleteTicketsBulk(targets);
+                    onClearSelection();
+                  } finally {
+                    setDeletingBulk(false);
+                    setConfirmBulkDelete(false);
+                  }
+                }}
+                className="px-3.5 py-2 text-xs font-semibold text-white bg-red-600 rounded-lg hover:bg-red-700 disabled:opacity-60"
+              >
+                {deletingBulk
+                  ? '...'
+                  : uiLang === 'fr'
+                    ? `Confirmer (${selectedIds.length})`
+                    : `تأكيد الحذف (${selectedIds.length})`}
               </button>
             </div>
           </div>
