@@ -95,14 +95,6 @@ service cloud.firestore {
       return val is string && val in ['unpaid', 'partial', 'paid'];
     }
 
-    function isValidCommissionType(val) {
-      return val is string && val in ['percent_profit', 'percent_revenue', 'fixed'];
-    }
-
-    function isValidTeamMemberStatus(val) {
-      return val is string && val in ['invited', 'active', 'revoked'];
-    }
-
     function isValidBrandMark(val) {
       return val is string && val in ['snowflake', 'wind', 'thermometer', 'wrench', 'cpu', 'shield', 'zap', 'smartphone', 'settings'];
     }
@@ -226,6 +218,7 @@ service cloud.firestore {
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
         && isBoundedString(data.ticketNumber, 3, 32)
         && data.ticketNumber.matches('^[A-Z0-9-]+$')
         && isValidStatus(data.status)
@@ -277,6 +270,7 @@ service cloud.firestore {
           'ownerId', 'ticketId', 'date', 'type', 'summary', 'technician', 'cost', 'createdAt'
         ])
         && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
         && isValidId(data.ticketId)
         && data.ticketId == ticketId
         && isBoundedString(data.date, 10, 20)
@@ -432,6 +426,7 @@ service cloud.firestore {
           'notes', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
         && isBoundedString(data.date, 10, 20)
         && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && isBoundedString(data.time, 0, 10)
@@ -552,111 +547,9 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidTechnician(data) {
-      return data.keys().hasAll([
-          'ownerId', 'name', 'phone', 'email', 'specialty',
-          'commissionType', 'commissionRate', 'active', 'notes',
-          'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'ownerId', 'name', 'phone', 'email', 'specialty',
-          'commissionType', 'commissionRate', 'active', 'notes',
-          'createdAt', 'updatedAt'
-        ])
-        && isValidId(data.ownerId)
-        && data.ownerId == request.auth.uid
-        && isBoundedString(data.name, 1, 60)
-        && isBoundedString(data.phone, 0, 30)
-        && isBoundedString(data.email, 0, 120)
-        && isBoundedString(data.specialty, 0, 80)
-        && isValidCommissionType(data.commissionType)
-        && (data.commissionRate is number && data.commissionRate >= 0 && data.commissionRate <= 1000000)
-        && (data.commissionType == 'fixed' || data.commissionRate <= 100)
-        && data.active is bool
-        && isBoundedString(data.notes, 0, 240)
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidTeamMember(data) {
-      return data.keys().hasAll([
-          'ownerId', 'email', 'technicianName', 'companyName',
-          'role', 'status', 'memberUid', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'ownerId', 'email', 'technicianName', 'companyName',
-          'role', 'status', 'memberUid', 'createdAt', 'updatedAt'
-        ])
-        && isValidId(data.ownerId)
-        && isBoundedString(data.email, 3, 120)
-        && isBoundedString(data.technicianName, 1, 60)
-        && isBoundedString(data.companyName, 1, 80)
-        && data.role == 'technician'
-        && isValidTeamMemberStatus(data.status)
-        && (data.memberUid == '' || isValidId(data.memberUid))
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidUserRole(data) {
-      return data.keys().hasAll([
-          'uid', 'ownerId', 'role', 'technicianName', 'companyName', 'inviteCode', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'uid', 'ownerId', 'role', 'technicianName', 'companyName', 'inviteCode', 'updatedAt'
-        ])
-        && isValidId(data.uid)
-        && data.uid == request.auth.uid
-        && isValidId(data.ownerId)
-        && data.role == 'technician'
-        && isBoundedString(data.technicianName, 1, 60)
-        && isBoundedString(data.companyName, 1, 80)
-        && isValidId(data.inviteCode)
-        && data.inviteCode.size() >= 12
-        && data.updatedAt is timestamp;
-    }
-
-    function hasRoleDoc() {
-      return exists(/databases/$(database)/documents/userRoles/$(request.auth.uid));
-    }
-
-    function myRole() {
-      return get(/databases/$(database)/documents/userRoles/$(request.auth.uid)).data;
-    }
-
-    function isActiveTechOfOwner(ownerId) {
-      return hasRoleDoc()
-        && myRole().role == 'technician'
-        && myRole().ownerId == ownerId
-        && exists(/databases/$(database)/documents/teamMembers/$(myRole().inviteCode))
-        && get(/databases/$(database)/documents/teamMembers/$(myRole().inviteCode)).data.status == 'active'
-        && get(/databases/$(database)/documents/teamMembers/$(myRole().inviteCode)).data.memberUid == request.auth.uid;
-    }
-
-    function isAssignedTechFor(ownerId, techName) {
-      return isActiveTechOfOwner(ownerId) && techName == myRole().technicianName;
-    }
-
-    function isValidRoleBinding(data) {
-      return exists(/databases/$(database)/documents/teamMembers/$(data.inviteCode))
-        && get(/databases/$(database)/documents/teamMembers/$(data.inviteCode)).data.status == 'active'
-        && get(/databases/$(database)/documents/teamMembers/$(data.inviteCode)).data.memberUid == request.auth.uid
-        && get(/databases/$(database)/documents/teamMembers/$(data.inviteCode)).data.ownerId == data.ownerId
-        && get(/databases/$(database)/documents/teamMembers/$(data.inviteCode)).data.technicianName == data.technicianName
-        && get(/databases/$(database)/documents/teamMembers/$(data.inviteCode)).data.email.lower() == request.auth.token.email.lower();
-    }
-
     function ownsParentTicket(ticketId) {
       return exists(/databases/$(database)/documents/tickets/$(ticketId))
         && get(/databases/$(database)/documents/tickets/$(ticketId)).data.ownerId == request.auth.uid;
-    }
-
-    function isAssignedTechForParentTicket(ticketId) {
-      return exists(/databases/$(database)/documents/tickets/$(ticketId))
-        && isAssignedTechFor(
-          get(/databases/$(database)/documents/tickets/$(ticketId)).data.ownerId,
-          get(/databases/$(database)/documents/tickets/$(ticketId)).data.technicianName
-        );
     }
 
     function ownsSupplier(supplierId) {
@@ -664,9 +557,9 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/suppliers/$(supplierId)).data.ownerId == request.auth.uid;
     }
 
-    // Private per-user business profile (active technicians may read their company header)
+    // Private per-user business profile
     match /businessProfiles/{userId} {
-      allow get: if isVerified() && isValidId(userId) && (userId == request.auth.uid || isActiveTechOfOwner(userId));
+      allow get: if isVerified() && isValidId(userId) && userId == request.auth.uid;
       allow list: if false;
       allow create: if isVerified()
         && isValidId(userId)
@@ -720,29 +613,29 @@ service cloud.firestore {
         && existing().ownerId == request.auth.uid;
     }
 
-    // Private per-user service follow-up tickets (owner retains full edit; assigned tech can update status/notes only)
+    // Private per-user service follow-up tickets
     match /tickets/{ticketId} {
       allow get: if isVerified()
         && isValidId(ticketId)
-        && (existing().ownerId == request.auth.uid || isAssignedTechFor(existing().ownerId, existing().technicianName));
+        && existing().ownerId == request.auth.uid;
       allow list: if isVerified()
-        && (existing().ownerId == request.auth.uid || isAssignedTechFor(existing().ownerId, existing().technicianName));
+        && existing().ownerId == request.auth.uid;
       allow create: if isVerified()
         && isValidId(ticketId)
         && isValidServiceTicket(incoming())
-        && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerified()
         && isValidId(ticketId)
         && isValidServiceTicket(incoming())
+        && existing().ownerId == request.auth.uid
         && incoming().ownerId == existing().ownerId
         && incoming().ticketNumber == existing().ticketNumber
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action 1: Owner full edit of ticket details, costs, status & sticker preferences
-          (existing().ownerId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+          // Action 1: Full edit of ticket details, costs, status & sticker preferences
+          incoming().diff(existing()).affectedKeys().hasOnly([
             'status', 'priority',
             'clientName', 'clientPhone', 'clientEmail', 'clientAddress', 'clientMapUrl',
             'equipmentCategory', 'deviceType', 'deviceBrand', 'deviceModel',
@@ -752,15 +645,11 @@ service cloud.firestore {
             'warrantyDays', 'warrantyTerms', 'estimatedCost', 'depositPaid', 'currency', 'notes',
             'stickerSize', 'stickerTheme', 'stickerLang', 'parentTicketNumber',
             'updatedAt'
-          ])) ||
-          // Action 2: Owner quick workflow status / payment update
-          (existing().ownerId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+          ]) ||
+          // Action 2: Quick workflow status / payment update
+          incoming().diff(existing()).affectedKeys().hasOnly([
             'status', 'depositPaid', 'constat', 'servicePerformed', 'notes', 'updatedAt'
-          ])) ||
-          // Action 3: Assigned active technician status / work notes update (no price, payment, or ownership changes)
-          (isAssignedTechFor(existing().ownerId, existing().technicianName) && incoming().diff(existing()).affectedKeys().hasOnly([
-            'status', 'constat', 'servicePerformed', 'notes', 'updatedAt'
-          ]))
+          ])
         );
       allow delete: if isVerified()
         && isValidId(ticketId)
@@ -771,18 +660,17 @@ service cloud.firestore {
         allow get: if isVerified()
           && isValidId(ticketId)
           && isValidId(entryId)
-          && ((ownsParentTicket(ticketId) && existing().ownerId == request.auth.uid) || isAssignedTechForParentTicket(ticketId));
+          && ownsParentTicket(ticketId)
+          && existing().ownerId == request.auth.uid;
         allow list: if isVerified()
           && isValidId(ticketId)
-          && ((ownsParentTicket(ticketId) && existing().ownerId == request.auth.uid) || isAssignedTechForParentTicket(ticketId));
+          && ownsParentTicket(ticketId)
+          && existing().ownerId == request.auth.uid;
         allow create: if isVerified()
           && isValidId(ticketId)
           && isValidId(entryId)
           && isValidIntervention(incoming(), ticketId)
-          && (
-            (ownsParentTicket(ticketId) && incoming().ownerId == request.auth.uid) ||
-            (isAssignedTechForParentTicket(ticketId) && incoming().ownerId == get(/databases/$(database)/documents/tickets/$(ticketId)).data.ownerId)
-          )
+          && ownsParentTicket(ticketId)
           && incoming().createdAt == request.time;
         allow update: if isVerified()
           && isValidId(ticketId)
@@ -921,37 +809,30 @@ service cloud.firestore {
         && existing().ownerId == request.auth.uid;
     }
 
-    // Private per-user field visit agenda / appointments (assigned tech can view & update status/notes)
+    // Private per-user field visit agenda / appointments
     match /appointments/{appointmentId} {
       allow get: if isVerified()
         && isValidId(appointmentId)
-        && (existing().ownerId == request.auth.uid || isAssignedTechFor(existing().ownerId, existing().technician));
+        && existing().ownerId == request.auth.uid;
       allow list: if isVerified()
-        && (existing().ownerId == request.auth.uid || isAssignedTechFor(existing().ownerId, existing().technician));
+        && existing().ownerId == request.auth.uid;
       allow create: if isVerified()
         && isValidId(appointmentId)
         && isValidAppointment(incoming())
-        && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerified()
         && isValidId(appointmentId)
         && isValidAppointment(incoming())
+        && existing().ownerId == request.auth.uid
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (
-          // Action 1: Owner full edit
-          (existing().ownerId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
-            'date', 'time', 'status', 'clientName', 'clientPhone',
-            'address', 'mapUrl', 'purpose', 'technician', 'ticketNumber',
-            'notes', 'updatedAt'
-          ])) ||
-          // Action 2: Assigned technician status / notes update
-          (isAssignedTechFor(existing().ownerId, existing().technician) && incoming().diff(existing()).affectedKeys().hasOnly([
-            'status', 'notes', 'updatedAt'
-          ]))
-        );
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'date', 'time', 'status', 'clientName', 'clientPhone',
+          'address', 'mapUrl', 'purpose', 'technician', 'ticketNumber',
+          'notes', 'updatedAt'
+        ]);
       allow delete: if isVerified()
         && isValidId(appointmentId)
         && existing().ownerId == request.auth.uid;
@@ -1057,111 +938,6 @@ service cloud.firestore {
       allow delete: if isVerified()
         && isValidId(purchaseId)
         && existing().ownerId == request.auth.uid;
-    }
-
-    // Manager-only field technician profiles & commission rules
-    match /technicians/{techId} {
-      allow get: if isVerified()
-        && isValidId(techId)
-        && existing().ownerId == request.auth.uid;
-      allow list: if isVerified()
-        && existing().ownerId == request.auth.uid;
-      allow create: if isVerified()
-        && isValidId(techId)
-        && isValidTechnician(incoming())
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
-      allow update: if isVerified()
-        && isValidId(techId)
-        && isValidTechnician(incoming())
-        && existing().ownerId == request.auth.uid
-        && incoming().ownerId == existing().ownerId
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'phone', 'email', 'specialty',
-          'commissionType', 'commissionRate', 'active', 'notes', 'updatedAt'
-        ]);
-      allow delete: if isVerified()
-        && isValidId(techId)
-        && existing().ownerId == request.auth.uid;
-    }
-
-    // Team invite & RBAC access records (instant revocation when manager sets status = 'revoked')
-    match /teamMembers/{inviteCode} {
-      allow get: if isVerified()
-        && isValidId(inviteCode)
-        && (
-          existing().ownerId == request.auth.uid
-          || existing().memberUid == request.auth.uid
-          || (existing().status == 'invited' && request.auth.token.email.lower() == existing().email.lower())
-        );
-      allow list: if isVerified()
-        && existing().ownerId == request.auth.uid;
-      allow create: if isVerified()
-        && isValidId(inviteCode)
-        && inviteCode.size() >= 12
-        && isValidTeamMember(incoming())
-        && incoming().ownerId == request.auth.uid
-        && incoming().memberUid == ''
-        && incoming().status == 'invited'
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
-      allow update: if isVerified()
-        && isValidId(inviteCode)
-        && isValidTeamMember(incoming())
-        && incoming().ownerId == existing().ownerId
-        && incoming().email == existing().email
-        && incoming().role == existing().role
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && (
-          // Action 1: Manager updates name / company / status (revoke or reactivate)
-          (existing().ownerId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
-            'technicianName', 'companyName', 'status', 'updatedAt'
-          ])) ||
-          // Action 2: Invited technician claims their own invite once verified email matches
-          (existing().status == 'invited'
-            && existing().memberUid == ''
-            && request.auth.token.email.lower() == existing().email.lower()
-            && incoming().technicianName == existing().technicianName
-            && incoming().companyName == existing().companyName
-            && incoming().memberUid == request.auth.uid
-            && incoming().status == 'active'
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'memberUid', 'status', 'updatedAt'
-            ]))
-        );
-      allow delete: if isVerified()
-        && isValidId(inviteCode)
-        && existing().ownerId == request.auth.uid;
-    }
-
-    // Verified per-user technician role binding (never self-assigned without active TeamMember doc)
-    match /userRoles/{userId} {
-      allow get: if isVerified()
-        && isValidId(userId)
-        && (userId == request.auth.uid || existing().ownerId == request.auth.uid);
-      allow list: if false;
-      allow create: if isVerified()
-        && isValidId(userId)
-        && userId == request.auth.uid
-        && isValidUserRole(incoming())
-        && isValidRoleBinding(incoming())
-        && incoming().updatedAt == request.time;
-      allow update: if isVerified()
-        && isValidId(userId)
-        && userId == request.auth.uid
-        && isValidUserRole(incoming())
-        && isValidRoleBinding(incoming())
-        && incoming().uid == existing().uid
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'ownerId', 'role', 'technicianName', 'companyName', 'inviteCode', 'updatedAt'
-        ]);
-      allow delete: if isVerified()
-        && isValidId(userId)
-        && (userId == request.auth.uid || existing().ownerId == request.auth.uid);
     }
   }
 }

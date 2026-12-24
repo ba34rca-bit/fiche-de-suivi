@@ -58,7 +58,22 @@ interface TicketListViewProps {
   onCreateWarrantyTicket: (ticket: ServiceTicketRecord) => void;
   onLoadSamples: () => Promise<void>;
   loadingSamples: boolean;
-  isTechnicianMode?: boolean;
+}
+
+function isStarterSampleTicket(tk: ServiceTicketRecord): boolean {
+  const ref = (tk.ticketNumber || '').trim().toUpperCase();
+  const name = (tk.clientName || '').trim();
+  const phone = (tk.clientPhone || '').trim();
+  if (/^CLIM-\d{4}-0001$/.test(ref) && name === 'Youssef El Amrani' && phone === '+212 6 61 88 20 14') {
+    return true;
+  }
+  if (/^CF-\d{4}-0001$/.test(ref) && name === 'Boulangerie Al Amal' && phone === '+212 6 44 19 72 05') {
+    return true;
+  }
+  if (/^VIT-\d{4}-0001$/.test(ref) && name === 'Nadia Benali' && phone === '+212 6 70 33 11 90') {
+    return true;
+  }
+  return false;
 }
 
 export function TicketListView({
@@ -84,7 +99,6 @@ export function TicketListView({
   onCreateWarrantyTicket,
   onLoadSamples,
   loadingSamples,
-  isTechnicianMode = false,
 }: TicketListViewProps) {
   const t = UI_COPY[uiLang];
   const [search, setSearch] = useState('');
@@ -95,7 +109,15 @@ export function TicketListView({
   const [collectingId, setCollectingId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<ServiceTicketRecord | null>(null);
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [confirmSampleCleanup, setConfirmSampleCleanup] = useState(false);
   const [deletingBulk, setDeletingBulk] = useState(false);
+
+  const sampleTickets = useMemo(() => tickets.filter(isStarterSampleTicket), [tickets]);
+  const sampleTotals = useMemo(() => {
+    const billed = sampleTickets.reduce((s, tk) => s + (tk.estimatedCost || 0), 0);
+    const paid = sampleTickets.reduce((s, tk) => s + Math.min(tk.estimatedCost || 0, tk.depositPaid || 0), 0);
+    return { billed, paid };
+  }, [sampleTickets]);
 
   const handleQuickCollect = async (ticket: ServiceTicketRecord) => {
     if (!onCollectBalance) return;
@@ -161,7 +183,7 @@ export function TicketListView({
 
   return (
     <div className="space-y-5">
-      {!hasBusinessProfile && !loading && !isTechnicianMode && (
+      {!hasBusinessProfile && !loading && (
         <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 text-sm text-blue-900">
             <Building2 className="w-4 h-4 text-blue-700 shrink-0" />
@@ -177,12 +199,39 @@ export function TicketListView({
         </div>
       )}
 
+      {sampleTickets.length > 0 && onDeleteTicketsBulk && (
+        <div className="bg-amber-50 border border-amber-300 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-xs text-amber-950 min-w-0 flex-1">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <div className="font-bold">
+                {uiLang === 'fr'
+                  ? `${sampleTickets.length} fiche(s) d’exemple détectée(s) faussant vos comptes.`
+                  : `تم العثور على ${sampleTickets.length} بطاقة تجريبية مكررة (أمثلة) تؤثر على حساباتك المالية.`}
+              </div>
+              <div className="text-amber-900 mt-0.5">
+                {uiLang === 'fr'
+                  ? `Impact : +${formatMoney(sampleTotals.billed, defaultCurrency)} facturé · +${formatMoney(sampleTotals.paid, defaultCurrency)} encaissé. Vos vrais clients ne seront pas touchés.`
+                  : `الأثر التجريبي: +${formatMoney(sampleTotals.billed, defaultCurrency)} مفوتر · +${formatMoney(sampleTotals.paid, defaultCurrency)} محصّل. لن يتم المساس بأي زبون حقيقي.`}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={deletingBulk}
+            onClick={() => setConfirmSampleCleanup(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-amber-700 hover:bg-amber-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            {uiLang === 'fr'
+              ? `Supprimer les exemples (${sampleTickets.length})`
+              : `حذف الأمثلة فقط واستعادة حساباتي (${sampleTickets.length})`}
+          </button>
+        </div>
+      )}
+
       {/* KPI Row */}
-      <div
-        className={`grid grid-cols-2 ${
-          isTechnicianMode ? 'lg:grid-cols-3' : 'lg:grid-cols-4'
-        } bg-white border border-slate-200/90 rounded-2xl divide-y lg:divide-y-0 divide-x divide-slate-200/80 rtl:divide-x-reverse overflow-hidden`}
-      >
+      <div className="grid grid-cols-2 lg:grid-cols-4 bg-white border border-slate-200/90 rounded-2xl divide-y lg:divide-y-0 divide-x divide-slate-200/80 rtl:divide-x-reverse overflow-hidden">
         <div className="p-5">
           <div className="text-xs font-medium text-slate-500">{t.kpiOpen}</div>
           <div className="text-2xl font-bold text-slate-950 font-mono tabular-nums mt-1">
@@ -201,35 +250,33 @@ export function TicketListView({
             {kpis.delivered}
           </div>
         </div>
-        {!isTechnicianMode && (
-          <button
-            type="button"
-            onClick={() => setUnpaidOnly((v) => !v)}
-            className={`p-5 text-start transition-colors ${
-              unpaidOnly ? 'bg-amber-50/90' : 'hover:bg-slate-50/70'
-            }`}
-            title={uiLang === 'fr' ? 'Filtrer les fiches à encaisser' : 'عرض البطاقات غير المدفوعة فقط'}
+        <button
+          type="button"
+          onClick={() => setUnpaidOnly((v) => !v)}
+          className={`p-5 text-start transition-colors ${
+            unpaidOnly ? 'bg-amber-50/90' : 'hover:bg-slate-50/70'
+          }`}
+          title={uiLang === 'fr' ? 'Filtrer les fiches à encaisser' : 'عرض البطاقات غير المدفوعة فقط'}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-slate-500">{t.kpiBalance}</span>
+            {kpis.unpaidCount > 0 && (
+              <span
+                className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded ${
+                  unpaidOnly ? 'bg-amber-600 text-white' : 'bg-amber-100 text-amber-800'
+                }`}
+              >
+                {kpis.unpaidCount}
+              </span>
+            )}
+          </div>
+          <div
+            dir="ltr"
+            className="text-2xl font-bold text-amber-700 font-mono tabular-nums mt-1 rtl:text-right"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-slate-500">{t.kpiBalance}</span>
-              {kpis.unpaidCount > 0 && (
-                <span
-                  className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded ${
-                    unpaidOnly ? 'bg-amber-600 text-white' : 'bg-amber-100 text-amber-800'
-                  }`}
-                >
-                  {kpis.unpaidCount}
-                </span>
-              )}
-            </div>
-            <div
-              dir="ltr"
-              className="text-2xl font-bold text-amber-700 font-mono tabular-nums mt-1 rtl:text-right"
-            >
-              {formatMoney(kpis.balance, defaultCurrency)}
-            </div>
-          </button>
-        )}
+            {formatMoney(kpis.balance, defaultCurrency)}
+          </div>
+        </button>
       </div>
 
       {/* Toolbar: Search + Category/Gas Filters + Actions */}
@@ -274,7 +321,7 @@ export function TicketListView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {!isTechnicianMode && selectedIds.length > 0 && (
+          {selectedIds.length > 0 && (
             <>
               <button
                 type="button"
@@ -299,7 +346,7 @@ export function TicketListView({
               )}
             </>
           )}
-          {!isTechnicianMode && tickets.length > 0 && (
+          {tickets.length > 0 && (
             <button
               type="button"
               onClick={() =>
@@ -314,16 +361,14 @@ export function TicketListView({
               {t.exportCsvBtn}
             </button>
           )}
-          {!isTechnicianMode && (
-            <button
-              type="button"
-              onClick={onNewTicket}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap min-h-[40px]"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              {t.newTicketBtn}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={onNewTicket}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap min-h-[40px]"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            {t.newTicketBtn}
+          </button>
         </div>
       </div>
 
@@ -353,7 +398,7 @@ export function TicketListView({
           })}
         </div>
 
-        {!isTechnicianMode && kpis.unpaidCount > 0 && (
+        {kpis.unpaidCount > 0 && (
           <button
             type="button"
             onClick={() => setUnpaidOnly((v) => !v)}
@@ -385,44 +430,27 @@ export function TicketListView({
         </div>
       ) : tickets.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-xl px-6 py-16 text-center">
-          {isTechnicianMode ? (
-            <>
-              <h3 className="text-base font-bold text-slate-900 mb-2">
-                {uiLang === 'fr'
-                  ? 'Aucune fiche assignée pour le moment'
-                  : 'لا توجد بطاقات مسندة إلى هذا التقني حالياً'}
-              </h3>
-              <p className="text-sm text-slate-500 max-w-md mx-auto">
-                {uiLang === 'fr'
-                  ? 'Dès que le directeur assigne une intervention à ce technicien, elle apparaîtra ici automatiquement.'
-                  : 'بمجرد أن يُسند المدير بطاقة صيانة إلى هذا التقني، ستظهر له هنا تلقائياً.'}
-              </p>
-            </>
-          ) : (
-            <>
-              <h3 className="text-base font-bold text-slate-900 mb-2">{t.emptyTitle}</h3>
-              <p className="text-sm text-slate-600 max-w-md mx-auto mb-6">{t.emptySubtitle}</p>
-              <div className="flex flex-wrap items-center justify-center gap-3">
-                <button
-                  type="button"
-                  onClick={onNewTicket}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors"
-                >
-                  <Plus className="w-4 h-4" />
-                  {t.newTicketBtn}
-                </button>
-                <button
-                  type="button"
-                  disabled={loadingSamples}
-                  onClick={onLoadSamples}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-60 transition-colors"
-                >
-                  <Sparkles className="w-4 h-4" />
-                  {loadingSamples ? t.loadingSamples : t.loadSamplesBtn}
-                </button>
-              </div>
-            </>
-          )}
+          <h3 className="text-base font-bold text-slate-900 mb-2">{t.emptyTitle}</h3>
+          <p className="text-sm text-slate-600 max-w-md mx-auto mb-6">{t.emptySubtitle}</p>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={onNewTicket}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              {t.newTicketBtn}
+            </button>
+            <button
+              type="button"
+              disabled={loadingSamples}
+              onClick={onLoadSamples}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-60 transition-colors"
+            >
+              <Sparkles className="w-4 h-4" />
+              {loadingSamples ? t.loadingSamples : t.loadSamplesBtn}
+            </button>
+          </div>
         </div>
       ) : filtered.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-xl px-6 py-12 text-center">
@@ -522,11 +550,9 @@ export function TicketListView({
                           ))}
                         </select>
                       )}
-                      {!isTechnicianMode && (
-                        <div dir="ltr" className="text-xs font-mono font-bold text-slate-900 tabular-nums mt-1">
-                          {formatMoney(balance, ticket.currency)}
-                        </div>
-                      )}
+                      <div dir="ltr" className="text-xs font-mono font-bold text-slate-900 tabular-nums mt-1">
+                        {formatMoney(balance, ticket.currency)}
+                      </div>
                     </div>
                   </div>
 
@@ -596,29 +622,25 @@ export function TicketListView({
               <table className="w-full text-sm border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                  {!isTechnicianMode && (
-                    <th className="py-2.5 ps-4 pe-2 w-10 text-start">
-                      <input
-                        type="checkbox"
-                        aria-label={t.selectAll}
-                        checked={allFilteredSelected}
-                        onChange={() =>
-                          allFilteredSelected
-                            ? onClearSelection()
-                            : onSelectAll(filtered.map((item) => item.id))
-                        }
-                        className="rounded border-slate-300 accent-blue-700"
-                      />
-                    </th>
-                  )}
+                  <th className="py-2.5 ps-4 pe-2 w-10 text-start">
+                    <input
+                      type="checkbox"
+                      aria-label={t.selectAll}
+                      checked={allFilteredSelected}
+                      onChange={() =>
+                        allFilteredSelected
+                          ? onClearSelection()
+                          : onSelectAll(filtered.map((item) => item.id))
+                      }
+                      className="rounded border-slate-300 accent-blue-700"
+                    />
+                  </th>
                   <th className="py-2.5 px-3 text-start whitespace-nowrap">{t.colRef}</th>
                   <th className="py-2.5 px-3 text-start whitespace-nowrap">{t.colClient}</th>
                   <th className="py-2.5 px-3 text-start whitespace-nowrap">{t.colDevice}</th>
                   <th className="py-2.5 px-3 text-start">{t.colIssue}</th>
                   <th className="py-2.5 px-3 text-start whitespace-nowrap">{t.colStatus}</th>
-                  {!isTechnicianMode && (
-                    <th className="py-2.5 px-3 text-end whitespace-nowrap">{t.colBalance}</th>
-                  )}
+                  <th className="py-2.5 px-3 text-end whitespace-nowrap">{t.colBalance}</th>
                   <th className="py-2.5 px-3 text-start whitespace-nowrap">{t.colDate}</th>
                   <th className="py-2.5 ps-3 pe-4 text-end whitespace-nowrap">{t.colActions}</th>
                 </tr>
@@ -633,17 +655,15 @@ export function TicketListView({
                       key={ticket.id}
                       className={`hover:bg-slate-50 transition-colors ${checked ? 'bg-blue-50/40' : ''}`}
                     >
-                      {!isTechnicianMode && (
-                        <td className="py-2.5 ps-4 pe-2 align-middle">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => onToggleSelect(ticket.id)}
-                            aria-label={ticket.ticketNumber}
-                            className="rounded border-slate-300 accent-blue-700"
-                          />
-                        </td>
-                      )}
+                      <td className="py-2.5 ps-4 pe-2 align-middle">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => onToggleSelect(ticket.id)}
+                          aria-label={ticket.ticketNumber}
+                          className="rounded border-slate-300 accent-blue-700"
+                        />
+                      </td>
                       <td className="py-2.5 px-3 align-middle whitespace-nowrap">
                         <button
                           type="button"
@@ -715,16 +735,14 @@ export function TicketListView({
                           </select>
                         )}
                       </td>
-                      {!isTechnicianMode && (
-                        <td className="py-2.5 px-3 align-middle text-end whitespace-nowrap">
-                          <div dir="ltr" className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
-                            {formatMoney(ticket.estimatedCost, ticket.currency)}
-                          </div>
-                          <div dir="ltr" className="font-mono text-[11px] text-slate-500 tabular-nums">
-                            {uiLang === 'fr' ? 'Reste' : 'باقي'}: {formatMoney(balance, ticket.currency)}
-                          </div>
-                        </td>
-                      )}
+                      <td className="py-2.5 px-3 align-middle text-end whitespace-nowrap">
+                        <div dir="ltr" className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
+                          {formatMoney(ticket.estimatedCost, ticket.currency)}
+                        </div>
+                        <div dir="ltr" className="font-mono text-[11px] text-slate-500 tabular-nums">
+                          {uiLang === 'fr' ? 'Reste' : 'باقي'}: {formatMoney(balance, ticket.currency)}
+                        </div>
+                      </td>
                       <td className="py-2.5 px-3 align-middle whitespace-nowrap font-mono text-xs text-slate-600 tabular-nums">
                         {ticket.receivedDate}
                       </td>
@@ -768,39 +786,35 @@ export function TicketListView({
                           >
                             <Printer className="w-4 h-4" />
                           </button>
-                          {!isTechnicianMode && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => onEditTicket(ticket)}
-                                title={t.actionEdit}
-                                aria-label={t.actionEdit}
-                                className="p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors"
-                              >
-                                <SquarePen className="w-4 h-4" />
-                              </button>
-                              {isLocked && (
-                                <button
-                                  type="button"
-                                  onClick={() => onCreateWarrantyTicket(ticket)}
-                                  title={t.actionReopenWarranty}
-                                  aria-label={t.actionReopenWarranty}
-                                  className="p-2 text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-md transition-colors"
-                                >
-                                  <RotateCcw className="w-4 h-4" />
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => setPendingDelete(ticket)}
-                                title={t.actionDelete}
-                                aria-label={t.actionDelete}
-                                className="p-2 text-slate-500 hover:text-red-700 hover:bg-red-50 rounded-md transition-colors"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            </>
+                          <button
+                            type="button"
+                            onClick={() => onEditTicket(ticket)}
+                            title={t.actionEdit}
+                            aria-label={t.actionEdit}
+                            className="p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors"
+                          >
+                            <SquarePen className="w-4 h-4" />
+                          </button>
+                          {isLocked && (
+                            <button
+                              type="button"
+                              onClick={() => onCreateWarrantyTicket(ticket)}
+                              title={t.actionReopenWarranty}
+                              aria-label={t.actionReopenWarranty}
+                              className="p-2 text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-md transition-colors"
+                            >
+                              <RotateCcw className="w-4 h-4" />
+                            </button>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => setPendingDelete(ticket)}
+                            title={t.actionDelete}
+                            aria-label={t.actionDelete}
+                            className="p-2 text-slate-500 hover:text-red-700 hover:bg-red-50 rounded-md transition-colors"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -892,6 +906,63 @@ export function TicketListView({
                   : uiLang === 'fr'
                     ? `Confirmer (${selectedIds.length})`
                     : `تأكيد الحذف (${selectedIds.length})`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {confirmSampleCleanup && onDeleteTicketsBulk && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-5">
+            <h3 className="text-base font-bold text-slate-900 mb-1">
+              {uiLang === 'fr'
+                ? `Supprimer les ${sampleTickets.length} fiches d’exemple ?`
+                : `حذف ${sampleTickets.length} بطاقة تجريبية فقط؟`}
+            </h3>
+            <p className="text-xs text-slate-600 mb-3 leading-relaxed">
+              {uiLang === 'fr'
+                ? 'Seules les fiches d’exemple (Youssef El Amrani, Boulangerie Al Amal, Nadia Benali) seront supprimées. Tous vos vrais clients resteront intacts.'
+                : 'سيتم حذف الأمثلة التجريبية المكررة فقط (Youssef El Amrani، Boulangerie Al Amal، Nadia Benali) ولن يتم المساس بأي زبون من زبائنك الحقيقيين.'}
+            </p>
+            <div className="mb-5 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-xs font-mono text-amber-950">
+              {uiLang === 'fr'
+                ? `-${formatMoney(sampleTotals.billed, defaultCurrency)} facturé · -${formatMoney(sampleTotals.paid, defaultCurrency)} encaissé`
+                : `سيتم إزالة: ${formatMoney(sampleTotals.billed, defaultCurrency)} مفوتر · ${formatMoney(sampleTotals.paid, defaultCurrency)} محصّل`}
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={deletingBulk}
+                onClick={() => setConfirmSampleCleanup(false)}
+                className="px-3.5 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50"
+              >
+                {t.cancel}
+              </button>
+              <button
+                type="button"
+                disabled={deletingBulk}
+                onClick={async () => {
+                  const targets = [...sampleTickets];
+                  if (targets.length === 0) {
+                    setConfirmSampleCleanup(false);
+                    return;
+                  }
+                  setDeletingBulk(true);
+                  try {
+                    await onDeleteTicketsBulk(targets);
+                    onClearSelection();
+                  } finally {
+                    setDeletingBulk(false);
+                    setConfirmSampleCleanup(false);
+                  }
+                }}
+                className="px-3.5 py-2 text-xs font-semibold text-white bg-amber-700 rounded-lg hover:bg-amber-800 disabled:opacity-60"
+              >
+                {deletingBulk
+                  ? '...'
+                  : uiLang === 'fr'
+                    ? `Supprimer les exemples (${sampleTickets.length})`
+                    : `تأكيد حذف الأمثلة (${sampleTickets.length})`}
               </button>
             </div>
           </div>

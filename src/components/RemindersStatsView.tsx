@@ -39,7 +39,6 @@ import type {
   ServiceTicketRecord,
   SupplierPurchaseRecord,
   SupplierRecord,
-  TechnicianRecord,
   UiLang,
 } from '../types';
 
@@ -55,7 +54,6 @@ interface RemindersStatsViewProps {
   appointments?: AppointmentRecord[];
   suppliers?: SupplierRecord[];
   supplierPurchases?: SupplierPurchaseRecord[];
-  technicians?: TechnicianRecord[];
   onViewTicket: (ticket: ServiceTicketRecord) => void;
   onRestoreBackup: (items: ServiceTicketData[]) => Promise<number>;
   onRestoreFullBackup?: (payload: FullBackupPayload) => Promise<BackupRestoreCounts>;
@@ -96,7 +94,6 @@ export function RemindersStatsView({
   appointments = [],
   suppliers = [],
   supplierPurchases = [],
-  technicians = [],
   onViewTicket,
   onRestoreBackup,
   onRestoreFullBackup,
@@ -222,7 +219,6 @@ export function RemindersStatsView({
       appointments,
       suppliers,
       supplierPurchases,
-      technicians,
     });
 
   const handleExportJson = () => {
