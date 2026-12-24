@@ -850,6 +850,19 @@ export function toLegacyCompatibleTicketPayload<T extends object>(
   };
 }
 
+export function toMinimalLegacyTicketPayload<T extends object>(
+  clean: T,
+): Record<string, unknown> {
+  const legacy = toLegacyCompatibleTicketPayload(clean);
+  const {
+    clientMapUrl: _m,
+    constat: _c,
+    warrantyTerms: _w,
+    ...core
+  } = legacy;
+  return core;
+}
+
 export function getTicketPriceBreakdown(ticket: {
   estimatedCost?: number;
   serviceCost?: number;

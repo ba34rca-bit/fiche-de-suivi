@@ -112,6 +112,7 @@ import {
   sanitizeSupplierPurchasePayload,
   sanitizeTicketPayload,
   toLegacyCompatibleTicketPayload,
+  toMinimalLegacyTicketPayload,
 } from './lib/validation';
 import type {
   AppointmentData,
@@ -199,7 +200,7 @@ function WorkspaceApp() {
 
   const notifyWriteError = useCallback(
     (error: unknown, op: OperationType, path: string | null): never => {
-      const friendly = getFriendlyWriteErrorMessage(error, uiLang);
+      const friendly = getFriendlyWriteErrorMessage(error, uiLang, path, op);
       showToast(friendly, 'error');
       return handleFirestoreError(error, op, path);
     },
@@ -217,7 +218,7 @@ function WorkspaceApp() {
           userId: auth.currentUser?.uid,
         }),
       );
-      setSyncError(getFriendlyWriteErrorMessage(error, uiLang));
+      setSyncError(getFriendlyWriteErrorMessage(error, uiLang, path, op));
     },
     [uiLang],
   );
@@ -865,10 +866,20 @@ function WorkspaceApp() {
           if (!isPermissionDeniedError(updateErr)) throw updateErr;
           const legacyClean = toLegacyCompatibleTicketPayload(clean);
           const { ownerId: _lo, ticketNumber: _lt, ...legacyUpdatable } = legacyClean;
-          await updateDocOfflineSafe(doc(db, 'tickets', editingRecord.id), {
-            ...legacyUpdatable,
-            updatedAt: serverTimestamp(),
-          });
+          try {
+            await updateDocOfflineSafe(doc(db, 'tickets', editingRecord.id), {
+              ...legacyUpdatable,
+              updatedAt: serverTimestamp(),
+            });
+          } catch (legacyErr) {
+            if (!isPermissionDeniedError(legacyErr)) throw legacyErr;
+            const minimalClean = toMinimalLegacyTicketPayload(clean);
+            const { ownerId: _mo, ticketNumber: _mt, ...minimalUpdatable } = minimalClean;
+            await updateDocOfflineSafe(doc(db, 'tickets', editingRecord.id), {
+              ...minimalUpdatable,
+              updatedAt: serverTimestamp(),
+            });
+          }
         }
         const stockResult = await deductUsedStock();
         const existingSnap = publicSnapshots.find((s) => s.ticketId === editingRecord.id);
@@ -936,11 +947,21 @@ function WorkspaceApp() {
         } catch (createErr) {
           if (!isPermissionDeniedError(createErr)) throw createErr;
           const legacyClean = toLegacyCompatibleTicketPayload(clean);
-          await setDocOfflineSafe(newRef, {
-            ...legacyClean,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
+          try {
+            await setDocOfflineSafe(newRef, {
+              ...legacyClean,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          } catch (legacyErr) {
+            if (!isPermissionDeniedError(legacyErr)) throw legacyErr;
+            const minimalClean = toMinimalLegacyTicketPayload(clean);
+            await setDocOfflineSafe(newRef, {
+              ...minimalClean,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
         }
         const stockResult = await deductUsedStock();
         showToast(
@@ -1345,11 +1366,30 @@ function WorkspaceApp() {
         currency: quote.currency,
         notes: `Converti depuis devis ${quote.quoteNumber}`,
       });
-      await setDocOfflineSafe(doc(collection(db, 'tickets')), {
-        ...ticketData,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      const newTicketRef = doc(collection(db, 'tickets'));
+      try {
+        await setDocOfflineSafe(newTicketRef, {
+          ...ticketData,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (ticketErr) {
+        if (!isPermissionDeniedError(ticketErr)) throw ticketErr;
+        try {
+          await setDocOfflineSafe(newTicketRef, {
+            ...toLegacyCompatibleTicketPayload(ticketData),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } catch (legacyErr) {
+          if (!isPermissionDeniedError(legacyErr)) throw legacyErr;
+          await setDocOfflineSafe(newTicketRef, {
+            ...toMinimalLegacyTicketPayload(ticketData),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
       const { id: _qid, createdAt: _qc, updatedAt: _qu, ...quoteFields } = quote;
       const quoteClean = sanitizeQuotePayload({
         ...quoteFields,
@@ -1607,11 +1647,30 @@ function WorkspaceApp() {
           (uiLang === 'fr' ? 'Vente comptoir depuis Stock' : 'بيع مباشر من المخزون')
         ).slice(0, 240),
       });
-      await setDocOfflineSafe(doc(collection(db, 'tickets')), {
-        ...ticketData,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      const newSaleRef = doc(collection(db, 'tickets'));
+      try {
+        await setDocOfflineSafe(newSaleRef, {
+          ...ticketData,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (saleErr) {
+        if (!isPermissionDeniedError(saleErr)) throw saleErr;
+        try {
+          await setDocOfflineSafe(newSaleRef, {
+            ...toLegacyCompatibleTicketPayload(ticketData),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } catch (legacyErr) {
+          if (!isPermissionDeniedError(legacyErr)) throw legacyErr;
+          await setDocOfflineSafe(newSaleRef, {
+            ...toMinimalLegacyTicketPayload(ticketData),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
       await consumeStockForTicket(
         payload.item,
         payload.qty,
@@ -2195,11 +2254,20 @@ function WorkspaceApp() {
 
     try {
       for (let i = 0; i < ops.length; i += 400) {
+        const slice = ops.slice(i, i + 400);
         const batch = writeBatch(db);
-        for (const op of ops.slice(i, i + 400)) {
+        for (const op of slice) {
           batch.set(op.ref, op.data);
         }
-        await commitBatchOfflineSafe(batch);
+        try {
+          await commitBatchOfflineSafe(batch);
+        } catch (batchErr) {
+          // ownsSupplier() in Firestore rules checks exists() (pre-batch state), so write sequentially.
+          console.warn('Supplier import batch failed, retrying sequentially:', batchErr);
+          for (const op of slice) {
+            await setDocOfflineSafe(op.ref, op.data);
+          }
+        }
       }
       showToast(
         uiLang === 'fr'
@@ -2247,17 +2315,39 @@ function WorkspaceApp() {
     if (!uid || tickets.length > 0) return;
     setLoadingSamples(true);
     try {
+      const samples = createStarterTicketsForUser(uid, effectiveBusiness).map((item) =>
+        sanitizeTicketPayload(item),
+      );
+      const refs = samples.map(() => doc(collection(db, 'tickets')));
       const batch = writeBatch(db);
-      const samples = createStarterTicketsForUser(uid, effectiveBusiness);
-      for (const item of samples) {
-        const ref = doc(collection(db, 'tickets'));
-        batch.set(ref, {
-          ...sanitizeTicketPayload(item),
+      for (let i = 0; i < samples.length; i += 1) {
+        batch.set(refs[i], {
+          ...samples[i],
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
       }
-      await commitBatchOfflineSafe(batch);
+      try {
+        await commitBatchOfflineSafe(batch);
+      } catch (batchErr) {
+        if (!isPermissionDeniedError(batchErr)) throw batchErr;
+        for (let i = 0; i < samples.length; i += 1) {
+          try {
+            await setDocOfflineSafe(refs[i], {
+              ...toLegacyCompatibleTicketPayload(samples[i]),
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          } catch (legacyErr) {
+            if (!isPermissionDeniedError(legacyErr)) throw legacyErr;
+            await setDocOfflineSafe(refs[i], {
+              ...toMinimalLegacyTicketPayload(samples[i]),
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+      }
       showToast(t.savedSuccess);
     } catch (error) {
       notifyWriteError(error, OperationType.WRITE, 'tickets');
@@ -2471,6 +2561,26 @@ function WorkspaceApp() {
                 counts[op.kind] += 1;
                 continue;
               } catch (legacyErr) {
+                if (isPermissionDeniedError(legacyErr)) {
+                  try {
+                    const minimalPayload = toMinimalLegacyTicketPayload(op.data);
+                    await setDocOfflineSafe(op.ref, {
+                      ...minimalPayload,
+                      createdAt: serverTimestamp(),
+                      updatedAt: serverTimestamp(),
+                    });
+                    counts[op.kind] += 1;
+                    continue;
+                  } catch (minErr) {
+                    failedCount += 1;
+                    if (!firstError) {
+                      firstError = minErr;
+                      firstErrorPath = op.ref.path;
+                    }
+                    console.warn(`Restore skipped minimal legacy ticket (${op.ref.path}):`, minErr);
+                    continue;
+                  }
+                }
                 failedCount += 1;
                 if (!firstError) {
                   firstError = legacyErr;

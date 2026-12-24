@@ -180,9 +180,15 @@ export function isPermissionDeniedError(error: unknown): boolean {
   return msg.includes('permission-denied') || msg.includes('missing or insufficient permissions');
 }
 
-export function getFriendlyWriteErrorMessage(error: unknown, uiLang: 'fr' | 'ar'): string {
+export function getFriendlyWriteErrorMessage(
+  error: unknown,
+  uiLang: 'fr' | 'ar',
+  fallbackPath?: string | null,
+  fallbackOp?: OperationType,
+): string {
   let rawMsg = error instanceof Error ? error.message : String(error ?? '');
-  let parsedPath: string | null = null;
+  let parsedPath: string | null = fallbackPath ?? null;
+  let parsedOp: string | null = fallbackOp ?? null;
   let parsedUserId: string | null | undefined = auth.currentUser?.uid;
   let parsedEmailVerified: boolean | null | undefined = auth.currentUser?.emailVerified;
 
@@ -190,7 +196,8 @@ export function getFriendlyWriteErrorMessage(error: unknown, uiLang: 'fr' | 'ar'
     const parsed = JSON.parse(rawMsg) as Partial<FirestoreErrorInfo>;
     if (parsed && typeof parsed === 'object' && typeof parsed.error === 'string') {
       rawMsg = parsed.error;
-      parsedPath = parsed.path ?? null;
+      if (parsed.path) parsedPath = parsed.path;
+      if (parsed.operationType) parsedOp = parsed.operationType;
       if (parsed.authInfo) {
         parsedUserId = parsed.authInfo.userId ?? auth.currentUser?.uid;
         parsedEmailVerified = parsed.authInfo.emailVerified ?? auth.currentUser?.emailVerified;
@@ -227,7 +234,8 @@ export function getFriendlyWriteErrorMessage(error: unknown, uiLang: 'fr' | 'ar'
       : 'Quota quotidien de la base de données dépassé. Réessayez plus tard.';
   }
   if (lower.includes('permission') || lower.includes('missing or insufficient')) {
-    const target = parsedPath ?? (uiLang === 'ar' ? 'قاعدة البيانات' : 'données');
+    const baseTarget = parsedPath ?? (uiLang === 'ar' ? 'قاعدة البيانات' : 'données');
+    const target = parsedOp ? `${baseTarget} · ${parsedOp}` : baseTarget;
     return uiLang === 'ar'
       ? `تعذر الحفظ (${target}): تأكد من صحة الحقول المطلوبة أو أعد تسجيل الدخول بحساب Google.`
       : `Enregistrement refusé (${target}) : vérifiez les champs obligatoires ou reconnectez-vous avec Google.`;
