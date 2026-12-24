@@ -863,6 +863,77 @@ export function toMinimalLegacyTicketPayload<T extends object>(
   return core;
 }
 
+export const TICKET_REQUIRED_KEYS = [
+  'ownerId', 'ticketNumber', 'status', 'priority',
+  'clientName', 'clientPhone', 'clientEmail', 'clientAddress',
+  'equipmentCategory', 'deviceType', 'deviceBrand', 'deviceModel',
+  'capacity', 'refrigerantGas', 'serialNumber',
+  'conditionNotes', 'accessories', 'reportedIssue', 'servicePerformed',
+  'technicianName', 'receivedDate', 'dueDate', 'nextMaintenanceDate',
+  'warrantyDays', 'estimatedCost', 'depositPaid', 'currency', 'notes',
+  'stickerSize', 'stickerTheme', 'stickerLang', 'parentTicketNumber',
+  'createdAt', 'updatedAt',
+] as const;
+
+export const TICKET_ALLOWED_KEYS = new Set<string>([
+  ...TICKET_REQUIRED_KEYS,
+  'clientMapUrl',
+  'constat',
+  'warrantyTerms',
+  'serviceCost',
+  'partsCost',
+]);
+
+export function diagnoseTicketPayload(
+  data: Record<string, unknown>,
+  activeUid: string,
+): string[] {
+  const issues: string[] = [];
+  for (const key of Object.keys(data)) {
+    if (!TICKET_ALLOWED_KEYS.has(key)) issues.push(`unknown:${key}`);
+  }
+  for (const req of TICKET_REQUIRED_KEYS) {
+    if (!(req in data)) issues.push(`missing:${req}`);
+  }
+  if (data.ownerId !== activeUid) issues.push('ownerId:mismatch');
+  if (typeof data.ticketNumber !== 'string' || data.ticketNumber.length < 3 || data.ticketNumber.length > 32 || !/^[A-Z0-9-]+$/.test(data.ticketNumber)) {
+    issues.push(`ticketNumber:${String(data.ticketNumber ?? '')}`);
+  }
+  if (typeof data.clientName !== 'string' || data.clientName.length < 1 || data.clientName.length > 80) {
+    issues.push(`clientName:len=${typeof data.clientName === 'string' ? data.clientName.length : 'bad'}`);
+  }
+  if (typeof data.clientPhone !== 'string' || data.clientPhone.length < 1 || data.clientPhone.length > 30) {
+    issues.push(`clientPhone:len=${typeof data.clientPhone === 'string' ? data.clientPhone.length : 'bad'}`);
+  }
+  if (typeof data.deviceType !== 'string' || data.deviceType.length < 1 || data.deviceType.length > 60) {
+    issues.push(`deviceType:len=${typeof data.deviceType === 'string' ? data.deviceType.length : 'bad'}`);
+  }
+  if (typeof data.reportedIssue !== 'string' || data.reportedIssue.length < 1 || data.reportedIssue.length > 300) {
+    issues.push(`reportedIssue:len=${typeof data.reportedIssue === 'string' ? data.reportedIssue.length : 'bad'}`);
+  }
+  if (typeof data.receivedDate !== 'string' || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(data.receivedDate)) {
+    issues.push(`receivedDate:${String(data.receivedDate ?? '')}`);
+  }
+  if (typeof data.notes === 'string' && data.notes.length > 240) {
+    issues.push(`notes:len=${data.notes.length}`);
+  }
+  if (data.clientMapUrl !== undefined && data.clientMapUrl !== '' && (typeof data.clientMapUrl !== 'string' || data.clientMapUrl.length > 400 || !/^https:\/\/.+$/.test(data.clientMapUrl))) {
+    issues.push('clientMapUrl:invalid');
+  }
+  if (data.parentTicketNumber !== undefined && data.parentTicketNumber !== '' && (typeof data.parentTicketNumber !== 'string' || !/^[A-Z0-9-]{1,32}$/.test(data.parentTicketNumber))) {
+    issues.push('parentTicketNumber:invalid');
+  }
+  if (!Array.isArray(data.accessories) || data.accessories.length > 10 || (data.accessories.length > 0 && (typeof data.accessories[0] !== 'string' || data.accessories[0].length > 40))) {
+    issues.push('accessories:invalid');
+  }
+  const hasTimestampLike = (v: unknown) =>
+    Boolean(v && typeof v === 'object' && ('toMillis' in v || '_methodName' in v || 'seconds' in v));
+  if ('createdAt' in data && !hasTimestampLike(data.createdAt)) {
+    issues.push('createdAt:not-timestamp');
+  }
+  return issues;
+}
+
 export function getTicketPriceBreakdown(ticket: {
   estimatedCost?: number;
   serviceCost?: number;

@@ -637,17 +637,31 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           // Action 1: Full edit of ticket details, costs, status & sticker preferences
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'status', 'priority',
-            'clientName', 'clientPhone', 'clientEmail', 'clientAddress', 'clientMapUrl',
-            'equipmentCategory', 'deviceType', 'deviceBrand', 'deviceModel',
-            'capacity', 'refrigerantGas', 'serialNumber',
-            'conditionNotes', 'accessories', 'reportedIssue', 'constat', 'servicePerformed',
-            'technicianName', 'receivedDate', 'dueDate', 'nextMaintenanceDate',
-            'warrantyDays', 'warrantyTerms', 'serviceCost', 'partsCost', 'estimatedCost', 'depositPaid', 'currency', 'notes',
-            'stickerSize', 'stickerTheme', 'stickerLang', 'parentTicketNumber',
-            'updatedAt'
-          ]) ||
+          // (using addedKeys/changedKeys also permits deleteField() cleanup of obsolete keys)
+          (
+            incoming().diff(existing()).addedKeys().hasOnly([
+              'status', 'priority',
+              'clientName', 'clientPhone', 'clientEmail', 'clientAddress', 'clientMapUrl',
+              'equipmentCategory', 'deviceType', 'deviceBrand', 'deviceModel',
+              'capacity', 'refrigerantGas', 'serialNumber',
+              'conditionNotes', 'accessories', 'reportedIssue', 'constat', 'servicePerformed',
+              'technicianName', 'receivedDate', 'dueDate', 'nextMaintenanceDate',
+              'warrantyDays', 'warrantyTerms', 'serviceCost', 'partsCost', 'estimatedCost', 'depositPaid', 'currency', 'notes',
+              'stickerSize', 'stickerTheme', 'stickerLang', 'parentTicketNumber',
+              'updatedAt'
+            ])
+            && incoming().diff(existing()).changedKeys().hasOnly([
+              'status', 'priority',
+              'clientName', 'clientPhone', 'clientEmail', 'clientAddress', 'clientMapUrl',
+              'equipmentCategory', 'deviceType', 'deviceBrand', 'deviceModel',
+              'capacity', 'refrigerantGas', 'serialNumber',
+              'conditionNotes', 'accessories', 'reportedIssue', 'constat', 'servicePerformed',
+              'technicianName', 'receivedDate', 'dueDate', 'nextMaintenanceDate',
+              'warrantyDays', 'warrantyTerms', 'serviceCost', 'partsCost', 'estimatedCost', 'depositPaid', 'currency', 'notes',
+              'stickerSize', 'stickerTheme', 'stickerLang', 'parentTicketNumber',
+              'updatedAt'
+            ])
+          ) ||
           // Action 2: Quick workflow status / payment update
           incoming().diff(existing()).affectedKeys().hasOnly([
             'status', 'serviceCost', 'partsCost', 'estimatedCost', 'depositPaid', 'constat', 'servicePerformed', 'notes', 'updatedAt'

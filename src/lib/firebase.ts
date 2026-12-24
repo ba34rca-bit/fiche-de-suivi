@@ -133,6 +133,7 @@ export interface FirestoreErrorInfo {
   error: string;
   operationType: OperationType;
   path: string | null;
+  diag?: string;
   authInfo: {
     userId?: string | null;
     email?: string | null;
@@ -150,6 +151,7 @@ export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
   path: string | null,
+  diag?: string,
 ): never {
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
@@ -167,6 +169,7 @@ export function handleFirestoreError(
     },
     operationType,
     path,
+    ...(diag ? { diag } : {}),
   };
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
@@ -189,6 +192,7 @@ export function getFriendlyWriteErrorMessage(
   let rawMsg = error instanceof Error ? error.message : String(error ?? '');
   let parsedPath: string | null = fallbackPath ?? null;
   let parsedOp: string | null = fallbackOp ?? null;
+  let parsedDiag: string | null = null;
   let parsedUserId: string | null | undefined = auth.currentUser?.uid;
   let parsedEmailVerified: boolean | null | undefined = auth.currentUser?.emailVerified;
 
@@ -198,6 +202,7 @@ export function getFriendlyWriteErrorMessage(
       rawMsg = parsed.error;
       if (parsed.path) parsedPath = parsed.path;
       if (parsed.operationType) parsedOp = parsed.operationType;
+      if (typeof parsed.diag === 'string' && parsed.diag.trim()) parsedDiag = parsed.diag.trim();
       if (parsed.authInfo) {
         parsedUserId = parsed.authInfo.userId ?? auth.currentUser?.uid;
         parsedEmailVerified = parsed.authInfo.emailVerified ?? auth.currentUser?.emailVerified;
@@ -235,7 +240,10 @@ export function getFriendlyWriteErrorMessage(
   }
   if (lower.includes('permission') || lower.includes('missing or insufficient')) {
     const baseTarget = parsedPath ?? (uiLang === 'ar' ? 'قاعدة البيانات' : 'données');
-    const target = parsedOp ? `${baseTarget} · ${parsedOp}` : baseTarget;
+    const parts = [baseTarget];
+    if (parsedOp) parts.push(parsedOp);
+    if (parsedDiag) parts.push(parsedDiag);
+    const target = parts.join(' · ');
     return uiLang === 'ar'
       ? `تعذر الحفظ (${target}): تأكد من صحة الحقول المطلوبة أو أعد تسجيل الدخول بحساب Google.`
       : `Enregistrement refusé (${target}) : vérifiez les champs obligatoires ou reconnectez-vous avec Google.`;

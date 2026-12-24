@@ -4,6 +4,7 @@ import {
   type DocumentData,
   type DocumentReference,
   collection,
+  deleteField,
   doc,
   getDoc,
   limit,
@@ -110,6 +111,8 @@ import {
   sanitizeQuotePayload,
   sanitizeSupplierPayload,
   sanitizeSupplierPurchasePayload,
+  TICKET_ALLOWED_KEYS,
+  diagnoseTicketPayload,
   sanitizeTicketPayload,
   toLegacyCompatibleTicketPayload,
   toMinimalLegacyTicketPayload,
@@ -199,10 +202,16 @@ function WorkspaceApp() {
   }, []);
 
   const notifyWriteError = useCallback(
-    (error: unknown, op: OperationType, path: string | null): never => {
+    (error: unknown, op: OperationType, path: string | null, diag?: string): never => {
+      const resolvedDiag = diag ?? (error as { diag?: string })?.diag;
       const friendly = getFriendlyWriteErrorMessage(error, uiLang, path, op);
-      showToast(friendly, 'error');
-      return handleFirestoreError(error, op, path);
+      showToast(
+        resolvedDiag
+          ? friendly.replace(`(${path ?? 'données'} · ${op})`, `(${path ?? 'données'} · ${op} · ${resolvedDiag})`)
+          : friendly,
+        'error',
+      );
+      return handleFirestoreError(error, op, path, resolvedDiag);
     },
     [showToast, uiLang],
   );
@@ -290,6 +299,105 @@ function WorkspaceApp() {
       }
     },
     [],
+  );
+
+  const updateTicketDocResilient = useCallback(
+    async ({
+      ticketId,
+      patch,
+      activeUid,
+      fullClean,
+    }: {
+      ticketId: string;
+      patch: Record<string, unknown>;
+      activeUid: string;
+      fullClean: ServiceTicketData;
+    }): Promise<void> => {
+      const ref = doc(db, 'tickets', ticketId);
+      const { ownerId: _o, ticketNumber: _t, ...fullUpdatable } = fullClean;
+      try {
+        await safeUpdateOrRepairDoc({
+          ref,
+          patch,
+          activeUid,
+          fullClean,
+          fullUpdatable,
+        });
+        return;
+      } catch (initialErr) {
+        if (!isPermissionDeniedError(initialErr)) throw initialErr;
+
+        let serverData: Record<string, unknown> = {};
+        let docExists = true;
+        try {
+          const snap = await getDoc(ref);
+          docExists = snap.exists();
+          serverData = snap.exists() ? (snap.data() as Record<string, unknown>) : {};
+        } catch {
+          // Proceed with fallback attempts using local payload
+        }
+
+        const unknownKeys = Object.keys(serverData).filter((k) => !TICKET_ALLOWED_KEYS.has(k));
+        const cleanupFields: Record<string, unknown> = {};
+        for (const k of unknownKeys) {
+          cleanupFields[k] = deleteField();
+        }
+
+        if (docExists && unknownKeys.length > 0) {
+          try {
+            await updateDocOfflineSafe(ref, {
+              ...fullUpdatable,
+              ...cleanupFields,
+              updatedAt: serverTimestamp(),
+            });
+            return;
+          } catch (cleanErr) {
+            if (!isPermissionDeniedError(cleanErr)) throw cleanErr;
+          }
+        }
+
+        const legacyClean = toLegacyCompatibleTicketPayload(fullClean);
+        const { ownerId: _lo, ticketNumber: _lt, ...legacyUpdatable } = legacyClean;
+        try {
+          await updateDocOfflineSafe(ref, {
+            ...legacyUpdatable,
+            ...cleanupFields,
+            updatedAt: serverTimestamp(),
+          });
+          return;
+        } catch (legacyErr) {
+          if (!isPermissionDeniedError(legacyErr)) throw legacyErr;
+        }
+
+        const minimalClean = toMinimalLegacyTicketPayload(fullClean);
+        const { ownerId: _mo, ticketNumber: _mt, ...minimalUpdatable } = minimalClean;
+        try {
+          await updateDocOfflineSafe(ref, {
+            ...minimalUpdatable,
+            ...cleanupFields,
+            updatedAt: serverTimestamp(),
+          });
+          return;
+        } catch (minimalErr) {
+          if (!isPermissionDeniedError(minimalErr)) throw minimalErr;
+          const diagIssues = diagnoseTicketPayload(
+            { ...serverData, ...fullUpdatable },
+            activeUid,
+          );
+          const diagText = diagIssues.length > 0 ? diagIssues.slice(0, 4).join(',') : undefined;
+          console.error('Ticket update rejected after all fallbacks:', {
+            ticketId,
+            unknownKeys,
+            diagIssues,
+          });
+          throw Object.assign(
+            minimalErr instanceof Error ? minimalErr : new Error(String(minimalErr)),
+            { diag: diagText },
+          );
+        }
+      }
+    },
+    [safeUpdateOrRepairDoc],
   );
 
   // Capture ?fiche=REF, ?track=TOKEN and ?mode=labels deep links on initial load
@@ -855,32 +963,12 @@ function WorkspaceApp() {
 
       if (editingRecord) {
         const { ownerId: _o, ticketNumber: _t, ...updatable } = clean;
-        try {
-          await safeUpdateOrRepairDoc({
-            ref: doc(db, 'tickets', editingRecord.id),
-            patch: updatable,
-            activeUid,
-            fullClean: clean,
-          });
-        } catch (updateErr) {
-          if (!isPermissionDeniedError(updateErr)) throw updateErr;
-          const legacyClean = toLegacyCompatibleTicketPayload(clean);
-          const { ownerId: _lo, ticketNumber: _lt, ...legacyUpdatable } = legacyClean;
-          try {
-            await updateDocOfflineSafe(doc(db, 'tickets', editingRecord.id), {
-              ...legacyUpdatable,
-              updatedAt: serverTimestamp(),
-            });
-          } catch (legacyErr) {
-            if (!isPermissionDeniedError(legacyErr)) throw legacyErr;
-            const minimalClean = toMinimalLegacyTicketPayload(clean);
-            const { ownerId: _mo, ticketNumber: _mt, ...minimalUpdatable } = minimalClean;
-            await updateDocOfflineSafe(doc(db, 'tickets', editingRecord.id), {
-              ...minimalUpdatable,
-              updatedAt: serverTimestamp(),
-            });
-          }
-        }
+        await updateTicketDocResilient({
+          ticketId: editingRecord.id,
+          patch: updatable,
+          activeUid,
+          fullClean: clean,
+        });
         const stockResult = await deductUsedStock();
         const existingSnap = publicSnapshots.find((s) => s.ticketId === editingRecord.id);
         if (existingSnap && existingSnap.publicEnabled) {
@@ -989,10 +1077,12 @@ function WorkspaceApp() {
         }
       }
     } catch (error) {
+      const diag = (error as { diag?: string })?.diag;
       notifyWriteError(
         error,
         editingRecord ? OperationType.UPDATE : OperationType.CREATE,
         editingRecord ? `tickets/${editingRecord.id}` : 'tickets',
+        diag,
       );
     } finally {
       setSaving(false);
@@ -1009,13 +1099,11 @@ function WorkspaceApp() {
         ownerId: activeUid,
         status: nextStatus,
       });
-      const { ownerId: _o, ticketNumber: _t, ...fullUpdatable } = clean;
-      await safeUpdateOrRepairDoc({
-        ref: doc(db, 'tickets', ticket.id),
+      await updateTicketDocResilient({
+        ticketId: ticket.id,
         patch: { status: nextStatus },
         activeUid,
         fullClean: clean,
-        fullUpdatable,
       });
       const existingSnap = publicSnapshots.find((s) => s.ticketId === ticket.id);
       if (existingSnap && existingSnap.publicEnabled) {
@@ -1139,13 +1227,11 @@ function WorkspaceApp() {
         ownerId: activeUid,
         depositPaid: ticket.estimatedCost,
       });
-      const { ownerId: _o, ticketNumber: _t, ...fullUpdatable } = clean;
-      await safeUpdateOrRepairDoc({
-        ref: doc(db, 'tickets', ticket.id),
+      await updateTicketDocResilient({
+        ticketId: ticket.id,
         patch: { depositPaid: clean.estimatedCost },
         activeUid,
         fullClean: clean,
-        fullUpdatable,
       });
       setDetailTicket((prev) =>
         prev && prev.id === ticket.id ? { ...prev, depositPaid: clean.estimatedCost } : prev,
@@ -1217,28 +1303,16 @@ function WorkspaceApp() {
         partsCost: nextPartsRaw,
         estimatedCost: nextEstimatedRaw,
       });
-      const { ownerId: _o, ticketNumber: _t, ...fullUpdatable } = clean;
-      try {
-        await safeUpdateOrRepairDoc({
-          ref: doc(db, 'tickets', ticket.id),
-          patch: {
-            serviceCost: clean.serviceCost,
-            partsCost: clean.partsCost,
-            estimatedCost: clean.estimatedCost,
-          },
-          activeUid,
-          fullClean: clean,
-          fullUpdatable,
-        });
-      } catch (costErr) {
-        if (!isPermissionDeniedError(costErr)) throw costErr;
-        const legacyClean = toLegacyCompatibleTicketPayload(clean);
-        await updateDocOfflineSafe(doc(db, 'tickets', ticket.id), {
-          estimatedCost: legacyClean.estimatedCost,
-          notes: legacyClean.notes,
-          updatedAt: serverTimestamp(),
-        });
-      }
+      await updateTicketDocResilient({
+        ticketId: ticket.id,
+        patch: {
+          serviceCost: clean.serviceCost,
+          partsCost: clean.partsCost,
+          estimatedCost: clean.estimatedCost,
+        },
+        activeUid,
+        fullClean: clean,
+      });
       setDetailTicket((prev) =>
         prev && prev.id === ticket.id
           ? {
