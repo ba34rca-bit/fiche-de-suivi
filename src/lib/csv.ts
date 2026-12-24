@@ -1,4 +1,5 @@
 import type { ServiceTicketRecord } from '../types';
+import { stripPriceSplitTagFromNotes } from './validation';
 
 function escapeCsvCell(value: string | number): string {
   const raw = String(value ?? '');
@@ -70,7 +71,7 @@ export function exportTicketsToCsv(tickets: ServiceTicketRecord[], filename: str
       ticket.depositPaid,
       balance,
       ticket.currency,
-      ticket.notes,
+      stripPriceSplitTagFromNotes(ticket.notes),
     ].map(escapeCsvCell);
   });
 

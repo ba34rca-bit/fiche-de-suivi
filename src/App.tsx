@@ -111,6 +111,7 @@ import {
   sanitizeSupplierPayload,
   sanitizeSupplierPurchasePayload,
   sanitizeTicketPayload,
+  toLegacyCompatibleTicketPayload,
 } from './lib/validation';
 import type {
   AppointmentData,
@@ -853,12 +854,22 @@ function WorkspaceApp() {
 
       if (editingRecord) {
         const { ownerId: _o, ticketNumber: _t, ...updatable } = clean;
-        await safeUpdateOrRepairDoc({
-          ref: doc(db, 'tickets', editingRecord.id),
-          patch: updatable,
-          activeUid,
-          fullClean: clean,
-        });
+        try {
+          await safeUpdateOrRepairDoc({
+            ref: doc(db, 'tickets', editingRecord.id),
+            patch: updatable,
+            activeUid,
+            fullClean: clean,
+          });
+        } catch (updateErr) {
+          if (!isPermissionDeniedError(updateErr)) throw updateErr;
+          const legacyClean = toLegacyCompatibleTicketPayload(clean);
+          const { ownerId: _lo, ticketNumber: _lt, ...legacyUpdatable } = legacyClean;
+          await updateDocOfflineSafe(doc(db, 'tickets', editingRecord.id), {
+            ...legacyUpdatable,
+            updatedAt: serverTimestamp(),
+          });
+        }
         const stockResult = await deductUsedStock();
         const existingSnap = publicSnapshots.find((s) => s.ticketId === editingRecord.id);
         if (existingSnap && existingSnap.publicEnabled) {
@@ -916,11 +927,21 @@ function WorkspaceApp() {
         }
       } else {
         const newRef = doc(collection(db, 'tickets'));
-        await setDocOfflineSafe(newRef, {
-          ...clean,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+        try {
+          await setDocOfflineSafe(newRef, {
+            ...clean,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } catch (createErr) {
+          if (!isPermissionDeniedError(createErr)) throw createErr;
+          const legacyClean = toLegacyCompatibleTicketPayload(clean);
+          await setDocOfflineSafe(newRef, {
+            ...legacyClean,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
         const stockResult = await deductUsedStock();
         showToast(
           stockResult.deducted
@@ -1176,17 +1197,27 @@ function WorkspaceApp() {
         estimatedCost: nextEstimatedRaw,
       });
       const { ownerId: _o, ticketNumber: _t, ...fullUpdatable } = clean;
-      await safeUpdateOrRepairDoc({
-        ref: doc(db, 'tickets', ticket.id),
-        patch: {
-          serviceCost: clean.serviceCost,
-          partsCost: clean.partsCost,
-          estimatedCost: clean.estimatedCost,
-        },
-        activeUid,
-        fullClean: clean,
-        fullUpdatable,
-      });
+      try {
+        await safeUpdateOrRepairDoc({
+          ref: doc(db, 'tickets', ticket.id),
+          patch: {
+            serviceCost: clean.serviceCost,
+            partsCost: clean.partsCost,
+            estimatedCost: clean.estimatedCost,
+          },
+          activeUid,
+          fullClean: clean,
+          fullUpdatable,
+        });
+      } catch (costErr) {
+        if (!isPermissionDeniedError(costErr)) throw costErr;
+        const legacyClean = toLegacyCompatibleTicketPayload(clean);
+        await updateDocOfflineSafe(doc(db, 'tickets', ticket.id), {
+          estimatedCost: legacyClean.estimatedCost,
+          notes: legacyClean.notes,
+          updatedAt: serverTimestamp(),
+        });
+      }
       setDetailTicket((prev) =>
         prev && prev.id === ticket.id
           ? {
@@ -2409,6 +2440,7 @@ function WorkspaceApp() {
 
     let failedCount = 0;
     let firstError: unknown = null;
+    let firstErrorPath: string | null = null;
     const chunkSize = 400;
     for (let i = 0; i < ops.length; i += chunkSize) {
       const slice = ops.slice(i, i + chunkSize);
@@ -2428,8 +2460,31 @@ function WorkspaceApp() {
             await setDocOfflineSafe(op.ref, op.data);
             counts[op.kind] += 1;
           } catch (itemErr) {
+            if (op.kind === 'tickets' && isPermissionDeniedError(itemErr)) {
+              try {
+                const legacyPayload = toLegacyCompatibleTicketPayload(op.data);
+                await setDocOfflineSafe(op.ref, {
+                  ...legacyPayload,
+                  createdAt: serverTimestamp(),
+                  updatedAt: serverTimestamp(),
+                });
+                counts[op.kind] += 1;
+                continue;
+              } catch (legacyErr) {
+                failedCount += 1;
+                if (!firstError) {
+                  firstError = legacyErr;
+                  firstErrorPath = op.ref.path;
+                }
+                console.warn(`Restore skipped legacy ticket (${op.ref.path}):`, legacyErr);
+                continue;
+              }
+            }
             failedCount += 1;
-            if (!firstError) firstError = itemErr;
+            if (!firstError) {
+              firstError = itemErr;
+              firstErrorPath = op.ref.path;
+            }
             console.warn(`Restore skipped invalid ${op.kind} doc (${op.ref.path}):`, itemErr);
           }
         }
@@ -2455,7 +2510,7 @@ function WorkspaceApp() {
           : t.savedSuccess,
       );
     } else if (failedCount > 0 && firstError) {
-      throw firstError;
+      handleFirestoreError(firstError, OperationType.CREATE, firstErrorPath);
     }
     return counts;
   };

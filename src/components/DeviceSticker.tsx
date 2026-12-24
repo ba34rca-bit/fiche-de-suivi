@@ -1,7 +1,12 @@
 import { Phone } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { getStatusLabel, getStickerLabels } from '../lib/i18n';
-import { buildFicheDeepLink, buildPublicTrackingUrl, formatMoney } from '../lib/validation';
+import {
+  buildFicheDeepLink,
+  buildPublicTrackingUrl,
+  formatMoney,
+  stripPriceSplitTagFromNotes,
+} from '../lib/validation';
 import type { BusinessProfileData, ServiceTicketData, StickerLang, StickerSize, StickerTheme } from '../types';
 import { BrandEmblem } from './BrandEmblem';
 import { WhatsAppIcon } from './WhatsAppIcon';
@@ -644,9 +649,10 @@ export function DeviceSticker({
                   </div>
                 )}
 
-                {!isMedium && ticket.notes && (
+                {!isMedium && stripPriceSplitTagFromNotes(ticket.notes) && (
                   <div className={`text-[10.5px] leading-snug ${mutedText}`}>
-                    <strong className={strongText}>{labels.notes}:</strong> {ticket.notes}
+                    <strong className={strongText}>{labels.notes}:</strong>{' '}
+                    {stripPriceSplitTagFromNotes(ticket.notes)}
                   </div>
                 )}
               </div>

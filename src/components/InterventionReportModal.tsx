@@ -7,6 +7,7 @@ import {
   buildPublicTrackingUrl,
   formatMoney,
   printWithDocumentTitle,
+  stripPriceSplitTagFromNotes,
 } from '../lib/validation';
 import type {
   BusinessProfileData,
@@ -530,29 +531,37 @@ export function InterventionReportModal({
             </div>
 
             {/* Quiet Legal / Warranty Footer */}
-            {((ticket.warrantyDays > 0 && (ticket.warrantyTerms ?? '').trim().length > 0) || business.warrantyNote || ticket.notes) && (
-              <div className="pt-5 border-t border-slate-200 text-[11px] text-slate-600 leading-relaxed space-y-1">
-                {ticket.warrantyDays > 0 && (ticket.warrantyTerms ?? '').trim().length > 0 && (
-                  <p>
-                    <strong className="font-semibold text-slate-900">
-                      {isFr
-                        ? `Garantie (${ticket.warrantyDays} jours) :`
-                        : `الضمان (${ticket.warrantyDays} يوماً):`}
-                    </strong>{' '}
-                    {ticket.warrantyTerms}
-                  </p>
-                )}
-                {ticket.notes && (
-                  <p>
-                    <strong className="font-medium text-slate-700">
-                      {isFr ? 'Note :' : 'ملاحظة:'}
-                    </strong>{' '}
-                    {ticket.notes}
-                  </p>
-                )}
-                {business.warrantyNote && <p>{business.warrantyNote}</p>}
-              </div>
-            )}
+            {(() => {
+              const cleanNotes = stripPriceSplitTagFromNotes(ticket.notes);
+              const showFooter =
+                (ticket.warrantyDays > 0 && (ticket.warrantyTerms ?? '').trim().length > 0) ||
+                Boolean(business.warrantyNote) ||
+                Boolean(cleanNotes);
+              if (!showFooter) return null;
+              return (
+                <div className="pt-5 border-t border-slate-200 text-[11px] text-slate-600 leading-relaxed space-y-1">
+                  {ticket.warrantyDays > 0 && (ticket.warrantyTerms ?? '').trim().length > 0 && (
+                    <p>
+                      <strong className="font-semibold text-slate-900">
+                        {isFr
+                          ? `Garantie (${ticket.warrantyDays} jours) :`
+                          : `الضمان (${ticket.warrantyDays} يوماً):`}
+                      </strong>{' '}
+                      {ticket.warrantyTerms}
+                    </p>
+                  )}
+                  {cleanNotes && (
+                    <p>
+                      <strong className="font-medium text-slate-700">
+                        {isFr ? 'Note :' : 'ملاحظة:'}
+                      </strong>{' '}
+                      {cleanNotes}
+                    </p>
+                  )}
+                  {business.warrantyNote && <p>{business.warrantyNote}</p>}
+                </div>
+              );
+            })()}
           </div>
         </div>
       </div>

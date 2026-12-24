@@ -286,6 +286,9 @@ export function sanitizeTicketPayload(input: ServiceTicketData): ServiceTicketDa
   ).slice(0, FIELD_LIMITS.accessoriesMaxCount);
 
   const rawEstimated = Number(clampNum(Number(input.estimatedCost), 0, FIELD_LIMITS.costMax).toFixed(2));
+  const rawNotesStr = String(input.notes ?? '');
+  const tagSplit = extractPriceSplitTagFromNotes(rawNotesStr);
+  const cleanNotes = clampStr(stripPriceSplitTagFromNotes(rawNotesStr), FIELD_LIMITS.notesMax);
   const hasExplicitService =
     input.serviceCost !== undefined &&
     input.serviceCost !== null &&
@@ -296,12 +299,16 @@ export function sanitizeTicketPayload(input: ServiceTicketData): ServiceTicketDa
     Number.isFinite(Number(input.partsCost));
   const cleanPartsCost = hasExplicitParts
     ? Number(clampNum(Number(input.partsCost), 0, FIELD_LIMITS.costMax).toFixed(2))
-    : 0;
+    : tagSplit
+      ? Number(clampNum(tagSplit.partsCost, 0, FIELD_LIMITS.costMax).toFixed(2))
+      : 0;
   const cleanServiceCost = hasExplicitService
     ? Number(clampNum(Number(input.serviceCost), 0, FIELD_LIMITS.costMax).toFixed(2))
-    : Number(Math.max(0, rawEstimated - cleanPartsCost).toFixed(2));
+    : tagSplit
+      ? Number(clampNum(tagSplit.serviceCost, 0, FIELD_LIMITS.costMax).toFixed(2))
+      : Number(Math.max(0, rawEstimated - cleanPartsCost).toFixed(2));
   const cleanEstimatedCost =
-    hasExplicitService || hasExplicitParts
+    hasExplicitService || hasExplicitParts || tagSplit
       ? Number(clampNum(cleanServiceCost + cleanPartsCost, 0, FIELD_LIMITS.costMax).toFixed(2))
       : rawEstimated;
 
@@ -340,7 +347,7 @@ export function sanitizeTicketPayload(input: ServiceTicketData): ServiceTicketDa
     estimatedCost: cleanEstimatedCost,
     depositPaid: Number(clampNum(Number(input.depositPaid), 0, FIELD_LIMITS.costMax).toFixed(2)),
     currency: ALLOWED_CURRENCIES.includes(input.currency) ? input.currency : 'MAD',
-    notes: clampStr(input.notes, FIELD_LIMITS.notesMax),
+    notes: cleanNotes,
     stickerSize: ALLOWED_STICKER_SIZES.includes(input.stickerSize) ? input.stickerSize : '70x40',
     stickerTheme: ALLOWED_STICKER_THEMES.includes(input.stickerTheme)
       ? input.stickerTheme
@@ -789,10 +796,65 @@ export function formatMoney(amount: number, currency: CurrencyCode): string {
   return `${formatted} ${formatCurrencyCode(currency)}`;
 }
 
+const TICKET_PRICE_SPLIT_TAG_RE = /\s*\[PRIX:(\d+(?:\.\d{1,2})?)\|(\d+(?:\.\d{1,2})?)\]\s*/gi;
+
+export function stripPriceSplitTagFromNotes(notes: string): string {
+  return (notes ?? '').replace(TICKET_PRICE_SPLIT_TAG_RE, ' ').replace(/\s{2,}/g, ' ').trim();
+}
+
+export function extractPriceSplitTagFromNotes(
+  notes: string,
+): { serviceCost: number; partsCost: number } | null {
+  const match = (notes ?? '').match(/\[PRIX:(\d+(?:\.\d{1,2})?)\|(\d+(?:\.\d{1,2})?)\]/i);
+  if (!match) return null;
+  const serviceCost = Number(match[1]);
+  const partsCost = Number(match[2]);
+  if (!Number.isFinite(serviceCost) || !Number.isFinite(partsCost)) return null;
+  return {
+    serviceCost: Math.max(0, Number(serviceCost.toFixed(2))),
+    partsCost: Math.max(0, Number(partsCost.toFixed(2))),
+  };
+}
+
+export function encodePriceSplitIntoNotes(
+  rawNotes: string,
+  serviceCost: number,
+  partsCost: number,
+): string {
+  const cleanNote = stripPriceSplitTagFromNotes(rawNotes);
+  const s = Math.max(0, Number(serviceCost.toFixed(2)));
+  const p = Math.max(0, Number(partsCost.toFixed(2)));
+  const tag = `[PRIX:${s}|${p}]`;
+  const maxNoteLen = Math.max(0, FIELD_LIMITS.notesMax - tag.length - 1);
+  if (!cleanNote) return tag.slice(0, FIELD_LIMITS.notesMax);
+  return `${cleanNote.slice(0, maxNoteLen).trim()} ${tag}`.slice(0, FIELD_LIMITS.notesMax);
+}
+
+export function toLegacyCompatibleTicketPayload<T extends object>(
+  clean: T,
+): Record<string, unknown> {
+  const { serviceCost, partsCost, notes, estimatedCost, ...rest } = clean as Record<string, unknown>;
+  const est = Number.isFinite(Number(estimatedCost))
+    ? Math.max(0, Number(Number(estimatedCost).toFixed(2)))
+    : 0;
+  const p = Number.isFinite(Number(partsCost))
+    ? Math.max(0, Number(clampNum(Number(partsCost), 0, FIELD_LIMITS.costMax).toFixed(2)))
+    : 0;
+  const s = Number.isFinite(Number(serviceCost))
+    ? Math.max(0, Number(clampNum(Number(serviceCost), 0, FIELD_LIMITS.costMax).toFixed(2)))
+    : Math.max(0, Number((est - p).toFixed(2)));
+  return {
+    ...rest,
+    estimatedCost: Number(clampNum(s + p, 0, FIELD_LIMITS.costMax).toFixed(2)),
+    notes: encodePriceSplitIntoNotes(String(notes ?? ''), s, p),
+  };
+}
+
 export function getTicketPriceBreakdown(ticket: {
   estimatedCost?: number;
   serviceCost?: number;
   partsCost?: number;
+  notes?: string;
 }): { serviceCost: number; partsCost: number; totalCost: number; hasSplit: boolean } {
   const estimated = Math.max(0, Number(ticket.estimatedCost ?? 0));
   const hasService =
@@ -810,6 +872,16 @@ export function getTicketPriceBreakdown(ticket: {
       : Math.max(0, Number((estimated - partsCost).toFixed(2)));
     const totalCost = Number((serviceCost + partsCost).toFixed(2));
     return { serviceCost, partsCost, totalCost, hasSplit: true };
+  }
+  const tagSplit = extractPriceSplitTagFromNotes(ticket.notes ?? '');
+  if (tagSplit) {
+    const totalCost = Number((tagSplit.serviceCost + tagSplit.partsCost).toFixed(2));
+    return {
+      serviceCost: tagSplit.serviceCost,
+      partsCost: tagSplit.partsCost,
+      totalCost,
+      hasSplit: true,
+    };
   }
   return {
     serviceCost: Number(estimated.toFixed(2)),

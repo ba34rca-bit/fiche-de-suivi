@@ -7,6 +7,7 @@ import type {
   ServiceTicketData,
   StickerSize,
 } from '../types';
+import { extractPriceSplitTagFromNotes, stripPriceSplitTagFromNotes } from './validation';
 
 export const STICKER_SIZE_META: Record<
   StickerSize,
@@ -399,18 +400,35 @@ export function normalizeLegacyTicket(raw: Record<string, unknown>, id: string):
     nextMaintenanceDate: String(raw.nextMaintenanceDate ?? ''),
     warrantyDays: Number(raw.warrantyDays ?? 0),
     warrantyTerms: String(raw.warrantyTerms ?? ''),
-    serviceCost:
-      raw.serviceCost !== undefined && raw.serviceCost !== null && Number.isFinite(Number(raw.serviceCost))
-        ? Number(raw.serviceCost)
-        : undefined,
-    partsCost:
-      raw.partsCost !== undefined && raw.partsCost !== null && Number.isFinite(Number(raw.partsCost))
-        ? Number(raw.partsCost)
-        : undefined,
+    ...(() => {
+      const rawNotes = String(raw.notes ?? '');
+      const hasNumService =
+        raw.serviceCost !== undefined &&
+        raw.serviceCost !== null &&
+        Number.isFinite(Number(raw.serviceCost));
+      const hasNumParts =
+        raw.partsCost !== undefined &&
+        raw.partsCost !== null &&
+        Number.isFinite(Number(raw.partsCost));
+      const tagSplit =
+        !hasNumService && !hasNumParts ? extractPriceSplitTagFromNotes(rawNotes) : null;
+      return {
+        serviceCost: hasNumService
+          ? Number(raw.serviceCost)
+          : tagSplit
+            ? tagSplit.serviceCost
+            : undefined,
+        partsCost: hasNumParts
+          ? Number(raw.partsCost)
+          : tagSplit
+            ? tagSplit.partsCost
+            : undefined,
+        notes: stripPriceSplitTagFromNotes(rawNotes),
+      };
+    })(),
     estimatedCost: Number(raw.estimatedCost ?? 0),
     depositPaid: Number(raw.depositPaid ?? 0),
     currency: (raw.currency as ServiceTicketData['currency']) ?? 'MAD',
-    notes: String(raw.notes ?? ''),
     stickerSize: (raw.stickerSize as StickerSize) ?? '70x40',
     stickerTheme: (raw.stickerTheme as ServiceTicketData['stickerTheme']) ?? 'thermal',
     stickerLang: (raw.stickerLang as ServiceTicketData['stickerLang']) ?? 'fr',
