@@ -468,16 +468,27 @@ function WorkspaceApp() {
               ? 'deny'
               : `err:${(touchErr as { code?: string })?.code ?? 'x'}`;
           }
+          const serverDiag = diagnoseTicketPayload(serverData, activeUid, serverData);
+          const hasValidTs = (v: unknown) =>
+            Boolean(v && typeof v === 'object' && typeof (v as { toMillis?: unknown }).toMillis === 'function');
+          const caOk = hasValidTs(serverData.createdAt);
+          const uaOk = hasValidTs(serverData.updatedAt);
+          const mapVal = typeof serverData.clientMapUrl === 'string' ? serverData.clientMapUrl : '';
+          const mapFlag = mapVal ? (mapVal.includes('\n') ? 'nl' : mapVal.startsWith('https://') ? 'ok' : 'bad') : '0';
+          const notesLen = typeof serverData.notes === 'string' ? serverData.notes.length : -1;
+          const accLen = Array.isArray(serverData.accessories) ? serverData.accessories.length : -1;
+          const tnLen = typeof serverData.ticketNumber === 'string' ? serverData.ticketNumber.length : -1;
           const diagText =
             diagIssues.length > 0
               ? `${diagIssues.slice(0, 5).join(',')},t=${touchResult},src=${readSource}`
-              : `t=${touchResult},m=${missingOpt || 'none'},a=${addedKeys.map(abbr).join('|') || '0'},c=${changedKeys.length}(${changedKeys.slice(0, 4).map(abbr).join('|')}),k=${Object.keys(serverData).length},src=${readSource}`;
+              : `t=${touchResult},m=${missingOpt || 'none'},a=${addedKeys.map(abbr).join('|') || '0'},c=${changedKeys.length}(${changedKeys.slice(0, 4).map(abbr).join('|')}),k=${Object.keys(serverData).length},ca=${caOk?1:0},ua=${uaOk?1:0},mp=${mapFlag},nl=${notesLen},ac=${accLen},tn=${tnLen},sd=${serverDiag.slice(0,2).join('|')||'0'}`;
           console.error('Ticket update rejected after all fallbacks:', {
             ticketId,
             readSource,
             docExists,
             unknownKeys,
             diagIssues,
+            serverDiag,
             missingOpt: optMap.filter(([k]) => !(k in serverData)).map(([k]) => k),
             addedKeys,
             changedKeys,
