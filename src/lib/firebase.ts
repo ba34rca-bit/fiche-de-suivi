@@ -188,11 +188,19 @@ export function getFriendlyWriteErrorMessage(
   uiLang: 'fr' | 'ar',
   fallbackPath?: string | null,
   fallbackOp?: OperationType,
+  fallbackDiag?: string | null,
 ): string {
   let rawMsg = error instanceof Error ? error.message : String(error ?? '');
   let parsedPath: string | null = fallbackPath ?? null;
   let parsedOp: string | null = fallbackOp ?? null;
-  let parsedDiag: string | null = null;
+  const rawDiag =
+    typeof fallbackDiag === 'string' && fallbackDiag.trim()
+      ? fallbackDiag.trim()
+      : typeof (error as { diag?: unknown })?.diag === 'string' &&
+          String((error as { diag?: unknown }).diag).trim()
+        ? String((error as { diag?: unknown }).diag).trim()
+        : null;
+  let parsedDiag: string | null = rawDiag;
   let parsedUserId: string | null | undefined = auth.currentUser?.uid;
   let parsedEmailVerified: boolean | null | undefined = auth.currentUser?.emailVerified;
 

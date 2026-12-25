@@ -205,13 +205,8 @@ function WorkspaceApp() {
   const notifyWriteError = useCallback(
     (error: unknown, op: OperationType, path: string | null, diag?: string): never => {
       const resolvedDiag = diag ?? (error as { diag?: string })?.diag;
-      const friendly = getFriendlyWriteErrorMessage(error, uiLang, path, op);
-      showToast(
-        resolvedDiag
-          ? friendly.replace(`(${path ?? 'données'} · ${op})`, `(${path ?? 'données'} · ${op} · ${resolvedDiag})`)
-          : friendly,
-        'error',
-      );
+      const friendly = getFriendlyWriteErrorMessage(error, uiLang, path, op, resolvedDiag);
+      showToast(friendly, 'error');
       return handleFirestoreError(error, op, path, resolvedDiag);
     },
     [showToast, uiLang],
@@ -345,12 +340,54 @@ function WorkspaceApp() {
         }
 
         if (!docExists) {
-          await setDocOfflineSafe(ref, {
-            ...fullClean,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          return;
+          try {
+            await setDocOfflineSafe(ref, {
+              ...fullClean,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            return;
+          } catch (createErr) {
+            if (!isPermissionDeniedError(createErr)) throw createErr;
+          }
+
+          const legacyClean = toLegacyCompatibleTicketPayload(fullClean);
+          try {
+            await setDocOfflineSafe(ref, {
+              ...legacyClean,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            return;
+          } catch (legacyCreateErr) {
+            if (!isPermissionDeniedError(legacyCreateErr)) throw legacyCreateErr;
+          }
+
+          const minimalClean = toMinimalLegacyTicketPayload(fullClean);
+          try {
+            await setDocOfflineSafe(ref, {
+              ...minimalClean,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            return;
+          } catch (minimalCreateErr) {
+            if (!isPermissionDeniedError(minimalCreateErr)) throw minimalCreateErr;
+            const createIssues = diagnoseTicketPayload(
+              { ...fullClean, createdAt: null },
+              activeUid,
+            ).filter((issue) => !issue.startsWith('createdAt:'));
+            const diagText =
+              createIssues.length > 0
+                ? `missing:${createIssues.slice(0, 4).join(',')}`
+                : `missing,src=${readSource},ver=${String(auth.currentUser?.emailVerified)},code=${(minimalCreateErr as { code?: string })?.code ?? 'deny'}`;
+            throw Object.assign(
+              minimalCreateErr instanceof Error
+                ? minimalCreateErr
+                : new Error(String(minimalCreateErr)),
+              { diag: diagText },
+            );
+          }
         }
 
         const unknownKeys = Object.keys(serverData).filter((k) => !TICKET_ALLOWED_KEYS.has(k));
@@ -399,17 +436,62 @@ function WorkspaceApp() {
             activeUid,
             serverData,
           );
+          const optMap: [string, string][] = [
+            ['clientMapUrl', 'cm'],
+            ['constat', 'cs'],
+            ['warrantyTerms', 'wt'],
+            ['serviceCost', 'sc'],
+            ['partsCost', 'pc'],
+          ];
+          const missingOpt = optMap
+            .filter(([key]) => !(key in serverData))
+            .map(([, code]) => code)
+            .join('|');
+          const addedKeys = Object.keys(fullUpdatable).filter((k) => !(k in serverData));
+          const changedKeys = Object.keys(fullUpdatable).filter((k) => {
+            if (!(k in serverData)) return false;
+            const prev = serverData[k];
+            const next = (fullUpdatable as Record<string, unknown>)[k];
+            if (Array.isArray(prev) && Array.isArray(next)) {
+              return JSON.stringify(prev) !== JSON.stringify(next);
+            }
+            return prev !== next;
+          });
+          const abbr = (k: string) =>
+            optMap.find(([full]) => full === k)?.[1] ?? k.slice(0, 6);
+          let touchResult = 'skip';
+          try {
+            await updateDocOfflineSafe(ref, { updatedAt: serverTimestamp() });
+            touchResult = 'ok';
+          } catch (touchErr) {
+            touchResult = isPermissionDeniedError(touchErr)
+              ? 'deny'
+              : `err:${(touchErr as { code?: string })?.code ?? 'x'}`;
+          }
           const diagText =
             diagIssues.length > 0
-              ? diagIssues.slice(0, 5).join(',')
-              : `src=${readSource},keys=${Object.keys(serverData).length},unk=${unknownKeys.length},ver=${String(auth.currentUser?.emailVerified)},code=${(minimalErr as { code?: string })?.code ?? 'deny'}`;
+              ? `${diagIssues.slice(0, 5).join(',')},t=${touchResult},src=${readSource}`
+              : `t=${touchResult},m=${missingOpt || 'none'},a=${addedKeys.map(abbr).join('|') || '0'},c=${changedKeys.length}(${changedKeys.slice(0, 4).map(abbr).join('|')}),k=${Object.keys(serverData).length},src=${readSource}`;
           console.error('Ticket update rejected after all fallbacks:', {
             ticketId,
             readSource,
             docExists,
             unknownKeys,
             diagIssues,
+            missingOpt: optMap.filter(([k]) => !(k in serverData)).map(([k]) => k),
+            addedKeys,
+            changedKeys,
+            touchResult,
             serverKeys: Object.keys(serverData),
+            serverDataSample: Object.fromEntries(
+              Object.entries(serverData).map(([k, v]) => [
+                k,
+                typeof v === 'object' && v !== null && 'toMillis' in v
+                  ? '[Timestamp]'
+                  : v,
+              ]),
+            ),
+            fullUpdatable,
           });
           throw Object.assign(
             minimalErr instanceof Error ? minimalErr : new Error(String(minimalErr)),
