@@ -7,6 +7,7 @@ import {
   deleteField,
   doc,
   getDoc,
+  getDocFromServer,
   limit,
   onSnapshot,
   query,
@@ -316,12 +317,9 @@ function WorkspaceApp() {
       const ref = doc(db, 'tickets', ticketId);
       const { ownerId: _o, ticketNumber: _t, ...fullUpdatable } = fullClean;
       try {
-        await safeUpdateOrRepairDoc({
-          ref,
-          patch,
-          activeUid,
-          fullClean,
-          fullUpdatable,
+        await updateDocOfflineSafe(ref, {
+          ...patch,
+          updatedAt: serverTimestamp(),
         });
         return;
       } catch (initialErr) {
@@ -329,12 +327,30 @@ function WorkspaceApp() {
 
         let serverData: Record<string, unknown> = {};
         let docExists = true;
+        let readSource = 'server';
         try {
-          const snap = await getDoc(ref);
+          const snap = await getDocFromServer(ref);
           docExists = snap.exists();
           serverData = snap.exists() ? (snap.data() as Record<string, unknown>) : {};
-        } catch {
-          // Proceed with fallback attempts using local payload
+        } catch (srvErr) {
+          readSource = `srvErr:${(srvErr as { code?: string })?.code ?? 'fail'}`;
+          try {
+            const cacheSnap = await getDoc(ref);
+            docExists = cacheSnap.exists();
+            serverData = cacheSnap.exists() ? (cacheSnap.data() as Record<string, unknown>) : {};
+            readSource += '/cache';
+          } catch {
+            readSource += '/noCache';
+          }
+        }
+
+        if (!docExists) {
+          await setDocOfflineSafe(ref, {
+            ...fullClean,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          return;
         }
 
         const unknownKeys = Object.keys(serverData).filter((k) => !TICKET_ALLOWED_KEYS.has(k));
@@ -343,17 +359,15 @@ function WorkspaceApp() {
           cleanupFields[k] = deleteField();
         }
 
-        if (docExists && unknownKeys.length > 0) {
-          try {
-            await updateDocOfflineSafe(ref, {
-              ...fullUpdatable,
-              ...cleanupFields,
-              updatedAt: serverTimestamp(),
-            });
-            return;
-          } catch (cleanErr) {
-            if (!isPermissionDeniedError(cleanErr)) throw cleanErr;
-          }
+        try {
+          await updateDocOfflineSafe(ref, {
+            ...fullUpdatable,
+            ...cleanupFields,
+            updatedAt: serverTimestamp(),
+          });
+          return;
+        } catch (cleanErr) {
+          if (!isPermissionDeniedError(cleanErr)) throw cleanErr;
         }
 
         const legacyClean = toLegacyCompatibleTicketPayload(fullClean);
@@ -383,12 +397,19 @@ function WorkspaceApp() {
           const diagIssues = diagnoseTicketPayload(
             { ...serverData, ...fullUpdatable },
             activeUid,
+            serverData,
           );
-          const diagText = diagIssues.length > 0 ? diagIssues.slice(0, 4).join(',') : undefined;
+          const diagText =
+            diagIssues.length > 0
+              ? diagIssues.slice(0, 5).join(',')
+              : `src=${readSource},keys=${Object.keys(serverData).length},unk=${unknownKeys.length},ver=${String(auth.currentUser?.emailVerified)},code=${(minimalErr as { code?: string })?.code ?? 'deny'}`;
           console.error('Ticket update rejected after all fallbacks:', {
             ticketId,
+            readSource,
+            docExists,
             unknownKeys,
             diagIssues,
+            serverKeys: Object.keys(serverData),
           });
           throw Object.assign(
             minimalErr instanceof Error ? minimalErr : new Error(String(minimalErr)),
@@ -397,7 +418,7 @@ function WorkspaceApp() {
         }
       }
     },
-    [safeUpdateOrRepairDoc],
+    [],
   );
 
   // Capture ?fiche=REF, ?track=TOKEN and ?mode=labels deep links on initial load

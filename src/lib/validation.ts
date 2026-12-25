@@ -887,49 +887,121 @@ export const TICKET_ALLOWED_KEYS = new Set<string>([
 export function diagnoseTicketPayload(
   data: Record<string, unknown>,
   activeUid: string,
+  existingData?: Record<string, unknown>,
 ): string[] {
   const issues: string[] = [];
   for (const key of Object.keys(data)) {
     if (!TICKET_ALLOWED_KEYS.has(key)) issues.push(`unknown:${key}`);
   }
   for (const req of TICKET_REQUIRED_KEYS) {
+    if (req === 'updatedAt') continue;
     if (!(req in data)) issues.push(`missing:${req}`);
   }
+  const checkStr = (key: string, min: number, max: number, re?: RegExp) => {
+    if (!(key in data)) return;
+    const v = data[key];
+    if (typeof v !== 'string') {
+      issues.push(`${key}:type=${typeof v}`);
+      return;
+    }
+    if (v.length < min || v.length > max) {
+      issues.push(`${key}:len=${v.length}`);
+      return;
+    }
+    if (re && !re.test(v)) {
+      issues.push(`${key}:regex`);
+    }
+  };
+  const checkOptionalStr = (key: string, max: number, re?: RegExp) => {
+    if (!(key in data)) return;
+    const v = data[key];
+    if (typeof v !== 'string') {
+      issues.push(`${key}:type=${typeof v}`);
+      return;
+    }
+    if (v.length > max) {
+      issues.push(`${key}:len=${v.length}`);
+      return;
+    }
+    if (re && v !== '' && !re.test(v)) {
+      issues.push(`${key}:regex`);
+    }
+  };
+  const checkNum = (key: string, min: number, max: number) => {
+    if (!(key in data)) return;
+    const v = data[key];
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) {
+      issues.push(`${key}:num=${String(v)}`);
+    }
+  };
+  const checkEnum = (key: string, allowed: readonly string[]) => {
+    if (!(key in data)) return;
+    const v = data[key];
+    if (typeof v !== 'string' || !allowed.includes(v)) {
+      issues.push(`${key}:enum=${String(v)}`);
+    }
+  };
+
   if (data.ownerId !== activeUid) issues.push('ownerId:mismatch');
-  if (typeof data.ticketNumber !== 'string' || data.ticketNumber.length < 3 || data.ticketNumber.length > 32 || !/^[A-Z0-9-]+$/.test(data.ticketNumber)) {
-    issues.push(`ticketNumber:${String(data.ticketNumber ?? '')}`);
+  if (typeof data.ownerId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(data.ownerId)) {
+    issues.push('ownerId:regex');
   }
-  if (typeof data.clientName !== 'string' || data.clientName.length < 1 || data.clientName.length > 80) {
-    issues.push(`clientName:len=${typeof data.clientName === 'string' ? data.clientName.length : 'bad'}`);
+  checkStr('ticketNumber', 3, 32, /^[A-Z0-9-]+$/);
+  checkEnum('status', ALLOWED_STATUSES);
+  checkEnum('priority', ALLOWED_PRIORITIES);
+  checkStr('clientName', 1, 80);
+  checkStr('clientPhone', 1, 30);
+  checkStr('clientEmail', 0, 120);
+  checkStr('clientAddress', 0, 160);
+  checkOptionalStr('clientMapUrl', 400, /^https:\/\/.+$/);
+  checkEnum('equipmentCategory', ALLOWED_CATEGORIES);
+  checkStr('deviceType', 1, 60);
+  checkStr('deviceBrand', 0, 50);
+  checkStr('deviceModel', 0, 60);
+  checkStr('capacity', 0, 40);
+  checkStr('refrigerantGas', 0, 24);
+  checkStr('serialNumber', 0, 64);
+  checkStr('conditionNotes', 0, 160);
+  if (!Array.isArray(data.accessories)) {
+    issues.push(`accessories:type=${typeof data.accessories}`);
+  } else if (data.accessories.length > 10) {
+    issues.push(`accessories:len=${data.accessories.length}`);
+  } else if (data.accessories.length > 0 && (typeof data.accessories[0] !== 'string' || data.accessories[0].length > 40)) {
+    issues.push('accessories[0]:invalid');
   }
-  if (typeof data.clientPhone !== 'string' || data.clientPhone.length < 1 || data.clientPhone.length > 30) {
-    issues.push(`clientPhone:len=${typeof data.clientPhone === 'string' ? data.clientPhone.length : 'bad'}`);
+  checkStr('reportedIssue', 1, 300);
+  checkOptionalStr('constat', 300);
+  checkStr('servicePerformed', 0, 300);
+  checkStr('technicianName', 0, 60);
+  checkStr('receivedDate', 10, 20, /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/);
+  checkOptionalStr('dueDate', 20, /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/);
+  checkOptionalStr('nextMaintenanceDate', 20, /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/);
+  checkNum('warrantyDays', 0, 3650);
+  checkOptionalStr('warrantyTerms', 240);
+  checkNum('serviceCost', 0, 10000000);
+  checkNum('partsCost', 0, 10000000);
+  checkNum('estimatedCost', 0, 10000000);
+  checkNum('depositPaid', 0, 10000000);
+  checkEnum('currency', ALLOWED_CURRENCIES);
+  checkStr('notes', 0, 240);
+  checkEnum('stickerSize', ALLOWED_STICKER_SIZES);
+  checkEnum('stickerTheme', ALLOWED_STICKER_THEMES);
+  checkEnum('stickerLang', ALLOWED_STICKER_LANGS);
+  checkOptionalStr('parentTicketNumber', 32, /^[A-Z0-9-]+$/);
+
+  const isRealTimestamp = (v: unknown) =>
+    Boolean(v && typeof v === 'object' && typeof (v as { toMillis?: unknown }).toMillis === 'function');
+  if (!('createdAt' in data)) {
+    issues.push('createdAt:missing');
+  } else if (!isRealTimestamp(data.createdAt)) {
+    issues.push(`createdAt:type=${data.createdAt === null ? 'null' : typeof data.createdAt}`);
   }
-  if (typeof data.deviceType !== 'string' || data.deviceType.length < 1 || data.deviceType.length > 60) {
-    issues.push(`deviceType:len=${typeof data.deviceType === 'string' ? data.deviceType.length : 'bad'}`);
-  }
-  if (typeof data.reportedIssue !== 'string' || data.reportedIssue.length < 1 || data.reportedIssue.length > 300) {
-    issues.push(`reportedIssue:len=${typeof data.reportedIssue === 'string' ? data.reportedIssue.length : 'bad'}`);
-  }
-  if (typeof data.receivedDate !== 'string' || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(data.receivedDate)) {
-    issues.push(`receivedDate:${String(data.receivedDate ?? '')}`);
-  }
-  if (typeof data.notes === 'string' && data.notes.length > 240) {
-    issues.push(`notes:len=${data.notes.length}`);
-  }
-  if (data.clientMapUrl !== undefined && data.clientMapUrl !== '' && (typeof data.clientMapUrl !== 'string' || data.clientMapUrl.length > 400 || !/^https:\/\/.+$/.test(data.clientMapUrl))) {
-    issues.push('clientMapUrl:invalid');
-  }
-  if (data.parentTicketNumber !== undefined && data.parentTicketNumber !== '' && (typeof data.parentTicketNumber !== 'string' || !/^[A-Z0-9-]{1,32}$/.test(data.parentTicketNumber))) {
-    issues.push('parentTicketNumber:invalid');
-  }
-  if (!Array.isArray(data.accessories) || data.accessories.length > 10 || (data.accessories.length > 0 && (typeof data.accessories[0] !== 'string' || data.accessories[0].length > 40))) {
-    issues.push('accessories:invalid');
-  }
-  const hasTimestampLike = (v: unknown) =>
-    Boolean(v && typeof v === 'object' && ('toMillis' in v || '_methodName' in v || 'seconds' in v));
-  if ('createdAt' in data && !hasTimestampLike(data.createdAt)) {
-    issues.push('createdAt:not-timestamp');
+  if (existingData) {
+    if (existingData.ownerId !== activeUid) issues.push('existing.ownerId:mismatch');
+    if (existingData.ticketNumber !== data.ticketNumber) issues.push('ticketNumber:changed');
+    if (!isRealTimestamp(existingData.createdAt)) {
+      issues.push(`existing.createdAt:type=${existingData.createdAt === null ? 'null' : typeof existingData.createdAt}`);
+    }
   }
   return issues;
 }
