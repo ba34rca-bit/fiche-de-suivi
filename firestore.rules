@@ -31,6 +31,10 @@ service cloud.firestore {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
 
+    function isMaxString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
     function isValidCurrency(val) {
       return val is string && val in ['MAD', 'DZD', 'TND', 'EUR', 'USD', 'SAR', 'AED'];
     }
@@ -222,43 +226,43 @@ service cloud.firestore {
         && isBoundedString(data.ticketNumber, 3, 32)
         && data.ticketNumber.matches('^[A-Z0-9-]+$')
         && isValidStatus(data.status)
-        && (data.priority is string && data.priority in ['normal', 'urgent'])
+        && (data.priority in ['normal', 'urgent'])
         && isBoundedString(data.clientName, 1, 80)
         && isBoundedString(data.clientPhone, 1, 30)
-        && isBoundedString(data.clientEmail, 0, 120)
-        && isBoundedString(data.clientAddress, 0, 160)
-        && (!('clientMapUrl' in data) || (isBoundedString(data.clientMapUrl, 0, 400) && (data.clientMapUrl == '' || data.clientMapUrl.matches('^https://.+$'))))
+        && isMaxString(data.clientEmail, 120)
+        && isMaxString(data.clientAddress, 160)
+        && (!('clientMapUrl' in data) || (isMaxString(data.clientMapUrl, 400) && (data.clientMapUrl == '' || data.clientMapUrl.matches('^https://.+$'))))
         && isValidEquipmentCategory(data.equipmentCategory)
         && isBoundedString(data.deviceType, 1, 60)
-        && isBoundedString(data.deviceBrand, 0, 50)
-        && isBoundedString(data.deviceModel, 0, 60)
-        && isBoundedString(data.capacity, 0, 40)
-        && isBoundedString(data.refrigerantGas, 0, 24)
-        && isBoundedString(data.serialNumber, 0, 64)
-        && isBoundedString(data.conditionNotes, 0, 160)
+        && isMaxString(data.deviceBrand, 50)
+        && isMaxString(data.deviceModel, 60)
+        && isMaxString(data.capacity, 40)
+        && isMaxString(data.refrigerantGas, 24)
+        && isMaxString(data.serialNumber, 64)
+        && isMaxString(data.conditionNotes, 160)
         && isValidAccessoriesList(data.accessories)
         && isBoundedString(data.reportedIssue, 1, 300)
-        && (!('constat' in data) || isBoundedString(data.constat, 0, 300))
-        && isBoundedString(data.servicePerformed, 0, 300)
-        && isBoundedString(data.technicianName, 0, 60)
+        && (!('constat' in data) || isMaxString(data.constat, 300))
+        && isMaxString(data.servicePerformed, 300)
+        && isMaxString(data.technicianName, 60)
         && isBoundedString(data.receivedDate, 10, 20)
         && data.receivedDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-        && isBoundedString(data.dueDate, 0, 20)
+        && isMaxString(data.dueDate, 20)
         && (data.dueDate == '' || data.dueDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
-        && isBoundedString(data.nextMaintenanceDate, 0, 20)
+        && isMaxString(data.nextMaintenanceDate, 20)
         && (data.nextMaintenanceDate == '' || data.nextMaintenanceDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
         && (data.warrantyDays is number && data.warrantyDays >= 0 && data.warrantyDays <= 3650)
-        && (!('warrantyTerms' in data) || isBoundedString(data.warrantyTerms, 0, 240))
+        && (!('warrantyTerms' in data) || isMaxString(data.warrantyTerms, 240))
         && (!('serviceCost' in data) || (data.serviceCost is number && data.serviceCost >= 0 && data.serviceCost <= 10000000))
         && (!('partsCost' in data) || (data.partsCost is number && data.partsCost >= 0 && data.partsCost <= 10000000))
         && (data.estimatedCost is number && data.estimatedCost >= 0 && data.estimatedCost <= 10000000)
         && (data.depositPaid is number && data.depositPaid >= 0 && data.depositPaid <= 10000000)
         && isValidCurrency(data.currency)
-        && isBoundedString(data.notes, 0, 240)
+        && isMaxString(data.notes, 240)
         && isValidStickerSize(data.stickerSize)
         && isValidStickerTheme(data.stickerTheme)
         && isValidStickerLang(data.stickerLang)
-        && isBoundedString(data.parentTicketNumber, 0, 32)
+        && isMaxString(data.parentTicketNumber, 32)
         && (data.parentTicketNumber == '' || data.parentTicketNumber.matches('^[A-Z0-9-]+$'))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -629,44 +633,12 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
       allow update: if isVerified()
         && isValidId(ticketId)
-        && isValidServiceTicket(incoming())
-        && existing().ownerId == request.auth.uid
-        && incoming().ownerId == existing().ownerId
-        && incoming().ticketNumber == existing().ticketNumber
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && (
-          // Action 1: Full edit of ticket details, costs, status & sticker preferences
-          // (using addedKeys/changedKeys also permits deleteField() cleanup of obsolete keys)
-          (
-            incoming().diff(existing()).addedKeys().hasOnly([
-              'status', 'priority',
-              'clientName', 'clientPhone', 'clientEmail', 'clientAddress', 'clientMapUrl',
-              'equipmentCategory', 'deviceType', 'deviceBrand', 'deviceModel',
-              'capacity', 'refrigerantGas', 'serialNumber',
-              'conditionNotes', 'accessories', 'reportedIssue', 'constat', 'servicePerformed',
-              'technicianName', 'receivedDate', 'dueDate', 'nextMaintenanceDate',
-              'warrantyDays', 'warrantyTerms', 'serviceCost', 'partsCost', 'estimatedCost', 'depositPaid', 'currency', 'notes',
-              'stickerSize', 'stickerTheme', 'stickerLang', 'parentTicketNumber',
-              'updatedAt'
-            ])
-            && incoming().diff(existing()).changedKeys().hasOnly([
-              'status', 'priority',
-              'clientName', 'clientPhone', 'clientEmail', 'clientAddress', 'clientMapUrl',
-              'equipmentCategory', 'deviceType', 'deviceBrand', 'deviceModel',
-              'capacity', 'refrigerantGas', 'serialNumber',
-              'conditionNotes', 'accessories', 'reportedIssue', 'constat', 'servicePerformed',
-              'technicianName', 'receivedDate', 'dueDate', 'nextMaintenanceDate',
-              'warrantyDays', 'warrantyTerms', 'serviceCost', 'partsCost', 'estimatedCost', 'depositPaid', 'currency', 'notes',
-              'stickerSize', 'stickerTheme', 'stickerLang', 'parentTicketNumber',
-              'updatedAt'
-            ])
-          ) ||
-          // Action 2: Quick workflow status / payment update
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'status', 'serviceCost', 'partsCost', 'estimatedCost', 'depositPaid', 'constat', 'servicePerformed', 'notes', 'updatedAt'
-          ])
-        );
+        && resource.data.ownerId == request.auth.uid
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.ticketNumber == resource.data.ticketNumber
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && isValidServiceTicket(request.resource.data);
       allow delete: if isVerified()
         && isValidId(ticketId)
         && existing().ownerId == request.auth.uid;
