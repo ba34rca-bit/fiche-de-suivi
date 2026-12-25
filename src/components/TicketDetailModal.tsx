@@ -81,7 +81,11 @@ interface TicketDetailModalProps {
   uiLang: UiLang;
   inventory?: InventoryItemRecord[];
   publicSnapshot?: PublicTicketSnapshotRecord | null;
-  onConsumeStock?: (item: InventoryItemRecord, qty: number) => Promise<void>;
+  onConsumeStock?: (
+    item: InventoryItemRecord,
+    qty: number,
+    unitSalePrice?: number,
+  ) => Promise<void>;
   onAddCostToTicket?: (ticket: ServiceTicketRecord, addedAmount: number) => Promise<void>;
   onCollectBalance?: (ticket: ServiceTicketRecord) => Promise<void>;
   onScheduleAppointment?: (ticket: ServiceTicketRecord) => void;
@@ -358,7 +362,13 @@ export function TicketDetailModal({
       if (selectedStockId && selectedStockQty > 0 && onConsumeStock) {
         const stockItem = inventory.find((it) => it.id === selectedStockId);
         if (stockItem) {
-          await onConsumeStock(stockItem, selectedStockQty);
+          const unitSalePrice =
+            addCostToBilling && entryCost > 0
+              ? Number((entryCost / selectedStockQty).toFixed(2))
+              : Number(stockItem.salePrice) > 0
+                ? Number(stockItem.salePrice)
+                : Number(stockItem.unitCost) || 0;
+          await onConsumeStock(stockItem, selectedStockQty, unitSalePrice);
         }
       }
       if (addCostToBilling && entryCost > 0 && onAddCostToTicket) {

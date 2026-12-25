@@ -16,7 +16,9 @@ import {
   ALLOWED_INVENTORY_CATEGORIES,
   ALLOWED_INVENTORY_UNITS,
   buildExplicitCaisseNote,
+  computeWeightedAverageCost,
   extractLinkedTicketNumber,
+  extractStockSaleUnitPriceFromNote,
   formatCurrencyCode,
   formatMoney,
   getLocalIsoDate,
@@ -246,22 +248,27 @@ export function InventoryView({
           totalOutflowSale += directSaleByTicket.get(linkedRef) ?? 0;
           countedDirectTickets.add(linkedRef);
         }
-      } else if (matchedItem) {
+      } else {
         const m = rawLabel.match(qtyRe);
         const qty = m?.[1] ? Number(m[1]) : 0;
-        const billUnit =
-          matchedItem.salePrice > 0
-            ? matchedItem.salePrice
-            : matchedItem.unitCost > 0
-              ? matchedItem.unitCost
-              : 0;
-        if (qty > 0 && billUnit > 0) {
-          totalOutflowSale += qty * billUnit;
+        const recordedExitUnitPrice = extractStockSaleUnitPriceFromNote(ex.note || '');
+        if (recordedExitUnitPrice !== null && qty > 0) {
+          totalOutflowSale += qty * recordedExitUnitPrice;
+        } else if (matchedItem) {
+          const billUnit =
+            matchedItem.salePrice > 0
+              ? matchedItem.salePrice
+              : matchedItem.unitCost > 0
+                ? matchedItem.unitCost
+                : 0;
+          if (qty > 0 && billUnit > 0) {
+            totalOutflowSale += qty * billUnit;
+          } else {
+            totalOutflowSale += Math.max(0, ex.amount || 0);
+          }
         } else {
           totalOutflowSale += Math.max(0, ex.amount || 0);
         }
-      } else {
-        totalOutflowSale += Math.max(0, ex.amount || 0);
       }
     }
 
@@ -411,7 +418,16 @@ export function InventoryView({
     try {
       const resolvedSupplier = restockSupplier.trim() || restockItem.supplier.trim();
       const supplierChanged = resolvedSupplier !== restockItem.supplier.trim();
-      if ((restockUnitCost !== restockItem.unitCost && restockUnitCost >= 0) || supplierChanged) {
+      const nextUnitCost =
+        restockUnitCost > 0
+          ? computeWeightedAverageCost(
+              restockItem.quantity,
+              restockItem.unitCost,
+              restockQty,
+              restockUnitCost,
+            )
+          : restockItem.unitCost;
+      if (nextUnitCost !== restockItem.unitCost || supplierChanged) {
         const { id, createdAt: _c, updatedAt: _u, ...rest } = restockItem;
         await onSaveItem(
           sanitizeInventoryItemPayload({
@@ -419,7 +435,7 @@ export function InventoryView({
             ownerId,
             supplier: resolvedSupplier,
             quantity: Number((restockItem.quantity + restockQty).toFixed(2)),
-            unitCost: restockUnitCost >= 0 ? restockUnitCost : restockItem.unitCost,
+            unitCost: nextUnitCost,
           }),
           id,
         );

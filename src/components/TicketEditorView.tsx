@@ -67,7 +67,7 @@ interface TicketEditorViewProps {
   onSave: (
     data: ServiceTicketData,
     printAfter: boolean,
-    usedStock?: { item: InventoryItemRecord; qty: number }[],
+    usedStock?: { item: InventoryItemRecord; qty: number; unitSalePrice?: number }[],
   ) => Promise<void>;
   onCreateWarrantyTicket: (source: ServiceTicketRecord) => void;
 }
@@ -445,7 +445,13 @@ export function TicketEditorView({
       await onSave(
         payloadToSave,
         printAfter,
-        usedStock.length > 0 ? usedStock.map((u) => ({ item: u.item, qty: u.qty })) : undefined,
+        usedStock.length > 0
+          ? usedStock.map((u) => ({
+              item: u.item,
+              qty: u.qty,
+              unitSalePrice: u.qty > 0 ? Number((Math.max(0, u.addedCost) / u.qty).toFixed(2)) : 0,
+            }))
+          : undefined,
       );
     } catch (err) {
       setError(getFriendlyWriteErrorMessage(err, uiLang));

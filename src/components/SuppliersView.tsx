@@ -73,6 +73,7 @@ export interface SuppliersViewProps {
     existingItem?: InventoryItemRecord;
     deltaQty: number;
     unitCost?: number;
+    supplierName?: string;
     newItem?: InventoryItemData;
   }) => Promise<void>;
   onSyncFromInventory?: (defaultPaymentStatus: 'paid' | 'unpaid') => Promise<void>;
@@ -604,7 +605,14 @@ export function SuppliersView({
         clean.quantity > 0
       ) {
         const normName = clean.partName.trim().toLowerCase();
-        const existingItem = inventory.find((it) => it.name.trim().toLowerCase() === normName);
+        const combinedMeta = `${clean.partName} ${clean.notes || ''} ${clean.invoiceRef || ''}`.toLowerCase();
+        const skuMatch = combinedMeta.match(/\bsku\s*[:#-]?\s*([a-z0-9._-]+)/i);
+        const extractedSku = skuMatch?.[1]?.trim().toLowerCase() ?? '';
+        const existingItem = inventory.find((it) => {
+          const itemSku = (it.sku || '').trim().toLowerCase();
+          if (itemSku && (extractedSku === itemSku || normName === itemSku)) return true;
+          return it.name.trim().toLowerCase() === normName;
+        });
         const resolvedUnitCost =
           clean.unitPrice > 0
             ? clean.unitPrice
@@ -616,6 +624,7 @@ export function SuppliersView({
             existingItem,
             deltaQty: clean.quantity,
             unitCost: resolvedUnitCost > 0 ? resolvedUnitCost : undefined,
+            supplierName: clean.supplierName,
           });
         } else {
           await onSyncStockFromPurchase({

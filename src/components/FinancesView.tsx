@@ -50,6 +50,7 @@ import {
 export interface FinanceStockSyncPayload {
   existingItem?: InventoryItemRecord;
   deltaQty: number;
+  unitCost?: number;
   newItem?: InventoryItemData;
 }
 
@@ -658,9 +659,14 @@ export function FinancesView({
               ? inventory.find((it) => it.id === stockTargetId)
               : undefined;
           if (existingItem) {
+            const unitCost =
+              numericAmount > 0 && stockAddQty > 0
+                ? Number((numericAmount / stockAddQty).toFixed(2))
+                : undefined;
             await onSyncStockFromExpense({
               existingItem,
               deltaQty: stockAddQty,
+              unitCost,
             });
           } else {
             const unitCost = Number((numericAmount / stockAddQty).toFixed(2));

@@ -94,8 +94,10 @@ import {
 import {
   addMonthsToIsoDate,
   buildNoteWithTicketRef,
+  buildStockOutNote,
   compareDatedNewestFirst,
   compareTicketsNewestFirst,
+  computeWeightedAverageCost,
   extractFicheRefFromQr,
   extractTrackTokenFromQr,
   formatMoney,
@@ -1026,7 +1028,7 @@ function WorkspaceApp() {
   const handleSaveTicket = async (
     data: ServiceTicketData,
     printAfter: boolean,
-    usedStock?: { item: InventoryItemRecord; qty: number }[],
+    usedStock?: { item: InventoryItemRecord; qty: number; unitSalePrice?: number }[],
   ) => {
     const activeUid = requireUid(
       editingRecord ? `tickets/${editingRecord.id}` : 'tickets',
@@ -1056,15 +1058,22 @@ function WorkspaceApp() {
       const deductUsedStock = async () => {
         if (!usedStock || usedStock.length === 0) return { deducted: false, costRecorded: 0 };
         let costRecorded = 0;
+        const latestById = new Map<string, InventoryItemRecord>();
         try {
           for (const entry of usedStock) {
             if (entry.qty > 0) {
+              const currentItem = latestById.get(entry.item.id) ?? entry.item;
               const recorded = await consumeStockForTicket(
-                entry.item,
+                currentItem,
                 entry.qty,
                 clean.ticketNumber,
                 clean.receivedDate || getLocalIsoDate(),
+                entry.unitSalePrice,
               );
+              latestById.set(currentItem.id, {
+                ...currentItem,
+                quantity: Math.max(0, Number((currentItem.quantity - entry.qty).toFixed(2))),
+              });
               costRecorded += recorded;
             }
           }
@@ -1539,6 +1548,49 @@ function WorkspaceApp() {
         nextNum = result.allocated;
         setTicketCounter(result.counter);
       }
+      // Match stock items referenced in quote lines BEFORE creating ticket so partsCost/serviceCost split is exact
+      const deductions = new Map<
+        string,
+        { item: InventoryItemRecord; qty: number; lineRevenue: number }
+      >();
+      let rawMatchedRevenue = 0;
+      for (const qLine of quote.items) {
+        const labelNorm = qLine.label.trim().toLowerCase();
+        if (!labelNorm || qLine.qty <= 0) continue;
+        const matched = inventory.find((inv) => {
+          const nameOnly = inv.name.trim().toLowerCase();
+          const skuNorm = inv.sku.trim().toLowerCase();
+          const withSku = skuNorm ? `${nameOnly} (${skuNorm})` : nameOnly;
+          return (
+            labelNorm === withSku ||
+            labelNorm === nameOnly ||
+            (skuNorm.length >= 2 && labelNorm.includes(`(${skuNorm})`))
+          );
+        });
+        if (matched) {
+          const lineRev = Math.max(0, Number(((qLine.unitPrice || 0) * qLine.qty).toFixed(2)));
+          rawMatchedRevenue += lineRev;
+          const prev = deductions.get(matched.id);
+          deductions.set(matched.id, {
+            item: matched,
+            qty: Number(((prev?.qty ?? 0) + qLine.qty).toFixed(2)),
+            lineRevenue: Number(((prev?.lineRevenue ?? 0) + lineRev).toFixed(2)),
+          });
+        }
+      }
+      const quoteSubtotalRef =
+        quote.subtotal > 0
+          ? quote.subtotal
+          : quote.items.reduce((sum, i) => sum + Math.max(0, (i.unitPrice || 0) * (i.qty || 0)), 0);
+      const revenueScale =
+        quote.total > 0 && quoteSubtotalRef > 0 ? quote.total / quoteSubtotalRef : 1;
+      const matchedPartsRevenue = Number(
+        Math.min(Math.max(0, quote.total), Math.max(0, rawMatchedRevenue * revenueScale)).toFixed(2),
+      );
+      const matchedServiceRevenue = Number(
+        Math.max(0, quote.total - matchedPartsRevenue).toFixed(2),
+      );
+
       const baseDraft = createEmptyTicketDraft(activeUid, effectiveBusiness, nextNum);
       const summary = quote.items.map((i) => `${i.label} (${i.qty}×)`).join(', ');
       const ticketData = sanitizeTicketPayload({
@@ -1550,6 +1602,8 @@ function WorkspaceApp() {
         equipmentCategory: quote.equipmentCategory,
         deviceType: quote.deviceSummary || 'Équipement Froid & Clim',
         reportedIssue: summary || quote.deviceSummary || `Devis ${quote.quoteNumber}`,
+        serviceCost: matchedServiceRevenue,
+        partsCost: matchedPartsRevenue,
         estimatedCost: quote.total,
         currency: quote.currency,
         notes: `Converti depuis devis ${quote.quoteNumber}`,
@@ -1597,32 +1651,16 @@ function WorkspaceApp() {
         fullUpdatable: quoteFullUpdatable,
       });
 
-      // Automatically deduct matching stock items referenced in quote lines
-      const deductions = new Map<string, { item: InventoryItemRecord; qty: number }>();
-      for (const qLine of quote.items) {
-        const labelNorm = qLine.label.trim().toLowerCase();
-        if (!labelNorm || qLine.qty <= 0) continue;
-        const matched = inventory.find((inv) => {
-          const nameOnly = inv.name.trim().toLowerCase();
-          const withSku = inv.sku
-            ? `${inv.name.trim()} (${inv.sku.trim()})`.toLowerCase()
-            : nameOnly;
-          return labelNorm === withSku || labelNorm === nameOnly;
-        });
-        if (matched) {
-          const prev = deductions.get(matched.id);
-          deductions.set(matched.id, {
-            item: matched,
-            qty: Number(((prev?.qty ?? 0) + qLine.qty).toFixed(2)),
-          });
-        }
-      }
+      // Automatically deduct matching stock items referenced in quote lines with exact effective exit sale price
       for (const d of deductions.values()) {
+        const effectiveUnitSalePrice =
+          d.qty > 0 ? Number(((d.lineRevenue * revenueScale) / d.qty).toFixed(2)) : undefined;
         await consumeStockForTicket(
           d.item,
           d.qty,
           ticketData.ticketNumber,
           ticketData.receivedDate || getLocalIsoDate(),
+          effectiveUnitSalePrice,
         );
       }
 
@@ -1714,12 +1752,15 @@ function WorkspaceApp() {
     qty: number,
     ticketNumber: string,
     date?: string,
+    unitSalePrice?: number,
   ): Promise<number> => {
     if (qty <= 0) return 0;
     await handleAdjustInventoryQty(item, -qty);
     const unitCost = Math.max(0, Number(item.unitCost) || 0);
     const costTotal = Number((unitCost * qty).toFixed(2));
-    if (costTotal > 0 && ticketNumber) {
+    const hasSalePrice =
+      unitSalePrice !== undefined && Number.isFinite(unitSalePrice) && unitSalePrice >= 0;
+    if (ticketNumber && (costTotal > 0 || (hasSalePrice && (unitSalePrice as number) > 0))) {
       const activeUid = requireUid('expenses', OperationType.CREATE);
       const cleanExp = sanitizeExpensePayload({
         ownerId: activeUid,
@@ -1728,10 +1769,11 @@ function WorkspaceApp() {
         label: `${item.name} (${qty} ${item.unit})`.slice(0, 100),
         amount: costTotal,
         currency: item.currency,
-        note: buildNoteWithTicketRef(
+        note: buildStockOutNote(
           ticketNumber,
-          `${uiLang === 'fr' ? 'Sortie Stock' : 'سحب من المخزون'}${item.sku ? ` · ${item.sku}` : ''}`,
-          true,
+          uiLang === 'fr' ? 'Sortie Stock' : 'سحب من المخزون',
+          item.sku,
+          hasSalePrice ? unitSalePrice : undefined,
         ),
       });
       await addDocOfflineSafe(collection(db, 'expenses'), {
@@ -1746,7 +1788,11 @@ function WorkspaceApp() {
 
   const handleSyncStockFromExpense = async (payload: FinanceStockSyncPayload) => {
     if (payload.existingItem && payload.deltaQty > 0) {
-      await handleAdjustInventoryQty(payload.existingItem, payload.deltaQty);
+      await handleSyncStockFromPurchase({
+        existingItem: payload.existingItem,
+        deltaQty: payload.deltaQty,
+        unitCost: payload.unitCost,
+      });
     } else if (payload.newItem) {
       await handleSaveInventoryItem(payload.newItem);
     }
@@ -1756,31 +1802,49 @@ function WorkspaceApp() {
     existingItem?: InventoryItemRecord;
     deltaQty: number;
     unitCost?: number;
+    supplierName?: string;
     newItem?: InventoryItemData;
   }) => {
     if (payload.existingItem && payload.deltaQty > 0) {
       const incomingCost = Number(payload.unitCost);
-      if (Number.isFinite(incomingCost) && incomingCost > 0) {
+      const hasValidCost = Number.isFinite(incomingCost) && incomingCost > 0;
+      const incomingSupplier = (payload.supplierName || '').trim().slice(0, 80);
+      const shouldFillSupplier = Boolean(
+        incomingSupplier && !(payload.existingItem.supplier || '').trim(),
+      );
+      if (hasValidCost || shouldFillSupplier) {
         const path = `inventory/${payload.existingItem.id}`;
         const activeUid = requireUid(path, OperationType.UPDATE);
         const { id: _id, createdAt: _c, updatedAt: _u, ...fields } = payload.existingItem;
         const oldQty = Math.max(0, payload.existingItem.quantity || 0);
         const newQty = Number((oldQty + payload.deltaQty).toFixed(2));
-        const avgCost =
-          oldQty > 0 && payload.existingItem.unitCost > 0
-            ? Number((((oldQty * payload.existingItem.unitCost) + (payload.deltaQty * incomingCost)) / newQty).toFixed(2))
-            : Number(incomingCost.toFixed(2));
+        const nextUnitCost = hasValidCost
+          ? computeWeightedAverageCost(
+              oldQty,
+              payload.existingItem.unitCost,
+              payload.deltaQty,
+              incomingCost,
+            )
+          : payload.existingItem.unitCost;
         const clean = sanitizeInventoryItemPayload({
           ...fields,
           ownerId: activeUid,
           quantity: newQty,
-          unitCost: avgCost,
+          unitCost: nextUnitCost,
+          supplier: shouldFillSupplier ? incomingSupplier : fields.supplier,
         });
         const { ownerId: _o, ...fullUpdatable } = clean;
+        const patch: Record<string, unknown> = {
+          quantity: clean.quantity,
+          unitCost: clean.unitCost,
+        };
+        if (shouldFillSupplier) {
+          patch.supplier = clean.supplier;
+        }
         try {
           await safeUpdateOrRepairDoc({
             ref: doc(db, 'inventory', payload.existingItem.id),
-            patch: { quantity: clean.quantity, unitCost: clean.unitCost },
+            patch,
             activeUid,
             fullClean: clean,
             fullUpdatable,
@@ -1825,6 +1889,8 @@ function WorkspaceApp() {
         deviceType: payload.item.name.slice(0, 60),
         reportedIssue: `${uiLang === 'fr' ? 'Vente directe Stock' : 'بيع مباشر من المخزون'}: ${itemLabel}`.slice(0, 300),
         servicePerformed: `${payload.item.name} × ${payload.qty} ${payload.item.unit}`.slice(0, 300),
+        serviceCost: 0,
+        partsCost: total,
         estimatedCost: total,
         depositPaid: paid,
         warrantyDays: 0,
@@ -1864,6 +1930,7 @@ function WorkspaceApp() {
         payload.qty,
         ticketData.ticketNumber,
         ticketData.receivedDate || getLocalIsoDate(),
+        payload.unitPrice,
       );
       showToast(
         uiLang === 'fr'
@@ -3761,12 +3828,13 @@ function WorkspaceApp() {
           uiLang={uiLang}
           inventory={inventory}
           publicSnapshot={publicSnapshots.find((s) => s.ticketId === detailTicket.id) ?? null}
-          onConsumeStock={async (item, qty) => {
+          onConsumeStock={async (item, qty, unitSalePrice) => {
             await consumeStockForTicket(
               item,
               qty,
               detailTicket.ticketNumber,
               detailTicket.receivedDate || getLocalIsoDate(),
+              unitSalePrice,
             );
           }}
           onAddCostToTicket={handleAddCostToTicket}

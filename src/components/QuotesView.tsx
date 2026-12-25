@@ -1023,10 +1023,16 @@ export function QuotesView({
                         onChange={(e) => {
                           const item = inventory.find((it) => it.id === e.target.value);
                           if (item) {
+                            const billingUnit =
+                              Number(item.salePrice) > 0
+                                ? Number(item.salePrice)
+                                : Number(item.unitCost) > 0
+                                  ? Number(item.unitCost)
+                                  : 0;
                             addItem({
                               label: item.name + (item.sku ? ` (${item.sku})` : ''),
                               qty: 1,
-                              unitPrice: item.salePrice || 0,
+                              unitPrice: billingUnit,
                             });
                           }
                         }}
@@ -1035,11 +1041,19 @@ export function QuotesView({
                         <option value="">
                           {isFr ? '+ Importer du stock...' : '+ إضافة من المخزون...'}
                         </option>
-                        {inventory.map((item) => (
-                          <option key={item.id} value={item.id}>
-                            {item.name} — {formatMoney(item.salePrice, item.currency)} ({item.quantity})
-                          </option>
-                        ))}
+                        {inventory.map((item) => {
+                          const billingUnit =
+                            Number(item.salePrice) > 0
+                              ? Number(item.salePrice)
+                              : Number(item.unitCost) > 0
+                                ? Number(item.unitCost)
+                                : 0;
+                          return (
+                            <option key={item.id} value={item.id}>
+                              {item.name} — {formatMoney(billingUnit, item.currency)} ({item.quantity})
+                            </option>
+                          );
+                        })}
                       </select>
                     )}
 

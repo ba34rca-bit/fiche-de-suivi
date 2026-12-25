@@ -1127,6 +1127,46 @@ export function buildNoteWithTicketRef(
   return `${prefix} ${cleanNote}`.slice(0, FIELD_LIMITS.expenseNoteMax);
 }
 
+export function computeWeightedAverageCost(
+  oldQty: number,
+  oldUnitCost: number,
+  addedQty: number,
+  incomingUnitCost: number,
+): number {
+  const safeOldQty = Math.max(0, Number(oldQty) || 0);
+  const safeOldCost = Math.max(0, Number(oldUnitCost) || 0);
+  const safeAddQty = Math.max(0, Number(addedQty) || 0);
+  const safeInCost = Math.max(0, Number(incomingUnitCost) || 0);
+  if (safeAddQty <= 0) return Number(safeOldCost.toFixed(2));
+  if (safeInCost <= 0) return Number(safeOldCost.toFixed(2));
+  const totalQty = safeOldQty + safeAddQty;
+  if (safeOldQty <= 0 || safeOldCost <= 0 || totalQty <= 0) {
+    return Number(safeInCost.toFixed(2));
+  }
+  return Number((((safeOldQty * safeOldCost) + (safeAddQty * safeInCost)) / totalQty).toFixed(2));
+}
+
+export function extractStockSaleUnitPriceFromNote(note: string): number | null {
+  const match = (note ?? '').match(/\bPV:(\d+(?:\.\d{1,2})?)\b/i);
+  if (!match) return null;
+  const val = Number(match[1]);
+  return Number.isFinite(val) && val >= 0 ? Number(val.toFixed(2)) : null;
+}
+
+export function buildStockOutNote(
+  ticketNumber: string,
+  baseText: string,
+  sku?: string,
+  unitSalePrice?: number,
+): string {
+  const parts = [baseText.trim()];
+  if (sku && sku.trim()) parts.push(sku.trim());
+  if (unitSalePrice !== undefined && Number.isFinite(unitSalePrice) && unitSalePrice >= 0) {
+    parts.push(`PV:${Number(unitSalePrice.toFixed(2))}`);
+  }
+  return buildNoteWithTicketRef(ticketNumber, parts.filter(Boolean).join(' · '), true);
+}
+
 export function compareTicketsNewestFirst(
   a: { receivedDate?: string; createdAt?: { toMillis?: () => number } | null; ticketNumber?: string },
   b: { receivedDate?: string; createdAt?: { toMillis?: () => number } | null; ticketNumber?: string },
